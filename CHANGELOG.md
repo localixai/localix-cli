@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.7.1
+
+- **One line everywhere: "A lightweight coding agent for your terminal, editor and CI".** It is
+  now the first line of `llx --help`, the crate's description, the skill and the site's title,
+  hero and social card. `llx --help` also names `llx acp` beside `llx exec` and `llx decide`.
+- **Releases no longer copy each archive under its old `llx-cli-<target>.tar.gz` name.** An
+  `install.sh` from 0.6.0 or before cannot find them any more: install with the current script
+  (`curl -fsSL https://llx.sh/install | sh`).
 ## 0.7.0
 
 - **`llx acp` serves Agent Client Protocol v1 and v2 over stdio.** ACP clients can create,

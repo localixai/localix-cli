@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.0
+
 - **`llx acp` serves Agent Client Protocol v1 and v2 over stdio.** ACP clients can create,
   list, resume and close sessions, submit and cancel prompts, and see messages, tool calls
   and permission requests. The same history can be replayed in either version. ACP v2

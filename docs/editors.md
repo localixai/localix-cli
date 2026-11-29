@@ -6,8 +6,7 @@ to set up.
 
 ## Before connecting
 
-1. [Install llx](install.md) and check that `llx acp --help` works. If your release does not
-   include `acp` yet, [build it from source](install.md#other-ways).
+1. [Install llx](install.md) 0.7.0 or later and check that `llx acp --help` works.
 2. Sign in once. The editor offers it when you open the first thread (OpenRouter or ChatGPT in the
    browser, or a terminal sign-in), or run `llx` and `/login` in a terminal beforehand. Editor
    sessions use the saved choice. For a local model that needs no sign-in, add provider and model

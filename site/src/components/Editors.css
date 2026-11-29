@@ -21,30 +21,8 @@
 }
 .editor-intro h2 + p {
   max-width: 46ch;
-  margin: 0.75rem 0 1rem;
+  margin: 0.75rem 0 0;
   color: var(--soft);
-}
-.editor-command {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.25rem;
-  width: fit-content;
-  margin: 0;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  font-size: var(--step-s);
-}
-.editor-command div {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-}
-.editor-command dt {
-  color: var(--soft);
-}
-.editor-command dd {
-  margin: 0;
 }
 .editor-clients {
   margin: 0;

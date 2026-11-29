@@ -18,10 +18,6 @@ export function Editors() {
           the thread. Switch mode, model and reasoning there, and watch the agents llx starts as
           their own sessions. No background service to install.
         </p>
-        <dl className="editor-command">
-          <div><dt>Command</dt><dd><code>llx</code></dd></div>
-          <div><dt>Arguments</dt><dd><code>acp</code></dd></div>
-        </dl>
       </div>
       <ul className="editor-clients">
         {CLIENTS.map(([name, detail, section]) => (

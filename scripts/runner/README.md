@@ -5,7 +5,9 @@
 compiler's cache (sccache), the cargo registry and rustup's toolchains stay between jobs, nothing
 else does. A pull request from a fork runs on GitHub's runners instead, and only once a
 maintainer approves it (the repository's Actions settings: "Require approval for all external
-contributors"). The release and the site's deployment always run on GitHub's runners.
+contributors"). The site's deployment and the release's Linux x64 steps run here too; the release's
+builds stay on GitHub's machines, where the targets are: macOS, ARM, and Ubuntu 22.04 for an older
+glibc, and the container images until these runners have Docker.
 
 - `Dockerfile`: the image (Ubuntu 24.04, stable Rust, sccache, gh, the Actions runner).
 - `entrypoint.sh`: registers an ephemeral runner and takes one job; the access token never

@@ -104,7 +104,7 @@ jobs:
   # clone would read the last one only).
   action:
     name: action
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || fromJSON('["self-hosted", "Linux", "X64"]') }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7

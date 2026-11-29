@@ -53,6 +53,10 @@
   font: inherit;
   cursor: pointer;
 }
+/* The lab's tip page leads with its cup. */
+.foot nav .foot-support {
+  gap: 0.4rem;
+}
 .foot nav a:hover,
 .foot-consent:hover {
   color: var(--white);

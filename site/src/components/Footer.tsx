@@ -1,6 +1,7 @@
 import { OPEN } from '../analytics/card';
 import { measurementId } from '../analytics';
-import { DOCS, GITHUB, MAKER } from '../links';
+import { DOCS, GITHUB, MAKER, SUPPORT } from '../links';
+import { Coffee } from './icons';
 import './Footer.css';
 
 /** Under every page, one strip: who makes llx, its one line, then where else to go. With usage
@@ -20,6 +21,10 @@ export function Footer() {
         <a href={GITHUB}>GitHub</a>
         <a href={`${GITHUB}/blob/main/MODELS.md`}>Models</a>
         <a href={`${GITHUB}/blob/main/CHANGELOG.md`}>Changelog</a>
+        <a className="foot-support" href={SUPPORT.href}>
+          <Coffee />
+          {SUPPORT.label}
+        </a>
         {measurementId() && (
           <button type="button" className="foot-consent" {...{ [OPEN]: '' }}>
             Cookie settings

@@ -2,6 +2,8 @@ export const SITE = 'https://cli.localix.ai';
 /** Who makes llx: the lab's page of everything it makes, signed first in the footer. */
 export const MAKER = { label: 'Localix Lab', href: 'https://localix.ai' } as const;
 export const GITHUB = 'https://github.com/localixai/localix-cli';
+/** Where a visitor can pay toward the lab's work: a cup in the bar and a link in the footer. */
+export const SUPPORT = { label: 'Buy us a coffee', href: 'https://buymeacoffee.com/localix' } as const;
 /** The docs, on this site: each page prerendered from the repository's markdown (src/docs/). */
 export const DOCS = '/docs';
 export const EDITOR_DOCS = `${DOCS}/editors`;

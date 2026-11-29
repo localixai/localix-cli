@@ -1,0 +1,22 @@
+# A runner of the Docker set (compose.docker.yml) as systemd instance N: one job per fresh
+# container, its work folder emptied before each, again after each job.
+[Unit]
+Description=localixai CI runner with Docker %i: one job per fresh container
+After=docker.service network-online.target
+Requires=docker.service
+ConditionPathExists=/opt/localixai-runner/.env
+
+[Service]
+WorkingDirectory=/opt/docker-runner
+EnvironmentFile=/opt/docker-runner/.env
+ExecStartPre=-/usr/bin/docker rm -f docker-runner-%i
+ExecStartPre=/bin/sh -c 'rm -rf /work/%H-%i && install -d -m 0777 /work/%H-%i'
+ExecStart=/usr/bin/docker compose -f compose.docker.yml run --rm --name docker-runner-%i \
+  -e RUNNER_NAME=${RUNNER_PREFIX}-%i -e RUNNER_WORK=/work/%H-%i \
+  -v /work/%H-%i:/work/%H-%i -v toolcache-%i:/toolcache runner
+ExecStop=/usr/bin/docker rm -f docker-runner-%i
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

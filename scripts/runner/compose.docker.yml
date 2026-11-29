@@ -1,0 +1,30 @@
+# A runner set that reaches a Docker daemon: the machine's own, through its socket, so a job can
+# build an image or start a compose stack. Run as `docker compose -f compose.docker.yml`. Each
+# runner works under /work/<name> on the machine and at the same path in its container, so a path a
+# job hands to `docker run -v` names the same files for the daemon. Its tool cache is its own
+# (the unit mounts it), as two jobs that first fetch the same Node at once race in a shared one.
+# DOCKER_GID is the machine's docker group (getent group docker).
+services:
+  runner:
+    build:
+      context: .
+      args:
+        WITH_DOCKER: '1'
+    image: localixai-docker-runner
+    env_file: /opt/localixai-runner/.env
+    environment:
+      ORG: localixai
+      LABELS: self-hosted,linux,x64,docker
+    group_add: ['${DOCKER_GID:?the docker group id}']
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - cache:/cache
+      - cargo-registry:/home/runner/.cargo/registry
+      - rustup:/home/runner/.rustup
+    cpus: 3
+    mem_limit: 4g
+    pids_limit: 4096
+volumes:
+  cache:
+  cargo-registry:
+  rustup:

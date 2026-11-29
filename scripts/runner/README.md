@@ -14,6 +14,8 @@ glibc, and the container images until these runners have Docker.
   reaches the job.
 - `compose.yml`: one runner, its volumes and limits.
 - `llx-ci-runner@.service`: systemd runs runner N in a fresh container, again after each job.
+- `compose.docker.yml`, `docker-runner@.service`: the set whose runners reach a Docker daemon
+  (below, "The Docker set").
 
 ## Setting a machine up
 
@@ -48,3 +50,24 @@ request from a fork still runs on GitHub's runners, as the workflows choose.
 
 A runner registered in one repository stops when that repository moves or is renamed: GitHub
 redirects the old address for everything except registering a runner, which answers 404.
+
+## The Docker set
+
+Five more runners, `ovh-ci-1` to `ovh-ci-5`, labelled `self-hosted, linux, x64, docker`, run in
+the Incus container `ci-runners` on the lab's second server (limits: 6 cores, 16 GB), with Docker
+inside it. A runner reaches that Docker through its socket, so a job can build an image or start a
+compose stack; each works under `/work/<host>-N`, the same path for the daemon and the job, so
+`docker run -v "$PWD":…` names the same files; each has a tool cache of its own. A workflow that
+needs Docker asks for the `docker` label; any other Linux job may land here too.
+
+In the container, as root: the files of this folder in `/opt/docker-runner`, the shared token in
+`/opt/localixai-runner/.env`, and `/opt/docker-runner/.env` with `RUNNER_PREFIX=ovh-ci` and
+`DOCKER_GID=` the container's docker group (`getent group docker`). Then:
+
+```bash
+cd /opt/docker-runner && set -a && . ./.env && set +a
+docker compose -f compose.docker.yml build
+cp docker-runner@.service /etc/systemd/system/ && systemctl daemon-reload
+systemctl enable --now docker-runner@{1..5}
+```
+

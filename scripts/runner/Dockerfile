@@ -1,9 +1,12 @@
 # The image of the project's CI runners (README.md here): Ubuntu 24.04 as ubuntu-latest, stable
 # Rust with the checks' components, sccache, gh, and the Actions runner, each download checked
 # against its checksum, and the libraries the runner's .NET needs (libicu, Kerberos, LTTng, zlib).
-# A job runs as the user `runner`, who may sudo only apt-get.
+# A job runs as the user `runner`, who may sudo: apt-get alone would give root in the container
+# anyway, and Playwright's --with-deps runs `sudo sh -c`. WITH_DOCKER=1 adds Docker's client for a
+# set whose runners reach a Docker daemon through its socket (compose.docker.yml).
 FROM ubuntu:24.04
 
+ARG WITH_DOCKER=0
 ARG RUNNER_VERSION=2.338.1
 ARG RUNNER_SHA256=08e9ccb3604d2462c24b5e33604dc30810296ca15cc65f23cffd4317eb144c37
 ARG SCCACHE_VERSION=0.10.0
@@ -12,17 +15,18 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends \
       build-essential ca-certificates curl git jq libssl-dev perl pkg-config python3 ripgrep \
-      sudo unzip xz-utils \
+      sudo unzip xz-utils zip \
       libicu74 libkrb5-3 liblttng-ust1t64 zlib1g \
     && install -d -m 0755 /etc/apt/keyrings \
     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/gh.gpg \
     && echo "deb [signed-by=/etc/apt/keyrings/gh.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/gh.list \
     && apt-get update -q && apt-get install -y -q gh \
+    && if [ "$WITH_DOCKER" = 1 ]; then apt-get install -y -q --no-install-recommends docker.io docker-compose-v2; fi \
     && rm -rf /var/lib/apt/lists/*
 
-# The runner refuses root; apt-get alone through sudo, for a workflow's own packages.
+# The runner refuses root; sudo for a workflow's own packages and Playwright's browsers' libraries.
 RUN useradd -m -s /bin/bash runner \
-    && echo 'runner ALL=(root) NOPASSWD: /usr/bin/apt-get' > /etc/sudoers.d/runner \
+    && echo 'runner ALL=(root) NOPASSWD: ALL' > /etc/sudoers.d/runner \
     && chmod 0440 /etc/sudoers.d/runner \
     && install -d -o runner -g runner /cache /cache/sccache /toolcache \
          /home/runner/.cargo /home/runner/.cargo/registry /home/runner/.rustup

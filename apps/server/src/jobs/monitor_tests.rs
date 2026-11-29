@@ -143,9 +143,25 @@ fn a_check_longer_than_its_interval_is_killed_there_with_what_it_started() {
         .trim()
         .parse()
         .unwrap();
+    assert!(gone(pid), "what the check started outlived it");
+}
+
+/// Whether `pid` is gone within two seconds: a killed orphan stays a zombie, which signal 0 still
+/// finds, until init reaps it, and on macOS that can come after the monitor has returned.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test looks again until it is so, for a bounded time: there is no event to wait on"
+)]
+fn gone(pid: i32) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(2);
     // SAFETY: signal 0 only asks whether the process exists.
-    let alive = unsafe { libc::kill(pid, 0) } == 0;
-    assert!(!alive, "what the check started outlived it");
+    while unsafe { libc::kill(pid, 0) } == 0 {
+        if Instant::now() > deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
 }
 
 #[test]

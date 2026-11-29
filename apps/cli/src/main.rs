@@ -1,4 +1,4 @@
-//! llx: an ultrafast, lightweight agent runtime. It reads, edits and runs commands in a
+//! llx: a lightweight coding agent for your terminal, editor and CI. It reads, edits and runs commands in a
 //! workspace. This binary hardens the process, hands the server (`llx`, apps/server) this
 //! terminal's side of a run, and exits here, with the code the run returns. Nothing else exits.
 

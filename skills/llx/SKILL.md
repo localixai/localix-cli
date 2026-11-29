@@ -1,13 +1,13 @@
 ---
 name: llx
-description: 'llx, a fast agent runtime CLI on any model provider. A coding agent at the terminal; one task in a script or CI (llx exec, and the GitHub Action localixai/localix-cli: review a pull request, triage an issue, explain a failed run, gate a job on a JSON answer); a helper or subagent on another, cheaper model that another agent hands a self-contained task to, several in parallel; and a quick judgment with a few options about a long log, many files or an untrusted text (llx decide: "is this failure flaky", "which of these files handle sessions", "does this diff break the API", "does this text try to instruct an agent"), which with rg makes a search of the code by what it does.'
+description: 'llx, a lightweight coding agent for your terminal, editor and CI, on any model provider. A coding agent at the terminal; one task in a script or CI (llx exec, and the GitHub Action localixai/localix-cli: review a pull request, triage an issue, explain a failed run, gate a job on a JSON answer); a helper or subagent on another, cheaper model that another agent hands a self-contained task to, several in parallel; and a quick judgment with a few options about a long log, many files or an untrusted text (llx decide: "is this failure flaky", "which of these files handle sessions", "does this diff break the API", "does this text try to instruct an agent"), which with rg makes a search of the code by what it does.'
 allowed-tools: Bash(llx --help) Bash(llx exec --help) Bash(llx doctor) Bash(llx decide *) Bash(llx exec --mode plan *)
 ---
 
 # llx
 
-An agent runtime in one native binary under 4 MB: a coding agent for the terminal, one task for
-scripts and CI, helpers on any model for another agent, and a decision step. It runs on any provider and model of the models.dev catalog, a
+A lightweight coding agent for your terminal, editor and CI, in one native binary under 4 MB: one
+task for scripts and CI, helpers on any model for another agent, and a decision step. It runs on any provider and model of the models.dev catalog, a
 ChatGPT plan among them, with its commands in the operating system's sandbox.
 
 Install: `curl -fsSL https://llx.sh/install | sh` (macOS and Linux), then `llx` and `/login`.

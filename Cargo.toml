@@ -1,4 +1,4 @@
-# llx: an ultrafast, lightweight agent runtime: five tools (bash, apply_patch, ask, agents, jobs)
+# llx: a lightweight coding agent for your terminal, editor and CI: five tools (bash, apply_patch, ask, agents, jobs)
 # on any model.
 #
 # Packages and apps, dependencies pointing inward only (ARCHITECTURE.md, rules L1-L10):

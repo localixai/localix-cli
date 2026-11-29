@@ -9,8 +9,8 @@ export function Hero() {
     <section className="hero wrap">
       <div className="hero-copy">
         <h1>
-          <span className="hero-chip">One</span>{' '}
-          coding agent for your terminal, editor and CI
+          A <span className="hero-chip">lightweight</span> coding agent for your terminal, editor and
+          CI
         </h1>
         <p className="lede">
           One Rust binary under 4 MB. Run <code>llx</code> in a terminal, connect your editor with{' '}

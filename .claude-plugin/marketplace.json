@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "llx",
-  "description": "llx, a fast, lightweight agent runtime on any model, for coding agents",
+  "description": "llx, a lightweight coding agent for your terminal, editor and CI, on any model",
   "owner": {
     "name": "rsaryev"
   },

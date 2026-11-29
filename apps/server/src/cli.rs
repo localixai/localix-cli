@@ -10,11 +10,12 @@ const USAGE: &str = "llx [OPTIONS] [PROMPT]\n       \
     llx exec [OPTIONS] [PROMPT | -]\n       \
     llx <COMMAND>";
 
-const ABOUT: &str = "llx: an ultrafast, lightweight agent runtime: a minimal agent for the \
-terminal, helpers on any model, and a decision step for scripts and CI";
+const ABOUT: &str = "llx: a lightweight coding agent for your terminal, editor and CI, with \
+helpers on any model and a decision step for scripts";
 
-const LONG_ABOUT: &str = "llx: an ultrafast, lightweight agent runtime. A minimal agent for the \
-terminal (llx), one task for scripts and CI (llx exec) and a decision step (llx decide). \
+const LONG_ABOUT: &str = "llx: a lightweight coding agent for your terminal, editor and CI. The \
+agent at the terminal (llx), in an editor over ACP (llx acp), one task for scripts and CI (llx exec) \
+and a decision step (llx decide). \
 Another agent (Claude Code, Codex) runs `llx decide` as a command and hands bulk reading to \
 `llx exec`: each one's --help says when it pays and how.
 

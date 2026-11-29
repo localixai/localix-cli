@@ -20,6 +20,7 @@
   <a href="https://github.com/localixai/localix-cli/releases/latest"><img src="https://img.shields.io/github/v/release/localixai/localix-cli?color=black&label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-black" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux-black" alt="macOS and Linux">
+  <a href="https://buymeacoffee.com/localix"><img src="https://img.shields.io/badge/Buy%20us%20a%20coffee-black?logo=buymeacoffee&logoColor=white" alt="Buy us a coffee"></a>
 </p>
 
 <p align="center">
@@ -179,6 +180,10 @@ All of it is also on [cli.localix.ai/docs](https://cli.localix.ai/docs).
 | [In other agents](docs/agents.md) | Helpers on any model, `llx decide`, the skill |
 | [Reference](docs/reference.md) · [Compared](docs/compare.md) | Exit codes, `--json` events, `llx decide`, `llx acp`; the action beside other agents' actions |
 | [Architecture](ARCHITECTURE.md) · [Models](MODELS.md) · [Changelog](CHANGELOG.md) | The layers and their rules, the model catalog, what changed |
+
+## Support
+
+llx is free and made by a small lab without investors. If it saves you time, you can [buy us a coffee](https://buymeacoffee.com/localix).
 
 ## Contributing
 

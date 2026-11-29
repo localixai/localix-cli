@@ -9,6 +9,7 @@ mod architecture;
 mod budget;
 mod code;
 mod core;
+mod editors;
 mod scripts;
 mod skill;
 

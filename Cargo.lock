@@ -1047,6 +1047,7 @@ name = "localix-cli"
 version = "0.6.2"
 dependencies = [
  "crossterm",
+ "flowschema",
  "insta",
  "libc",
  "protocol",
@@ -1905,6 +1906,7 @@ version = "0.6.2"
 dependencies = [
  "agent",
  "anthropic",
+ "base64 0.23.1",
  "clap",
  "contracts",
  "flowdown",
@@ -1918,8 +1920,11 @@ dependencies = [
  "protocol",
  "provider-kit",
  "queue",
+ "serde",
  "serde_json",
  "session",
+ "sha2 0.11.1",
+ "time",
  "tools",
  "unicode-width",
 ]

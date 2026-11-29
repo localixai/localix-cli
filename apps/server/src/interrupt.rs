@@ -105,6 +105,12 @@ impl Interrupt {
     }
 }
 
+impl Drop for Interrupt {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
 type Stop = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// The sessions', agents' and jobs' stops by id, for the person's keys in the interface, each

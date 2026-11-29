@@ -134,7 +134,7 @@ impl<'scope, 'env> JobsTool<'scope, 'env> {
     ) -> Result<ToolOutput, ToolError> {
         if !self.jobs.kit.session {
             return Err(ToolError::Failed(
-                "schedules need a session: this run ends with its task".into(),
+                "schedules need a session that accepts background work while idle".into(),
             ));
         }
         let now = crate::clock::now();

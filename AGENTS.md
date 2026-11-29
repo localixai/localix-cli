@@ -8,7 +8,7 @@ K, W, R, S). Every new file goes where its layer says, in its crate's place. A c
 does not fit is redesigned, or ARCHITECTURE.md is changed first, in its own commit, with the
 owner's agreement; an exception is never made in code. Cite the rule ids a change touches.
 
-`llx` is an ultrafast, lightweight agent runtime: a minimal agent for the terminal, helpers on any model, and a decision step for scripts and CI. It has five tools: `bash` (commands: the model reads and searches with it and runs the checks, one still running after 120 s going on in the background as a job, B1-B4, B9), `apply_patch` (every file it adds, changes, deletes or moves, as a patch of free text, B5), `ask`, a question to the person that the app answers, `agents`, other agents it starts (each a session with a parent, run in parallel), and `jobs`, monitors and schedules. The tool set is deliberately minimal: no plugins, no MCP servers consumed, no skills, no extra tools. A new capability goes into one of these (as an `action`), or is left to the shell.
+`llx` is a lightweight coding agent for the terminal, ACP editor clients and CI. It has five tools: `bash` (commands: the model reads and searches with it and runs the checks, one still running after 120 s going on in the background as a job, B1-B4, B9), `apply_patch` (every file it adds, changes, deletes or moves, as a patch of free text, B5), `ask`, a question to the person that the app answers, `agents`, other agents it starts (each a session with a parent, run in parallel), and `jobs`, monitors and schedules. The tool set is deliberately minimal: no plugins, no loaded skills, no extra tools. A new capability goes into one of these (as an action), or is left to the shell. In an ACP session, the `bash` MCP action lists and calls tools from local stdio servers supplied by the editor; processes run under the same gate and sandbox (A1, B3, R10).
 
 ## Layout
 
@@ -16,7 +16,7 @@ Packages and three apps: the server (the composition root), the interface and th
 
 - `packages/contracts`: ports only, no logic.
 - `packages/agent`: the agent: the loop, the conversation, how history is prepared, the system prompt (`prompt.md`).
-- `packages/tools`: the tools, a module each (`fs/`, `shell/`, `ask.rs`), and `workspace.rs`, where paths resolve.
+- `packages/tools`: the tools (`fs/`, `shell/`, `ask.rs`), the ACP lane's `bash` action for local MCP (`mcp/`), and `workspace.rs`, where paths resolve.
 - `packages/providers/`: the models' providers, a package each: `kit/` (what they share), `models/` (the model catalog, MODELS.md), `local/`, `openrouter/`, `anthropic/`, `openai/`.
 - `packages/protocol`: what the interface and the server say to each other (ARCHITECTURE.md W1-W8).
 - `packages/queue`: the primitive an app composes, with no workspace dependency.

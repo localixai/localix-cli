@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **`llx acp` serves Agent Client Protocol v1 and v2 over stdio.** ACP clients can create,
+  list, resume and close sessions, submit and cancel prompts, and see messages, tool calls
+  and permission requests. The same history can be replayed in either version. ACP v2
+  preserves message IDs and keyed prompt idempotency across restarts. The terminal UI
+  and `llx exec --json` are unchanged.
+- **Local stdio MCP in ACP sessions.** Editor-supplied servers run in the session directory
+  under the usual command gate and sandbox; `llx` can list and call their tools. See the
+  [editor setup guide](docs/editors.md) for Zed, VS Code and a direct CLI smoke test.
+- **Sign in, switch and delegate from the editor.** An ACP client that is not signed in is
+  offered ChatGPT and OpenRouter sign-in in the browser and a terminal sign-in
+  (`llx acp --login`); sign-out forgets every saved sign-in. Each session reports its mode, model
+  and reasoning level as options the editor can change, and v1 clients also get session modes.
+  `/init`, `/diff`, `/status`, `/usage` and `/mode` are offered in the prompt box. The agents llx
+  starts appear as child sessions with their task, output, permission requests and state, and
+  can be stopped from the editor.
+
 ## 0.6.2
 
 - **Update llx with `llx --update`** after installing it with the install script. Terminal

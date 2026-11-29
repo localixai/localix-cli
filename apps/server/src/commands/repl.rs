@@ -34,6 +34,10 @@ pub(crate) fn run(rig: &mut Rig, ui: &Ui, first: Option<&str>) -> i32 {
     {
         return exit::OK;
     }
+    // `llx acp --login`: the sign-in alone, then back to the client that asked for it.
+    if rig.shared.options.once {
+        return exit::OK;
+    }
     while let Some(typed) = ui.next_entry() {
         if !typed.images.is_empty() {
             rig.attached = typed.images;

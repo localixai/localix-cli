@@ -1,0 +1,197 @@
+//! A session's settings from the client: the mode (v1's modes and the `mode` option in step), the
+//! model and its reasoning level, each taking effect at the next task; and the `/commands` llx
+//! carries out itself.
+
+use super::{Client, prompt, root};
+use crate::common::home::Home;
+use crate::common::model::{Model, Reply};
+use serde_json::{Value, json};
+
+/// The option `id` of `options`, whichever key the version names it by.
+fn option<'a>(options: &'a Value, id: &str) -> &'a Value {
+    (options.as_array().unwrap().iter())
+        .find(|option| option["id"] == id || option["configId"] == id)
+        .unwrap_or_else(|| panic!("no option {id}: {options}"))
+}
+
+fn values(option: &Value) -> Vec<String> {
+    let options = option["options"].as_array().unwrap();
+    (options.iter())
+        .flat_map(|item| match item["options"].as_array() {
+            Some(group) => group.clone(),
+            None => vec![item.clone()],
+        })
+        .map(|item| item["value"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn create(agent: &mut Client, home: &Home) -> (String, Value) {
+    agent.call(2, "session/new", root(home));
+    let created = agent.response(2)["result"].clone();
+    (created["sessionId"].as_str().unwrap().to_string(), created)
+}
+
+#[test]
+fn v1_modes_and_the_mode_option_stay_in_step_and_plan_refuses_a_change() {
+    let home = Home::new();
+    let model = Model::start(vec![Reply::create("a.md", "a"), Reply::done("Done.")]);
+    let mut agent = Client::start(&home, &model);
+    agent.initialize(1);
+    let (session, created) = create(&mut agent, &home);
+    assert_eq!(created["modes"]["currentModeId"], "default");
+    let modes: Vec<&str> = (created["modes"]["availableModes"]
+        .as_array()
+        .unwrap()
+        .iter())
+    .map(|mode| mode["id"].as_str().unwrap())
+    .collect();
+    assert_eq!(modes, ["default", "plan", "bypass"]);
+    assert_eq!(
+        option(&created["configOptions"], "mode")["currentValue"],
+        "default"
+    );
+    let commands = agent.update("available_commands_update");
+    let names: Vec<&str> = (commands["availableCommands"].as_array().unwrap().iter())
+        .map(|command| command["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["init", "diff", "status", "usage", "mode"]);
+
+    agent.call(
+        3,
+        "session/set_mode",
+        json!({"sessionId":session,"modeId":"plan"}),
+    );
+    assert_eq!(agent.response(3)["result"], json!({}));
+    let told = agent.update("config_option_update");
+    assert_eq!(
+        option(&told["configOptions"], "mode")["currentValue"],
+        "plan"
+    );
+
+    agent.call(4, "session/prompt", prompt(&session, "Write a.md.", "a"));
+    let done = agent.response(4);
+    assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
+    assert!(
+        !home.path().join("a.md").exists(),
+        "plan must not change files"
+    );
+
+    let set = json!({"sessionId":session,"configId":"mode","value":"default"});
+    agent.call(5, "session/set_config_option", set);
+    let options = agent.response(5)["result"]["configOptions"].clone();
+    assert_eq!(option(&options, "mode")["currentValue"], "default");
+    assert_eq!(
+        agent.update("current_mode_update")["currentModeId"],
+        "default"
+    );
+    agent.close(&session);
+    agent.finish();
+}
+
+#[test]
+fn the_model_and_its_level_apply_from_the_next_task_and_bad_values_are_refused() {
+    let home = Home::new();
+    let model = Model::start(vec![Reply::done("One."), Reply::done("Two.")]);
+    let mut agent = Client::start(&home, &model);
+    agent.initialize(2);
+    let (session, created) = create(&mut agent, &home);
+    assert!(created["availableCommands"].is_array());
+    let models = option(&created["configOptions"], "model");
+    let current = models["currentValue"].as_str().unwrap().to_string();
+    let other = (values(models).into_iter())
+        .find(|value| *value != current && value.starts_with("openrouter/"))
+        .expect("another OpenRouter model to switch to");
+
+    let set = json!({"sessionId":session,"configId":"model","type":"id","value":other});
+    agent.call(3, "session/set_config_option", set);
+    // The change is told before the response that carries it.
+    let first = agent.wait(|msg| {
+        msg["id"] == 3 || msg["params"]["update"]["sessionUpdate"] == "config_option_update"
+    });
+    let told = &first["params"]["update"];
+    assert_eq!(told["sessionUpdate"], "config_option_update", "{first}");
+    assert_eq!(
+        option(&told["configOptions"], "model")["currentValue"],
+        json!(other)
+    );
+    let options = agent.response(3)["result"]["configOptions"].clone();
+    assert_eq!(option(&options, "model")["currentValue"], json!(other));
+    let levels = values(option(&options, "thought_level"));
+    if let Some(level) = levels.iter().rev().find(|level| level.as_str() != "auto") {
+        let set = json!({"sessionId":session,"configId":"thought_level","type":"id","value":level});
+        agent.call(4, "session/set_config_option", set);
+        let options = agent.response(4)["result"]["configOptions"].clone();
+        assert_eq!(
+            option(&options, "thought_level")["currentValue"],
+            json!(level)
+        );
+    }
+
+    agent.call(5, "session/prompt", prompt(&session, "Hello.", "a"));
+    agent.update("state_update");
+    agent.wait(|msg| msg["params"]["update"]["state"] == "idle");
+    let asked = model.requests();
+    let id = other.strip_prefix("openrouter/").unwrap();
+    assert_eq!(
+        asked.last().unwrap()["model"],
+        id,
+        "the task asks the model chosen"
+    );
+
+    for (n, (config, value)) in [
+        ("nosuch", "x"),
+        ("model", "openrouter/no-such-model"),
+        ("mode", "nosuch"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = 10 + n as u64;
+        let set = json!({"sessionId":session,"configId":config,"type":"id","value":value});
+        agent.call(id, "session/set_config_option", set);
+        assert_eq!(
+            agent.response(id)["error"]["code"],
+            -32602,
+            "{config}={value}"
+        );
+    }
+    agent.close(&session);
+    agent.finish();
+}
+
+#[test]
+fn commands_llx_carries_out_answer_without_the_model_and_init_is_a_task() {
+    let home = Home::new();
+    let model = Model::start(vec![Reply::done("Wrote AGENTS.md.")]);
+    let mut agent = Client::start(&home, &model);
+    agent.initialize(1);
+    let (session, _) = create(&mut agent, &home);
+
+    agent.call(3, "session/prompt", prompt(&session, "/status", "a"));
+    let said = agent.update("agent_message_chunk");
+    assert!(
+        said["content"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("default"),
+        "{said}"
+    );
+    assert_eq!(agent.response(3)["result"]["stopReason"], "end_turn");
+
+    agent.call(4, "session/prompt", prompt(&session, "/mode plan", "b"));
+    assert_eq!(agent.response(4)["result"]["stopReason"], "end_turn");
+    assert_eq!(agent.update("current_mode_update")["currentModeId"], "plan");
+    let told = agent.update("config_option_update");
+    assert_eq!(
+        option(&told["configOptions"], "mode")["currentValue"],
+        "plan"
+    );
+    assert!(model.requests().is_empty(), "no command asked the model");
+
+    agent.call(5, "session/prompt", prompt(&session, "/init", "c"));
+    assert_eq!(agent.response(5)["result"]["stopReason"], "end_turn");
+    let asked = serde_json::to_string(&model.requests()).unwrap();
+    assert!(asked.contains("AGENTS.md"), "/init is a task for the model");
+    agent.close(&session);
+    agent.finish();
+}

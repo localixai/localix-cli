@@ -37,8 +37,12 @@ provider-kit.workspace = true
 session.workspace = true
 tools.workspace = true
 clap.workspace = true
+base64.workspace = true
+serde.workspace = true
+sha2.workspace = true
 serde_json.workspace = true
 log.workspace = true
+time = { version = "0.3", features = ["formatting"] }
 unicode-width.workspace = true
 # Signals and files' modes: calls std has no wrapper for.
 libc.workspace = true

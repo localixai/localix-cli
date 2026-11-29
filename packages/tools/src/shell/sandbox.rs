@@ -97,7 +97,7 @@ pub struct Held {
 impl Held {
     /// The command's scratch directory: its `TMPDIR`, set after the environment it runs with, so
     /// a client's own `TMPDIR` does not replace it.
-    pub(super) fn scratch(&self) -> Option<&Path> {
+    pub(crate) fn scratch(&self) -> Option<&Path> {
         self.scratch.as_deref()
     }
 }

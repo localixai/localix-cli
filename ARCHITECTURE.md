@@ -232,7 +232,9 @@ command is cut.
 - **B1**: the model's tools for files and commands are `bash` (`tools/src/shell/`), for reading,
   searching and running, and `apply_patch` (`tools/src/fs/patch/`), for every file it adds,
   changes, deletes or moves. No other tool reads or writes a file for it; a capability is a
-  command, or a program the shell has.
+  command, or a program the shell has. In an ACP lane, `bash` can also call the editor's
+  local stdio MCP programs: the adapter uses the same command gate, sandbox and process cleanup.
+  Only the main lane can reach these servers; the agent core and other commands know no MCP.
 - **B2**: what the shell offers is the app's context to say, found on the process's `PATH`
   without running anything: the runtimes a script can be written in
   (`python3`, `node`, `bun`), named only when present. How to change a file well is the tools'

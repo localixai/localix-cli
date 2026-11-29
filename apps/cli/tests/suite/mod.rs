@@ -3,6 +3,7 @@
 //! (`common::model`); the rest stop before one is called. Each test gets its own home, config and
 //! sessions directories, so nothing of the person's is read. `repo` checks the repository itself.
 
+mod acp;
 mod advice;
 mod decide;
 mod doctor;

@@ -1,6 +1,6 @@
 # llx
 
-> llx is an ultrafast, lightweight agent runtime for coding and CI, one binary under 4 MB.
+> llx is a lightweight coding agent for your terminal, editor and CI, one binary under 4 MB.
 > `llx exec` runs one task and ends with the model's answer, and with `--schema` data matching
 > your JSON Schema, with an exit code and `--json` events as a contract. The same binary is a
 > minimal agent at the terminal (`llx`, five tools: `bash`, `apply_patch`, `ask`, `agents`,
@@ -23,6 +23,13 @@
 - `llx decide "<question>"` asks the decision model one question about stdin and prints the option it picked (`--choices`; `--expect` exits 1 when another is picked). It needs an OpenRouter key.
 - What a task may do is its mode. By default its commands run in the system's sandbox, which writes only inside the workspace (never its `.git`; on Linux they only read) and opens no network, and its file changes there are made; what must reach further is asked at the terminal, and refused where there is none (CI, cron). `--mode plan` is read-only, `-y` allows everything, and `--allow 'bash(cargo test *)'` and `--deny 'bash(git push *)'` add rules: https://cli.localix.ai/docs/modes.
 - Exit codes: 0 done, 1 no data (`no_data`, `--schema` only) or, for `decide --expect`, another option picked, 2 out of turns, time or money (`exhausted`; `--max-turns`, `--timeout`, `--budget`), 3 environment or usage (`error`), 130 interrupted (Ctrl-C, SIGTERM or SIGHUP).
+
+## In an editor
+
+- Set the editor's agent command to the absolute path to `llx` and its arguments to `["acp"]`. Sign in from the editor (ChatGPT, OpenRouter, or a terminal sign-in that runs `llx acp --login`) or with `llx` and `/login` beforehand.
+- `llx acp` speaks ACP v1 or v2 over stdio, including client-provided local stdio MCP tools under the session's usual command gate.
+- Each session reports `mode`, `model` and `thought_level` as config options the editor can change; the prompt box offers `/init`, `/diff`, `/status`, `/usage` and `/mode`; agents llx starts appear as child sessions.
+- Zed (custom external agent) and VS Code (ACP Client extension): https://cli.localix.ai/docs/editors.
 
 ## In CI
 

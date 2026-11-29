@@ -16,6 +16,16 @@ use crate::output::{Start, Summary};
 impl Rig<'_> {
     /// Run one task in the session: report it, record it, and return its exit code.
     pub(crate) fn task(&mut self, goal: &str) -> i32 {
+        self.task_with(goal, vec![], || false)
+    }
+
+    /// An input arriving from an adapter may carry in-memory images and already be stopped.
+    pub(crate) fn task_with(
+        &mut self,
+        goal: &str,
+        mut attached: Vec<(String, Image)>,
+        cancelled: impl FnOnce() -> bool,
+    ) -> i32 {
         let started = Instant::now();
         let workspace = self.shared.workspace.root().display().to_string();
         self.output.started(&Start {
@@ -24,8 +34,7 @@ impl Rig<'_> {
             model: self.choice.model(),
             workspace: &workspace,
         });
-        let attached = self.pictures();
-        crate::meta::title::start(self, goal);
+        attached.extend(self.pictures());
         // `ask` is offered where a person watches the run: a session, not `exec`.
         let attended = match self.shared.asks {
             true => Attended::Yes,
@@ -35,6 +44,14 @@ impl Rig<'_> {
         let limits = Limits::of(options.timeout, options.budget, attended);
         self.brake.arm(limits);
         self.interrupt.begin();
+        if cancelled() {
+            self.interrupt.stop();
+        } else {
+            crate::meta::title::start(self, goal);
+            if let Some(mcp) = self.mcp {
+                mcp.prepare();
+            }
+        }
         self.jobs.queue().begin();
         let at = self.conversation.as_ref().map_or(0, |c| c.messages().len());
         self.checkpoints.push(crate::checkpoints::Task {

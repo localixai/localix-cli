@@ -1,0 +1,10 @@
+{
+  "acp.agents": {
+    "Localix CLI": {
+      "command": "/absolute/path/to/llx",
+      "args": ["acp"]
+    }
+  },
+  "acp.autoApprovePermissions": "ask",
+  "acp.logTraffic": false
+}

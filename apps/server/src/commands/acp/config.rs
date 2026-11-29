@@ -1,0 +1,243 @@
+//! The session's settings a client can change: the mode (v1's session modes too), the model and
+//! its reasoning level, as ACP config options. A mode takes effect at the next question, in the
+//! task running too (the lane's gate reads the same cell); a model or a level from the next task
+//! on, and becomes the saved default, as `/model` makes it.
+
+use std::sync::Arc;
+
+use contracts::catalog::Effort;
+use serde_json::{Value, json};
+
+use super::rpc::{self, Error};
+use super::wire::Version;
+use crate::choice::{Choice, Level};
+use crate::mode::{Mode, ModeCell};
+use crate::modes::Modes;
+use crate::providers::Provider;
+
+pub(super) const MODE: &str = "mode";
+const MODEL: &str = "model";
+const LEVEL: &str = "thought_level";
+const AUTO: &str = "auto";
+
+pub(super) struct Settings {
+    cell: Arc<ModeCell>,
+    modes: Modes,
+    /// What the next task thinks with, as the client last set it.
+    choice: Choice,
+    /// The mode the client was last told of.
+    told: String,
+}
+
+/// What a set changed.
+pub(super) enum Change {
+    Mode,
+    /// The model or its level: the worker puts it in before the next task.
+    Choice(Choice),
+}
+
+impl Settings {
+    pub(super) fn new(mode: Mode, modes: Modes, choice: Choice) -> Self {
+        Self {
+            told: mode.name().to_string(),
+            cell: Arc::new(ModeCell::new(mode)),
+            modes,
+            choice,
+        }
+    }
+
+    /// The client knows the mode now.
+    pub(super) fn told(&mut self) {
+        self.told = self.mode();
+    }
+
+    /// Whether the mode moved since the client was last told (a `/mode` in a turn); it is told
+    /// now.
+    pub(super) fn moved(&mut self) -> bool {
+        let moved = self.mode() != self.told;
+        self.told();
+        moved
+    }
+
+    /// The cell the lane's gate reads.
+    pub(super) fn cell(&self) -> Arc<ModeCell> {
+        Arc::clone(&self.cell)
+    }
+
+    pub(super) fn mode(&self) -> String {
+        self.cell.get().name().to_string()
+    }
+
+    /// v1's session modes: the same modes as the `mode` option.
+    pub(super) fn modes(&self) -> Value {
+        let available: Vec<Value> = (self.modes.all().iter())
+            .map(|mode| json!({"id":mode.name(),"name":title(mode.name()),"description":mode.brief()}))
+            .collect();
+        json!({"currentModeId":self.mode(),"availableModes":available})
+    }
+
+    /// Every option, as `version` shapes them.
+    pub(super) fn options(&self, version: Version) -> Value {
+        let modes: Vec<Value> = (self.modes.all().iter())
+            .map(|mode| json!({"value":mode.name(),"name":title(mode.name()),"description":mode.brief()}))
+            .collect();
+        let levels: Vec<Value> = std::iter::once(AUTO)
+            .chain(
+                self.choice
+                    .selection
+                    .model()
+                    .offered()
+                    .iter()
+                    .map(|e| e.name()),
+            )
+            .map(|level| json!({"value":level,"name":title(level)}))
+            .collect();
+        Value::Array(vec![
+            select(version, MODE, "Mode", &self.mode(), &json!(modes)),
+            select(
+                version,
+                MODEL,
+                "Model",
+                &value(&self.choice),
+                &self.models(version),
+            ),
+            select(
+                version,
+                LEVEL,
+                "Reasoning",
+                self.choice.level_name(),
+                &json!(levels),
+            ),
+        ])
+    }
+
+    /// Each signed-in provider's models, a group each, the current one first.
+    fn models(&self, version: Version) -> Value {
+        let key = match version {
+            Version::V1 => "group",
+            Version::V2 => "groupId",
+        };
+        let current = &self.choice;
+        let providers = (Provider::all().into_iter())
+            .filter(|p| *p == current.provider || p.signed_in().is_some());
+        let groups: Vec<Value> = providers
+            .map(|provider| {
+                let mut models = provider.models();
+                if provider == current.provider && !models.iter().any(|m| m.id == current.model()) {
+                    models.insert(0, current.selection.model().clone());
+                }
+                let options: Vec<Value> = (models.iter())
+                    .map(|m| json!({"value":format!("{}/{}", provider.id(), m.id),"name":m.name}))
+                    .collect();
+                let mut group = json!({"name":provider.name(),"options":options});
+                group[key] = json!(provider.id());
+                group
+            })
+            .filter(|group| group["options"].as_array().is_some_and(|o| !o.is_empty()))
+            .collect();
+        json!(groups)
+    }
+
+    /// Set option `id` to `value`; what changed, or why it cannot.
+    pub(super) fn set(&mut self, id: &str, value: &str) -> rpc::Result<Change> {
+        match id {
+            MODE => {
+                let mode = (self.modes.named(value))
+                    .ok_or_else(|| Error::params(format!("unknown mode {value}")))?;
+                self.cell.set(mode);
+                Ok(Change::Mode)
+            }
+            MODEL => {
+                let choice = model(&self.choice, value)?;
+                self.choice = choice.clone();
+                Ok(Change::Choice(choice))
+            }
+            LEVEL => {
+                let choice = level(&self.choice, value)?;
+                self.choice = choice.clone();
+                Ok(Change::Choice(choice))
+            }
+            _ => Err(Error::params(format!("unknown config option {id}"))),
+        }
+    }
+}
+
+fn select(version: Version, id: &str, name: &str, current: &str, options: &Value) -> Value {
+    let key = match version {
+        Version::V1 => "id",
+        Version::V2 => "configId",
+    };
+    let mut option = json!({"type":"select","name":name,"category":id,
+        "currentValue":current,"options":options.clone()});
+    option[key] = json!(id);
+    option
+}
+
+/// `openrouter/anthropic/claude-haiku-5.5`: the provider (whose id has no `/`), then the model.
+fn value(choice: &Choice) -> String {
+    format!("{}/{}", choice.provider.id(), choice.model())
+}
+
+/// The choice for model `value`, its level kept where the model takes it.
+fn model(current: &Choice, value: &str) -> rpc::Result<Choice> {
+    let unknown = || Error::params(format!("unknown model {value}"));
+    let (provider, id) = value.split_once('/').ok_or_else(unknown)?;
+    let provider = Provider::named(provider).ok_or_else(unknown)?;
+    if provider != current.provider && provider.signed_in().is_none() {
+        return Err(Error::params(format!(
+            "not signed in to {}",
+            provider.name()
+        )));
+    }
+    let known = provider.models().iter().any(|m| m.id == id)
+        || (provider == current.provider && id == current.model());
+    if !known {
+        return Err(unknown());
+    }
+    let choice = Choice::new(provider, id);
+    Ok(match current.level {
+        Level::Fixed => match choice.selection.with_effort(current.selection.effort()) {
+            Some(selection) => Choice {
+                selection,
+                level: Level::Fixed,
+                ..choice
+            },
+            None => choice,
+        },
+        Level::Auto => choice,
+    })
+}
+
+/// The choice at level `value`: `auto`, or one the model takes.
+fn level(current: &Choice, value: &str) -> rpc::Result<Choice> {
+    if value == AUTO {
+        return Ok(Choice {
+            level: Level::Auto,
+            ..current.clone()
+        });
+    }
+    let selection = Effort::named(value)
+        .and_then(|effort| current.selection.with_effort(effort))
+        .filter(|_| {
+            current
+                .selection
+                .model()
+                .offered()
+                .iter()
+                .any(|e| e.name() == value)
+        })
+        .ok_or_else(|| Error::params(format!("{} takes no level {value}", current.model())))?;
+    Ok(Choice {
+        selection,
+        level: Level::Fixed,
+        ..current.clone()
+    })
+}
+
+/// `bypass` as `Bypass`.
+fn title(name: &str) -> String {
+    let mut chars = name.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}

@@ -70,6 +70,11 @@ pub(crate) struct Seat {
     /// The interface the lane is shown in: none in `exec`.
     pub ui: Option<Ui>,
     pub schema: Option<crate::shape::Checked>,
+    /// Editor-provided local MCP servers belong to this ACP lane, never to the desk.
+    pub mcp: Option<std::sync::Arc<tools::mcp::Pool>>,
+    /// The mode the lane works in, held by its ACP connection too, so a mode the client picks
+    /// takes effect at the next question, even in the task running; none: the lane's own.
+    pub mode: Option<std::sync::Arc<crate::mode::ModeCell>>,
 }
 
 impl Setup {
@@ -94,6 +99,8 @@ impl Setup {
             record: self.record,
             ui: None,
             schema: self.schema,
+            mcp: None,
+            mode: None,
         };
         (shared, seat)
     }
@@ -113,6 +120,8 @@ impl Shared {
             record,
             ui,
             schema: None,
+            mcp: None,
+            mode: None,
         })
     }
 }

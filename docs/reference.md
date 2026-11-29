@@ -1,6 +1,6 @@
 # Reference
 
-How a task ends, the exit codes, the `--json` events and `llx decide`. Both the exit codes and the events are a public contract.
+How a task ends, the exit codes, the `--json` events, `llx decide` and `llx acp`. Both the exit codes and the events are a public contract.
 
 ## Exit codes
 
@@ -73,3 +73,80 @@ The output is the option alone on stdout, and a newline; with files, a line each
 | 0 | The option was printed, and with `--expect` it is the expected one (with files, for every file); with `--check`, decide can run |
 | 1 | `--expect` names another option than the one picked (with files, for any file) |
 | 3 | Not ready: no OpenRouter key, no network, a model error, or a bad argument (fewer than two choices, an `--expect` that is not a choice); with files, a file that could not be read or answered, named on stderr while the others are still printed |
+
+## llx acp
+
+Set the command to `llx` (or its absolute path) and its arguments to `["acp"]` in an
+[ACP](https://agentclientprotocol.com/) client. The client starts the process and sends
+newline-delimited JSON-RPC on stdin; stdout carries only ACP messages. The same command negotiates
+v1 or v2 with the client, without a separate daemon or a version flag. Each session uses the
+absolute working directory supplied by the client, not the process's working directory.
+See [editor setup](editors.md) for Zed, VS Code and a one-shot command-line test.
+
+Sign in from the editor or beforehand. A client that is not signed in gets `-32000` from
+`session/new` with the methods it can offer: the browser sign-ins (`openrouter`, `chatgpt`, as
+`authenticate` in v1 or `auth/login` in v2, which open the browser on the agent's machine), and a
+terminal sign-in that runs `llx acp --login` (v1 `_meta` `terminal-auth`, v2 `type: terminal`).
+`logout` (v1) and `auth/logout` (v2) forget every saved sign-in. A key in the environment, `/login`
+in a normal `llx` session, or a local model (`llx acp --provider ollama -m qwen3:8b`) needs none of
+this. Without a mode override, the normal sandbox applies, and the client receives requests for
+operations that need approval.
+
+Each session reports its settings as config options: `mode` (default, plan, bypass, and your own
+modes), `model` (the signed-in providers' models, as `provider/model`) and `thought_level` (the
+reasoning levels the model offers). `session/set_config_option` changes one from the next task on;
+a model chosen is saved as `/model` saves it. v1 also reports the modes as `modes` and takes
+`session/set_mode`; a change through either is told through the other.
+
+The prompt box offers `/init` (a task for the model), `/diff`, `/status`, `/usage` and `/mode [name]`,
+which llx answers itself without asking the model. The terminal's other commands are the editor's
+own there (a new session, a model picker, sign-in).
+
+The agents a session starts appear as child sessions: announced with `subagent_update` on the
+parent, their task as a `session_message` from it, their answers and tool calls on their own ids,
+and their state (`running`, `requires_action`, `idle`) mirrored on the parent. A child's permission
+requests carry the child's id. The client may cancel a child with `session/cancel` and nothing more;
+other requests for it get `-32602`. A v1 client sees children only when it advertises `subagents`.
+Children are not saved with the parent's history, so a resumed session does not bring them back.
+
+The agent can create, list, resume and close ACP sessions. Prompts accept text, resource links,
+embedded resources and inline images. Resource links are passed as references, not fetched
+automatically. Use a vision model for images. Either version can cancel a running prompt and replay
+the same saved history.
+
+- **v1:** The prompt response returns the final `stopReason`, after the message and tool updates.
+  `session/load` replays history; `session/resume` opens it without replay.
+- **v2:** The prompt response confirms insertion; completion comes separately in `session/update`.
+  `session/resume` with `replayFrom: {"type":"start"}` replays history. A retained keyed prompt keeps
+  its message ID after reconnecting or restarting rather than running twice.
+
+ACP lists sessions started through `llx acp`. Clients that advertise form elicitation can answer
+the agent's `ask` tool. Idle schedules, extra workspace roots and session deletion are not exposed.
+
+### stdio MCP servers
+
+Pass local subprocesses in `mcpServers` on `session/new`, `session/load` (v1), or
+`session/resume`. Use unique server names and separate arguments and environment entries.
+For example, an editor could send this entry for a locally installed server:
+
+```json
+{
+  "type": "stdio",
+  "name": "project-tools",
+  "command": "/absolute/path/to/server",
+  "args": ["--stdio"],
+  "env": []
+}
+```
+
+Omit `"type": "stdio"` for the v1 request format. v2 advertises `session.mcp.stdio`.
+HTTP, SSE and MCP over ACP are not supported. The servers are started on the first prompt,
+in the session directory, under the existing `bash` gate and sandbox. The agent can list
+and call MCP tools; it does not advertise MCP resources, prompts, sampling or elicitation
+as an MCP client. Provider keys are not inherited. Pass any required server configuration
+through the client's `env`, not command-line arguments.
+
+Server settings are not saved with session history. Reopening takes the complete new
+`mcpServers` list; an omitted or empty list removes previous client-provided servers. Close
+the session to stop its processes. A server that cannot connect or answer does not shut
+down `llx`; its error is available through the MCP tool action.

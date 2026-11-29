@@ -45,7 +45,7 @@ pub(crate) fn root(options: &RunOptions) -> Result<Workspace, Failure> {
 
 /// The workspace at `dir`, with llx's config (keys, tokens) and sessions off limits to the tools:
 /// a prompt injection must not read them.
-fn workspace(dir: &Path) -> Result<Workspace, String> {
+pub(crate) fn workspace(dir: &Path) -> Result<Workspace, String> {
     let workspace = Workspace::new(dir).map_err(|error| error.to_string())?;
     if !workspace.root().is_dir() {
         return Err("not a directory".into());
@@ -93,6 +93,9 @@ fn work(prompt: Option<&str>, kind: Kind) -> Result<Work, Failure> {
     }
 }
 
+const LOGIN_TERMINAL: &str = "llx acp --login signs in at a terminal: run it in one, or let the \
+editor run it (its terminal sign-in), or set the provider's key in the environment";
+
 /// Whether a session can run: at a terminal, with no option that answers one task.
 fn session_allowed(
     prompt: Option<&str>,
@@ -101,6 +104,9 @@ fn session_allowed(
 ) -> Result<(), Failure> {
     if options.json || options.schema.is_some() || options.output_last_message.is_some() {
         return Err(Failure::Usage(ONE_TASK.into()));
+    }
+    if !terminal && options.once {
+        return Err(Failure::Usage(LOGIN_TERMINAL.into()));
     }
     if !terminal || prompt == Some("-") {
         return Err(Failure::Usage(SESSION_TERMINAL.into()));
@@ -219,6 +225,9 @@ impl Ready {
                 desk::run(&shared, &ui, requests, seat, first, &start, &quit);
                 // The terminal goes back once the session is over, its farewell after.
                 drop(held);
+                if shared.options.once {
+                    return signed_in(&shared);
+                }
                 crate::exit::OK
             }
             Self::One(task) => compose(setup, |rig| {
@@ -232,3 +241,17 @@ impl Ready {
 #[cfg(test)]
 #[path = "run_tests.rs"]
 mod tests;
+
+/// How `llx acp --login` ends: 0 when the choice it leaves (the one saved, else the options')
+/// is signed in to, so the client can retry; 3 when it is not (cancelled, or failed).
+fn signed_in(shared: &Shared) -> i32 {
+    let env = shared.workspace.env();
+    let choice = choice::resolve(&shared.options.models, choice::saved(), env);
+    match choice
+        .ok()
+        .and_then(|choice| choice.provider.signed_in_by(env))
+    {
+        Some(_) => crate::exit::OK,
+        None => crate::exit::ENVIRONMENT,
+    }
+}

@@ -13,10 +13,6 @@ h1 {
   letter-spacing: -0.05em;
   text-wrap: balance;
 }
-/* The chip and its comma stay on one line: an inline block would let the comma wrap alone. */
-.hero-lead {
-  white-space: nowrap;
-}
 .hero-chip {
   display: inline-block;
   padding: 0 0.1em 0.04em;

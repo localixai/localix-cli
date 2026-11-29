@@ -1,0 +1,9 @@
+{
+  "agent_servers": {
+    "Localix CLI": {
+      "type": "custom",
+      "command": "/absolute/path/to/llx",
+      "args": ["acp"]
+    }
+  }
+}

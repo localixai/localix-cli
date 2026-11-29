@@ -41,7 +41,8 @@ type Waiting = (Option<Arc<str>>, SyncSender<Reply>);
 pub(crate) struct Peer {
     /// The interface's channel: a send never blocks (W6), and one to an interface that is gone
     /// is let go, as nobody is there to read it.
-    out: Sender<ToClient>,
+    out: Arc<dyn Fn(ToClient) + Send + Sync>,
+    idle_work: bool,
     asked: Mutex<HashMap<u64, Waiting>>,
     next: AtomicU64,
     pub(crate) inputs: Inputs,
@@ -52,13 +53,29 @@ pub(crate) struct Peer {
 impl Peer {
     /// A peer whose frames go to `out`, the interface's channel.
     pub(crate) fn new(out: Sender<ToClient>) -> Arc<Self> {
-        let told = out.clone();
+        Self::delivering(true, move |frame| {
+            let _ = out.send(frame);
+        })
+    }
+
+    /// Deliver frames to a nonblocking adapter that runs only client-submitted tasks.
+    pub(crate) fn stream(deliver: impl Fn(ToClient) + Send + Sync + 'static) -> Arc<Self> {
+        Self::delivering(false, deliver)
+    }
+
+    fn delivering(
+        idle_work: bool,
+        deliver: impl Fn(ToClient) + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        let out = Arc::new(deliver);
+        let told = Arc::clone(&out);
         let inputs = Inputs::new(move |lane, event| {
             let session = Some(lane.to_string());
-            let _ = told.send(ToClient::Event { session, event });
+            told(ToClient::Event { session, event });
         });
         Arc::new(Self {
             out,
+            idle_work,
             asked: Mutex::default(),
             next: AtomicU64::new(1),
             inputs,
@@ -95,7 +112,7 @@ impl Peer {
 
     /// `frame` to the interface; nothing when it is gone.
     pub(crate) fn send(&self, frame: ToClient) {
-        let _ = self.out.send(frame);
+        (self.out)(frame);
     }
 
     fn waiting(&self) -> MutexGuard<'_, HashMap<u64, Waiting>> {
@@ -114,6 +131,11 @@ pub(crate) struct Ui {
 impl Ui {
     pub(crate) fn new(peer: Arc<Peer>) -> Self {
         Self { peer, lane: None }
+    }
+
+    /// Whether jobs may open a new task while nobody is submitting one.
+    pub(crate) fn opens_idle_work(&self) -> bool {
+        self.peer.idle_work
     }
 
     /// The same interface, for what session `id` (a lane or an agent) sends.

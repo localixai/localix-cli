@@ -7,10 +7,11 @@ export type NavGroup = { title: string; blurb: string; pages: NavPage[] };
 export const NAV: NavGroup[] = [
   {
     title: 'Start',
-    blurb: 'Installing llx, the command line, a session and its keys, signing in and choosing a model, saved sessions, project instructions.',
+    blurb: 'Install llx, pick a model, run it in a terminal or connect your editor.',
     pages: [
       { slug: 'install', source: 'docs/install.md' },
       { slug: 'usage', source: 'docs/usage.md' },
+      { slug: 'editors', source: 'docs/editors.md' },
     ],
   },
   {
@@ -44,5 +45,5 @@ export const UNLISTED: Record<string, string> = {
 export const INDEX = {
   title: 'Localix CLI docs',
   description:
-    'How llx works at your terminal, in scripts and CI, and for other agents: the GitHub Action and its recipes, the tools, the modes and the exit codes.',
+    'How to run llx in your terminal, connect it to an editor, or use it in scripts and CI: setup, tools, modes and exit codes.',
 };

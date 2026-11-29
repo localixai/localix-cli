@@ -28,9 +28,17 @@ pub(crate) enum Reply {
     /// A reply the output limit cut off while it wrote a call to `name`: its arguments as far as
     /// they got (not JSON).
     Cut(String, String),
+    /// The reply given only to a request whose text contains the needle: one agent's answers,
+    /// whatever order agents running side by side ask in. Others skip it.
+    For(String, Box<Reply>),
 }
 
 impl Reply {
+    /// `reply`, given only to a request whose text contains `needle`.
+    pub(crate) fn only_for(needle: &str, reply: Self) -> Self {
+        Self::For(needle.into(), Box::new(reply))
+    }
+
     /// The model calls `name` with `arguments`.
     pub(crate) fn call(name: &str, arguments: Value) -> Self {
         Self::Call(name.into(), arguments)
@@ -77,11 +85,16 @@ struct Shared {
     advised: Vec<Value>,
     /// Whether a completion's usage leaves out what it cost, as most hosts' does.
     unbilled: bool,
+    /// Every OpenRouter sign-in code exchanged for a key.
+    exchanged: Vec<Value>,
 }
 
 /// How the title's request starts (`meta::title::INSTRUCTIONS`), its task after `User prompt:\n`:
 /// both mirror `apps/server/src/meta/title.rs`, and change with it.
 const TITLE: &str = "Generate a concise, single-line task title";
+
+/// The key the server issues for OpenRouter's sign-in.
+pub(crate) const ISSUED_KEY: &str = "sk-or-v1-issued-by-the-test-server";
 
 /// The model the server says it runs, asked as a server on the person's machine is.
 pub(crate) const LOCAL_MODEL: &str = "local-model";
@@ -144,14 +157,18 @@ impl Model {
     pub(crate) fn requests(&self) -> Vec<Value> {
         self.shared.lock().unwrap().requests.clone()
     }
+
+    /// The OpenRouter sign-in codes exchanged, in order.
+    pub(crate) fn exchanged(&self) -> Vec<Value> {
+        self.shared.lock().unwrap().exchanged.clone()
+    }
 }
 
-fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
+/// An HTTP request's first line and its body.
+fn read(stream: &TcpStream) -> Option<(String, Vec<u8>)> {
     let mut reader = BufReader::new(stream.try_clone().unwrap());
     let mut line = String::new();
-    if reader.read_line(&mut line).is_err() {
-        return;
-    }
+    reader.read_line(&mut line).ok()?;
     let mut length = 0;
     loop {
         let mut header = String::new();
@@ -166,6 +183,26 @@ fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
     }
     let mut body = vec![0; length];
     let _ = reader.read_exact(&mut body);
+    Some((line, body))
+}
+
+/// The script's next reply for a request reading `text`: the first one not kept for another.
+fn take(script: &mut VecDeque<Reply>, text: &str) -> Option<Reply> {
+    let kept =
+        |reply: &Reply| matches!(reply, Reply::For(needle, _) if !text.contains(needle.as_str()));
+    let at = script.iter().position(|reply| !kept(reply))?;
+    let reply = script.remove(at)?;
+    Some(if let Reply::For(_, reply) = reply {
+        *reply
+    } else {
+        reply
+    })
+}
+
+fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
+    let Some((line, body)) = read(&stream) else {
+        return;
+    };
     // What a server on the person's machine is asked: the models it runs, and nothing else.
     if let Some(path) = line.strip_prefix("GET ") {
         return match path.starts_with("/v1/models ") {
@@ -174,6 +211,11 @@ fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
         };
     }
     let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    // OpenRouter's sign-in: the code the browser brought back, exchanged for a key.
+    if line.starts_with("POST ") && line.contains("/auth/keys ") {
+        shared.lock().unwrap().exchanged.push(request);
+        return respond(stream, 200, &json!({"key": ISSUED_KEY}));
+    }
     if content(&request["messages"][0]).starts_with(TITLE) {
         let asked = content(&request["messages"][1]);
         let task = asked
@@ -202,13 +244,18 @@ fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
     let (mut next, n) = {
         let mut shared = shared.lock().unwrap();
         shared.requests.push(request.clone());
-        (shared.script.pop_front(), shared.requests.len())
+        let next = take(&mut shared.script, &request.to_string());
+        (next, shared.requests.len())
     };
     let (status, mut body) = loop {
         let message = match next {
             Some(Reply::After(file, reply)) => {
                 let (wait, every) = (Duration::from_secs(30), Duration::from_millis(20));
                 let _ = eventually(wait, every, || file.exists().then_some(()));
+                next = Some(*reply);
+                continue;
+            }
+            Some(Reply::For(_, reply)) => {
                 next = Some(*reply);
                 continue;
             }

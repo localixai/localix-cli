@@ -74,6 +74,7 @@ pub(crate) struct Rig<'a> {
     pub titling: &'a mut Titling,
     /// The decision model's advice, told the levels it may pick at each task.
     pub advice: Option<&'a crate::advice::Advice<'a>>,
+    pub mcp: Option<&'a tools::mcp::Bash<'a>>,
 }
 
 /// The agent built from `base` and `lane` with `seat`'s session, and `work` run with it. The
@@ -94,6 +95,8 @@ pub(super) fn drive(
         record,
         ui,
         schema,
+        mcp,
+        mode: _,
     } = seat;
     if let Some(note) = schema.as_ref().and_then(Checked::unchecked_note) {
         base.output.note(&note);
@@ -126,13 +129,8 @@ pub(super) fn drive(
             jobs: lane.jobs,
             scope,
         };
-        if shared.asks {
-            let thread = std::thread::Builder::new().name("llx-scheduler".into());
-            if let Err(why) = thread.spawn_scoped(scope, || lane.jobs.tick()) {
-                let said =
-                    format!("llx: schedules will not run in this session (no thread: {why})");
-                base.output.note(&said);
-            }
+        if shared.asks && ui.as_ref().is_none_or(Ui::opens_idle_work) {
+            schedule(scope, base, lane);
         }
         let advisor = (lane.kit.advice).map(|advice| advice.advisor(crate::advice::Role::Main));
         // The main agent's exchanges, kept for the agents it forks.
@@ -141,17 +139,16 @@ pub(super) fn drive(
             forks: &lane.kit.forks,
         };
         lane.tools.with_jobs(&shells, |own| {
-            let mut tools: Vec<&dyn Tool> = own.to_vec();
-            if shared.asks {
-                tools.push(base.ask);
-            }
-            tools.push(&agents);
-            tools.push(&jobs_tool);
-            // Once per lane: `drive` runs once per `assemble`, so the cell is empty here.
-            let _ = lane
-                .kit
-                .main
-                .set(tools.iter().map(|tool| tool.spec()).collect());
+            let hidden = || lock(lane.hidden).clone();
+            let bridge = (mcp.as_deref().zip(own.first())).map(|(pool, shell)| tools::mcp::Bash {
+                shell: *shell,
+                pool,
+                workspace: &shared.workspace,
+                gate: base.gate,
+                hidden: &hidden,
+                stopped: base.stopped,
+            });
+            let tools = toolset(own, bridge.as_ref(), base, lane, [&agents, &jobs_tool]);
             let agent = Agent {
                 chat: &recording,
                 tools: &tools,
@@ -190,6 +187,7 @@ pub(super) fn drive(
                 meta: crate::meta::Kept::new(record),
                 titling: &mut titling,
                 advice: lane.kit.advice,
+                mcp: bridge.as_ref(),
             };
             let code = work(&mut rig);
             rig.agents.settle();
@@ -202,6 +200,44 @@ pub(super) fn drive(
 struct Ending<'a> {
     jobs: &'a Jobs<'a>,
     registry: &'a Registry,
+}
+
+/// The main agent's tools: the lane's own, its shell bridged to MCP when the client gave servers,
+/// then `ask` where someone answers, and `rest` (agents and jobs). Their specs are kept once per
+/// lane for the agents it forks: `drive` runs once per `assemble`, so the cell is empty here.
+fn toolset<'t>(
+    own: &[&'t dyn Tool],
+    bridge: Option<&'t tools::mcp::Bash<'t>>,
+    base: &'t Base,
+    lane: &Lane,
+    rest: [&'t dyn Tool; 2],
+) -> Vec<&'t dyn Tool> {
+    let mut tools: Vec<&dyn Tool> = own.to_vec();
+    if let (Some(bridge), Some(shell)) = (bridge, tools.first_mut()) {
+        *shell = bridge;
+    }
+    if base.shared.asks {
+        tools.push(base.ask);
+    }
+    tools.extend(rest);
+    let _ = lane
+        .kit
+        .main
+        .set(tools.iter().map(|tool| tool.spec()).collect());
+    tools
+}
+
+/// Starts the lane's scheduler thread; a session without one is told its schedules will not run.
+fn schedule<'scope>(
+    scope: &'scope std::thread::Scope<'scope, '_>,
+    base: &'scope Base,
+    lane: &'scope Lane,
+) {
+    let thread = std::thread::Builder::new().name("llx-scheduler".into());
+    if let Err(why) = thread.spawn_scoped(scope, || lane.jobs.tick()) {
+        let said = format!("llx: schedules will not run in this session (no thread: {why})");
+        base.output.note(&said);
+    }
 }
 
 impl Drop for Ending<'_> {

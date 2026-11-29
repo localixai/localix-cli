@@ -1,4 +1,4 @@
-import { DOCS, INSTALL } from '../links';
+import { DOCS, EDITOR_DOCS, INSTALL } from '../links';
 import { Film } from '../demo/Film';
 import { InstallCommand } from './InstallCommand';
 import './Hero.css';
@@ -9,19 +9,17 @@ export function Hero() {
     <section className="hero wrap">
       <div className="hero-copy">
         <h1>
-          <span className="hero-lead">
-            <span className="hero-chip">Ultrafast</span>,
-          </span>{' '}
-          lightweight agent runtime for coding and CI
+          <span className="hero-chip">One</span>{' '}
+          coding agent for your terminal, editor and CI
         </h1>
         <p className="lede">
-          <code>llx exec</code> runs one task and ends with an answer and an exit code your pipeline can branch on. One
-          binary under 4 MB, on 1,000+ models from 200+ providers: a ChatGPT sign-in, OpenRouter or your own key. It is
-          a minimal agent at your terminal, too.
+          One Rust binary under 4 MB. Run <code>llx</code> in a terminal, connect your editor with{' '}
+          <code>llx acp</code>, or get a structured answer and an exit code in CI with <code>llx exec</code>.
+          Use your own model, a provider key or a ChatGPT sign-in.
         </p>
         <InstallCommand tabs={INSTALL} />
         <p className="hero-under">
-          macOS and Linux · MIT · <a href={DOCS}>Docs</a>
+          macOS and Linux · MIT · <a href={EDITOR_DOCS}>Editor setup</a> · <a href={DOCS}>Docs</a>
         </p>
       </div>
       <figure className="hero-demo">

@@ -29,7 +29,8 @@ With no command, llx opens a session at the terminal: PROMPT, when given, is its
 /command in it is carried out), and each line you type goes on from the last. `llx exec` (or -p) \
 runs one task without a session and exits, with the answer alone on stdout: for scripts, CI and \
 pipes. A task ends with the agent's final message; with `--schema`, the data is then asked for as \
-a `result` call, forced. The exit code says how it ended.
+a `result` call, forced. The exit code says how it ended. `llx acp` serves ACP v1 and v2 clients over \
+stdin and stdout instead of opening the terminal interface.
 
 To sign in, type /login in a session: choose a provider of the catalog, found by typing (OpenAI \
 signs in with ChatGPT in your browser or with a key, OpenRouter with a key or in the browser, the \
@@ -131,6 +132,13 @@ pub(crate) enum Command {
     /// sandbox), and stdout is its answer alone. Check what it says before you act on it.
     #[command(visible_alias = "e", args_conflicts_with_subcommands = true)]
     Exec(Box<ExecArgs>),
+    /// Serve an Agent Client Protocol v1 or v2 client over stdin and stdout.
+    ///
+    /// The client can sign in through ACP (a browser sign-in, or `llx acp --login` in a
+    /// terminal), or sign in from a normal `llx` session first, or supply the provider's key in
+    /// the environment. The client supplies the working directory for each session. Exec output
+    /// and image-file flags do not apply; send content blocks in the ACP prompt instead.
+    Acp(Box<AcpArgs>),
     /// Ask the decision model one question about stdin, or each file; the option it picked goes
     /// to stdout.
     ///
@@ -192,6 +200,16 @@ pub(crate) struct ExecArgs {
     pub run: RunOptions,
     #[command(subcommand)]
     pub command: Option<ExecCommand>,
+}
+
+#[derive(Args, Debug)]
+pub(crate) struct AcpArgs {
+    /// Sign in at this terminal and exit, instead of serving ACP: what an ACP client runs for
+    /// its terminal sign-in. The same steps as /login: a provider, its sign-in, its model.
+    #[arg(long)]
+    pub login: bool,
+    #[command(flatten)]
+    pub run: RunOptions,
 }
 
 #[derive(Subcommand, Debug)]
@@ -299,6 +317,11 @@ pub(crate) struct ModelOptions {
 pub(crate) struct RunOptions {
     #[command(flatten)]
     pub models: ModelOptions,
+
+    /// Ends the session once its first message is carried out: `llx acp --login`, a sign-in
+    /// and nothing more. Not a flag of its own.
+    #[arg(skip)]
+    pub once: bool,
 
     /// The directory the agent works in: paths resolve in it and files change only inside it.
     /// Default: the current directory.

@@ -32,6 +32,7 @@ use crate::jobs::{self, Jobs};
 use crate::live::LiveChat;
 use crate::mode::{ModeCell, ModeGate};
 use crate::output::Output;
+use crate::server::Ui;
 use crate::server::asking::{UiGate, UiPerson};
 use crate::sync::lock;
 
@@ -61,7 +62,10 @@ pub(crate) fn assemble(
     // as a stop kills it. The gate and the person keep `stopped`: waiting on them is not the
     // task's time (`waited`).
     let limited = || stopped() || brake.due();
-    let mode = ModeCell::new(shared.started.clone());
+    // The connection's cell when it holds one (ACP), else the lane's own.
+    let held =
+        (seat.mode.clone()).unwrap_or_else(|| Arc::new(ModeCell::new(shared.started.clone())));
+    let mode: &ModeCell = &held;
     let waited = |took| brake.extend(took);
     let asker: Option<Box<dyn Asker>> = match &seat.ui {
         Some(ui) => Some(Box::new(UiGate {
@@ -77,7 +81,7 @@ pub(crate) fn assemble(
             Box::new(at_terminal) as Box<dyn Asker>
         }),
     };
-    let approver = ModeGate::new(&mode, asker, &waited);
+    let approver = ModeGate::new(mode, asker, &waited);
     let gate = Stoppable {
         inner: &approver,
         stopped: &stopped,
@@ -99,7 +103,7 @@ pub(crate) fn assemble(
         output,
         interrupt,
         brake: &brake,
-        mode: &mode,
+        mode,
         gate: &gate,
         ask: &ask,
         stopped: &limited,
@@ -128,7 +132,8 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
     let hidden_names = Mutex::new(shared.choice.provider.hidden());
     let hidden = || lock(&hidden_names).clone();
     // The lane's queue: what reaches its run from outside its calls.
-    let lane_queue = Arc::new(crate::arrivals::queue(output.ui().cloned()));
+    let idle_ui = output.ui().filter(|ui| ui.opens_idle_work());
+    let lane_queue = Arc::new(crate::arrivals::queue(idle_ui.cloned()));
     let window = AtomicU64::new(shared.choice.selection.model().context);
     let model = Mutex::new(shared.choice.model().to_string());
     // Each participant keeps its own conversation; one pipeline prepares them all, keeping the
@@ -172,7 +177,7 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         gate: base.gate,
         hidden: &hidden,
         output,
-        session: *asks,
+        session: *asks && output.ui().is_none_or(Ui::opens_idle_work),
         queue: &lane_queue,
     };
     let jobs = Jobs::new(&seat.session.id, jobs_kit);

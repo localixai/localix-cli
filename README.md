@@ -8,11 +8,11 @@
 <h1 align="center">Localix CLI</h1>
 
 <p align="center">
-  <strong>An ultrafast, lightweight agent runtime for coding and CI</strong>
+  <strong>A lightweight coding agent for your terminal, editor and CI</strong>
 </p>
 
 <p align="center">
-  A coding agent at your terminal, on any model: a ChatGPT sign-in, OpenRouter, your own key or a local model (Ollama, LM Studio, llama.cpp). The same agent runs one task in CI and helps your other agents. One binary under 4 MB.
+  One Rust binary under 4 MB. Run it in your terminal, connect it to your editor over ACP, or run bounded tasks in CI. Use a ChatGPT sign-in, OpenRouter, your own key or a local model.
 </p>
 
 <p align="center">
@@ -27,6 +27,7 @@
   <a href="#at-your-terminal">At your terminal</a> ·
   <a href="#measured-beside-claude-code">Measured</a> ·
   <a href="#in-ci-and-scripts">In CI</a> ·
+  <a href="#in-your-editor">In your editor</a> ·
   <a href="#in-other-agents">In other agents</a> ·
   <a href="#documentation">Docs</a> ·
   <a href="https://cli.localix.ai">cli.localix.ai</a>
@@ -103,6 +104,20 @@ What finished goes into the terminal's own scrollback, so scrolling, selecting a
 
 Every key and command: [Using llx](docs/usage.md#in-a-session).
 
+## In your editor
+
+Configure your client to run **`llx acp`**. It negotiates ACP v1 or v2 directly and uses the
+editor's workspace and the normal `llx` permissions. Sign in from the editor (ChatGPT, OpenRouter
+or a terminal sign-in) or once with `llx` → `/login`. The thread switches the mode, model and
+reasoning level, offers `/init`, `/diff`, `/status`, `/usage` and `/mode`, and shows the agents
+llx starts as child sessions. No daemon or editor-specific build is needed.
+
+- **Zed:** add a custom external agent and set its command to the path to `llx`, arguments `acp`.
+- **VS Code:** add `llx` under `acp.agents` in the ACP Client extension.
+- **Terminal:** test the connection with `npx --yes acpx@0.22.0 --agent 'llx acp' exec 'Summarize this project'`.
+
+[Editor setup and copyable settings](docs/editors.md) · [ACP reference](docs/reference.md#llx-acp)
+
 ## Measured beside Claude Code
 
 The same task, the same model, the same Anthropic key, started in the same minute; the tests that score a run were written before it.
@@ -159,9 +174,10 @@ All of it is also on [cli.localix.ai/docs](https://cli.localix.ai/docs).
 | [Using llx](docs/usage.md) | The command line, a session key by key, models and local hosts, sessions, project instructions |
 | [Modes and trust](docs/modes.md) | Modes, rules, approvals, the sandbox and its boundaries |
 | [Tools](docs/tools.md) | The five tools: `bash`, `apply_patch`, `ask`, `agents`, `jobs` |
+| [Editor setup](docs/editors.md) | Connect Zed, VS Code or another ACP client directly to `llx` |
 | [CI](docs/ci.md) · [Recipes](docs/recipes.md) · [Examples](examples/README.md) | The GitHub Action, the two-job pattern, shell recipes, ready-made workflows |
 | [In other agents](docs/agents.md) | Helpers on any model, `llx decide`, the skill |
-| [Reference](docs/reference.md) · [Compared](docs/compare.md) | Exit codes, `--json` events, `llx decide`; the action beside other agents' actions |
+| [Reference](docs/reference.md) · [Compared](docs/compare.md) | Exit codes, `--json` events, `llx decide`, `llx acp`; the action beside other agents' actions |
 | [Architecture](ARCHITECTURE.md) · [Models](MODELS.md) · [Changelog](CHANGELOG.md) | The layers and their rules, the model catalog, what changed |
 
 ## Contributing

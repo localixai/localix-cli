@@ -4,6 +4,7 @@ export const MAKER = { label: 'Localix Lab', href: 'https://localix.ai' } as con
 export const GITHUB = 'https://github.com/localixai/localix-cli';
 /** The docs, on this site: each page prerendered from the repository's markdown (src/docs/). */
 export const DOCS = '/docs';
+export const EDITOR_DOCS = `${DOCS}/editors`;
 /** The CI guide and its ready-made workflows. */
 export const CI_DOCS = `${DOCS}/ci`;
 export const EXAMPLES_DOCS = `${DOCS}/examples`;

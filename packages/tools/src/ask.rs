@@ -21,8 +21,8 @@ only they know. Look first, then ask; do not ask what you can find out, and do n
 thing twice. Offer 2 to 4 options when the choices are clear, the recommended one first with \
 \" (Recommended)\" after its label; set `multiple` when several can be picked together (which \
 features, which files). When options are best compared by how they look (a layout, an API's \
-shape, a configuration), give each a `preview`. Never use it to ask for permission to run a \
-command or change a file: those are approved as they happen.";
+shape, a configuration), give each a `preview`. Never use it to collect secrets or credentials, \
+or to ask for permission to run a command or change a file: approvals are handled separately.";
 
 const SKIPPED: &str = "The person skipped the question. Go on with your best assumption and \
 state it in your answer; do not ask the same thing again unless it truly blocks the work.";

@@ -1,6 +1,7 @@
 //! What each command does. Every command returns its exit code, or a [`Failure`] that [`main`]
 //! reports.
 
+mod acp;
 pub(crate) mod decide;
 pub(crate) mod doctor;
 pub(crate) mod entry;
@@ -77,6 +78,11 @@ pub(crate) fn dispatch(cli: Cli, front: &'static dyn Front) -> Result<i32, Failu
             ),
             Some(ExecCommand::Resume(args)) => resumed(args, Kind::Exec, front),
         },
+        Some(Command::Acp(mut args)) if args.login => {
+            args.run.once = true;
+            run::run(Some("/login"), args.run, None, Kind::Session, front)
+        }
+        Some(Command::Acp(args)) => acp::run(args.run),
         Some(Command::Decide(args)) => decide::decide(&args),
         Some(Command::Resume(args)) => resumed(*args, Kind::Session, front),
         Some(Command::Sessions) => sessions::list(),

@@ -14,6 +14,7 @@ use contracts::tool::ToolError;
 
 pub mod ask;
 pub mod fs;
+pub mod mcp;
 pub mod shell;
 pub mod workspace;
 

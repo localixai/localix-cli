@@ -188,7 +188,7 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            os: ubuntu-latest
+            os: [self-hosted, docker]
             dist: linux
             target: x86_64-unknown-linux-gnu
           - arch: arm64
@@ -226,7 +226,7 @@ jobs:
   image:
     name: image
     needs: [check, image-arch]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, docker]
     timeout-minutes: 10
     permissions:
       contents: read

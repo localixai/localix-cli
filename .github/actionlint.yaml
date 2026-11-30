@@ -1,0 +1,5 @@
+# The lab's own runner labels (scripts/runner/README.md), so actionlint knows they are not typos.
+self-hosted-runner:
+  labels:
+    - llx
+    - docker

@@ -21,7 +21,7 @@ RUN apt-get update -q && apt-get install -y -q --no-install-recommends \
     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/gh.gpg \
     && echo "deb [signed-by=/etc/apt/keyrings/gh.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/gh.list \
     && apt-get update -q && apt-get install -y -q gh \
-    && if [ "$WITH_DOCKER" = 1 ]; then apt-get install -y -q --no-install-recommends docker.io docker-compose-v2; fi \
+    && if [ "$WITH_DOCKER" = 1 ]; then apt-get install -y -q --no-install-recommends docker.io docker-compose-v2 docker-buildx; fi \
     && rm -rf /var/lib/apt/lists/*
 
 # The runner refuses root; sudo for a workflow's own packages and Playwright's browsers' libraries.

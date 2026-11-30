@@ -54,7 +54,7 @@ redirects the old address for everything except registering a runner, which answ
 ## The Docker set
 
 Five more runners, `ovh-ci-1` to `ovh-ci-5`, labelled `self-hosted, linux, x64, docker`, run in
-the Incus container `ci-runners` on the lab's second server (limits: 6 cores, 16 GB), with Docker
+the Incus container `ci-runners` on the lab's second server (limits: 6 cores, 18 GB; each runner 3 cores and 6 GB, as clippy on a large crate needs more than 4), with Docker
 inside it. A runner reaches that Docker through its socket, so a job can build an image or start a
 compose stack; each works under `/work/<host>-N`, the same path for the daemon and the job, so
 `docker run -v "$PWD":…` names the same files; each has a tool cache of its own. A workflow that

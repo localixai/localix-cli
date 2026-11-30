@@ -22,7 +22,7 @@ services:
       - cargo-registry:/home/runner/.cargo/registry
       - rustup:/home/runner/.rustup
     cpus: 6
-    mem_limit: 6g
+    mem_limit: 10g
     pids_limit: 4096
 volumes:
   cache:

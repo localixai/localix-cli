@@ -9,13 +9,16 @@ contributors"). The site's deployment and the release's Linux x64 steps run here
 builds stay on GitHub's machines, where the targets are: macOS, ARM, and Ubuntu 22.04 for an older
 glibc, and the container images until these runners have Docker.
 
-- `Dockerfile`: the image (Ubuntu 24.04, stable Rust, sccache, gh, the Actions runner).
+- `Dockerfile`: the image (Ubuntu 24.04, stable Rust, sccache, gh, Node 22 with npm, shellcheck, the
+  Actions runner).
 - `entrypoint.sh`: registers an ephemeral runner and takes one job; the access token never
   reaches the job.
 - `compose.yml`: one runner, its volumes and limits.
 - `llx-ci-runner@.service`: systemd runs runner N in a fresh container, again after each job.
 - `compose.docker.yml`, `docker-runner@.service`: the set whose runners reach a Docker daemon
   (below, "The Docker set").
+- `warm.sh`: fills a set's rustup volume with the toolchains the lab's repositories pin (stable
+  with the wasm target, localixd's, Localix Code's release pin, the MSRVs), so no job downloads one.
 
 ## Setting a machine up
 
@@ -35,9 +38,10 @@ systemctl daemon-reload && systemctl enable --now llx-ci-runner@1 llx-ci-runner@
 ```
 
 `gh api orgs/localixai/actions/runners` then lists `llx-ci-1` and `llx-ci-2`, online. After
-a change here, copy the files again, `docker compose build`, and
-`systemctl restart 'llx-ci-runner@*'`: a runner busy with a job is stopped, so restart between
-runs.
+a change here, copy the files again and `docker compose build`: each job starts a fresh container
+from the image's tag, so the next job of every runner takes the new image with no restart (a
+restart stops a busy runner's job). Then `warm.sh /opt/llx-ci-runner`, and again whenever a
+repository moves a Rust pin: the rustup volume hides the image's own toolchains once it exists.
 
 ## Registered in the organisation
 

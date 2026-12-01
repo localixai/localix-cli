@@ -57,16 +57,18 @@ redirects the old address for everything except registering a runner, which answ
 
 ## The Docker set
 
-Five more runners, `ovh-ci-1` to `ovh-ci-5`, labelled `self-hosted, linux, x64, docker`, run in
-the Incus container `ci-runners` on the lab's second server (limits: 6 cores, 18 GB; each runner up to all 6 cores and 10 GB: a cap of 3 cores made a test suite four times slower than on GitHub, and clippy on a large crate was killed at 4 and 5 GB), with Docker
-inside it. A runner reaches that Docker through its socket, so a job can build an image or start a
+Five more runners, `ovh-ci-1` to `ovh-ci-5`, labelled `self-hosted, linux, x64, docker`, run on
+the lab's second server (8 cores, 22 GB) beside its Docker daemon; each runner may take up to 6
+cores and 10 GB (a cap of 3 cores made a test suite four times slower than on GitHub, and clippy
+on a large crate was killed at 4 and 5 GB). A runner reaches that Docker through its socket, so a job can build an image or start a
 compose stack; each works under `/work/<host>-N`, the same path for the daemon and the job, so
 `docker run -v "$PWD":…` names the same files; each has a tool cache of its own. A workflow that
 needs Docker asks for the `docker` label; any other Linux job may land here too.
 
-In the container, as root: the files of this folder in `/opt/docker-runner`, the shared token in
+On that machine, with Docker, Compose, Buildx and `qemu-user-binfmt` (arm64 images) installed, as
+root: the files of this folder in `/opt/docker-runner`, the shared token in
 `/opt/localixai-runner/.env`, and `/opt/docker-runner/.env` with `RUNNER_PREFIX=ovh-ci` and
-`DOCKER_GID=` the container's docker group (`getent group docker`). Then:
+`DOCKER_GID=` the machine's docker group (`getent group docker`). Then:
 
 ```bash
 cd /opt/docker-runner && set -a && . ./.env && set +a
@@ -74,4 +76,6 @@ docker compose -f compose.docker.yml build
 cp docker-runner@.service /etc/systemd/system/ && systemctl daemon-reload
 systemctl enable --now docker-runner@{1..5}
 ```
+
+Then `./warm.sh /opt/docker-runner compose.docker.yml` fills the toolchains (above).
 

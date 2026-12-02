@@ -37,7 +37,8 @@ RUN useradd -m -s /bin/bash runner \
     && echo 'runner ALL=(root) NOPASSWD: ALL' > /etc/sudoers.d/runner \
     && chmod 0440 /etc/sudoers.d/runner \
     && install -d -o runner -g runner /cache /cache/sccache /toolcache \
-         /home/runner/.cargo /home/runner/.cargo/registry /home/runner/.rustup
+         /home/runner/.cargo /home/runner/.cargo/registry /home/runner/.cargo/registry/index \
+         /home/runner/.cargo/registry/cache /home/runner/.rustup
 
 USER runner
 WORKDIR /home/runner

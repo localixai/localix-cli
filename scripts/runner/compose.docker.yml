@@ -19,12 +19,17 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - cache:/cache
-      - cargo-registry:/home/runner/.cargo/registry
+      # What cargo downloads is kept: the index and the .crate files. The unpacked sources
+      # (registry/src) stay in each job's container: rust-cache's last step deletes registry/src,
+      # and on a shared volume it pulled the sources from under a build running beside it.
+      - cargo-index:/home/runner/.cargo/registry/index
+      - cargo-crates:/home/runner/.cargo/registry/cache
       - rustup:/home/runner/.rustup
     cpus: 6
     mem_limit: 10g
     pids_limit: 4096
 volumes:
   cache:
-  cargo-registry:
+  cargo-index:
+  cargo-crates:
   rustup:

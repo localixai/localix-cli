@@ -187,6 +187,10 @@ llx is free and made by a small lab without investors. If it saves you time, you
 
 ## Contributing
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Report vulnerabilities as [SECURITY.md](SECURITY.md) describes. llx is open source under the [MIT License](LICENSE), made by [Localix Lab](https://localix.ai), built and reviewed with Claude Fable 5.2.
+Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Report vulnerabilities as [SECURITY.md](SECURITY.md) describes.
+
+## License
+
+llx is open source under the [MIT License](LICENSE), made by [Localix Lab](https://localix.ai), built and reviewed with Claude Fable 5.2.
 
 Before Localix CLI, this repository was auto-copilot-cli (2023, TypeScript), its author's first AI command line. llx is its successor, written anew in Rust.

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `llx --help` ends with one line: llx is free and made by a small lab without investors, and
+  where to buy us a coffee if it saves you time.
+
 ## 0.7.1
 
 - **One line everywhere: "A lightweight coding agent for your terminal, editor and CI".** It is

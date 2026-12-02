@@ -87,7 +87,10 @@ catalog refresh), LLX_UPDATE_CHECK (0: no release notices in a session),
 LLX_LOCAL (0: no look for Ollama, LM Studio or llama.cpp on this
 machine; what settings.json names under `local` and `hosts` stays), OLLAMA_HOST, LLX_SESSIONS (where sessions are kept, default ~/.llx/sessions), LLX_RECORD
 (a directory: each session's run kept whole there, every output as the model read it). Sign-ins
-and the /login choice are kept in ~/.config/llx/ (0600).";
+and the /login choice are kept in ~/.config/llx/ (0600).
+
+llx is free and made by a small lab without investors. If it saves you time, you can buy us a
+coffee: https://buymeacoffee.com/localix";
 
 #[derive(Parser, Debug)]
 #[command(

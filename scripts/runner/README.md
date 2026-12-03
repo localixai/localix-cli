@@ -80,35 +80,9 @@ systemctl enable --now docker-runner@{1..5}
 Then `./warm.sh /opt/docker-runner compose.docker.yml` fills the toolchains (above).
 
 
-## The Mac set (macOS jobs in Tart VMs)
+## macOS jobs
 
-macOS jobs run on the owner's Mac (Apple Silicon), each in a macOS virtual machine of its own
-that is deleted after the job: nothing a job does reaches the Mac's own files, tools or running
-programs, and nothing outlives it. A runner that ran jobs as the person, in their home, once had
-`Swatinem/rust-cache` empty their `~/.cargo/bin`. The VMs are Tart's (Apple's Virtualization
-framework; at most two macOS VMs at a time on one Mac).
-
-- `mac/golden.sh`: builds `ci-golden` from cirruslabs' `macos-sequoia-base` (macOS 15, Homebrew,
-  the Command Line Tools with `codesign` and `notarytool`, Tart's guest agent), adding the Actions
-  runner and rustup with stable (and wasm32), 1.100.0 and 1.99.1. Run again to update.
-- `mac/tart-runner.sh`: forever, one job per fresh clone of `ci-golden`: a just-in-time runner
-  config from GitHub (one job, labels `self-hosted, macOS, ARM64, tart`), handed to the VM on
-  stdin, then the VM deleted. It needs `gh` logged in with `admin:org`.
-- `mac/ai.localix.tart-runner.plist`: launchd keeps it running for the person logged in.
-
-On the Mac, once:
-
-```bash
-brew trust openai/tools && brew install openai/tools/tart
-scripts/runner/mac/golden.sh
-install -m 0755 scripts/runner/mac/tart-runner.sh ~/.local/libexec/localix-tart-runner.sh
-sed "s|HOME_DIR|$HOME|g" scripts/runner/mac/ai.localix.tart-runner.plist > ~/Library/LaunchAgents/ai.localix.tart-runner.plist
-launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/ai.localix.tart-runner.plist
-gh variable set MACOS_RUNNER --org localixai --body '["self-hosted","macOS","ARM64"]'
-```
-
-A workflow sends a macOS job there with
-`runs-on: ${{ vars.MACOS_RUNNER && fromJSON(vars.MACOS_RUNNER) || 'macos-latest' }}` (a fork's pull
-request keeps GitHub's); without the variable every such job runs on GitHub's macOS runners.
-The log is `~/Library/Logs/localix-tart-runner.log`; stop it with
-`launchctl bootout "gui/$(id -u)/ai.localix.tart-runner"`.
+macOS jobs run on GitHub's macOS runners. The lab once ran them on the owner's Mac, each in a
+throwaway virtual machine; that set was removed on 2026-12-03 for GitHub's, and a workflow names
+`macos-latest` (or a pinned `macos-15`) directly. GitHub's Mac is the slowest runner the lab uses,
+so a workflow gives it only what differs on macOS and leaves the rest to the Linux runners above.

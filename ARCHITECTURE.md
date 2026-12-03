@@ -18,7 +18,7 @@ and Localix (rule ids, ratchets, poke-then-pull sync).
 
 ## Bird's-eye view
 
-llx is a model in a loop over five tools: `bash`, through which it reads, searches and runs the checks, `apply_patch`, through which it changes files (B1-B5), `ask`, `agents` and `jobs`. The loop decides; it knows no technology. Tools, stores and providers are technology behind ports. One composition root wires
+llx is a model in a loop over five tools: `bash`, through which it reads, searches and runs the checks, `apply_patch`, through which it changes files (B1-B5), `ask`, `agents` and `jobs`. Plugins in the Agent Plugins format add skills, MCP servers and hooks without adding a tool (G1-G7). The loop decides; it knows no technology. Tools, stores and providers are technology behind ports. One composition root wires
 them for a session. A session runs in a server, and an interface shows it through a protocol,
 in the same process: the server on its threads, the interface on its own, frames over channels
 between them. Nothing a person sees is known below the interface; nothing a model or a tool
@@ -47,7 +47,7 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
 | Vocabulary | `contracts` (ports, no logic), `queue`, `providers/kit` | no workspace crate |
 | Seam | `protocol` | no crate at all |
 | Core | `agent` | `contracts` |
-| Adapters | `tools`, `session` | `contracts` |
+| Adapters | `tools`, `session`, `plugins` | `contracts` |
 | Adapters | `providers/{models,local,anthropic,openai,openrouter}` | `contracts`, `kit` |
 | Server | `apps/server` (library `llx`) | every package |
 | Interface | `apps/tui` (its client to the server a module, `client.rs`) | `protocol` |
@@ -235,6 +235,7 @@ command is cut.
   command, or a program the shell has. In an ACP lane, `bash` can also call the editor's
   local stdio MCP programs: the adapter uses the same command gate, sandbox and process cleanup.
   Only the main lane can reach these servers; the agent core and other commands know no MCP.
+  A plugin's servers (G4) are reached the same way, through the same action, gate and cleanup.
 - **B2**: what the shell offers is the app's context to say, found on the process's `PATH`
   without running anything: the runtimes a script can be written in
   (`python3`, `node`, `bun`), named only when present. How to change a file well is the tools'
@@ -297,6 +298,38 @@ command is cut.
   long and ends by itself is `bash` with `run_in_background` (B9); work again and again is a
   schedule. A job the person or the model stops opens no task: the model asked for the stop, or
   reads it with the person's next task.
+
+## Plugin rules (Agent Plugins)
+
+llx is a client of Agent Plugins (`github.com/agentplugins/agent-plugins-spec`), the open format
+for packaging skills, MCP servers and hooks (owner, 2026-12-03). It conforms to the whole of the
+core specification, version 1.1.0, as written, and is held to it by a conformance suite whose
+cases cite the specification's sections.
+
+- **G1**: `packages/plugins` reads a plugin and decides what it comes to: its manifest, its
+  components, its hooks' answers. It is an adapter (L3): it depends only on `contracts`, does its
+  I/O through what the app hands it, and is written in this workspace, not taken from a library
+  for another client's format (owner, 2026-12-03). What a JSON Schema says of a plugin's files is
+  checked by flowschema behind a port, the server alone naming it (P8).
+- **G2**: plugins come from the command line (`--plugin-dir`) and the person's settings
+  (`plugins` in `settings.json`), never from the repository: a pull request must not run its own
+  hooks (as K5 keeps rules out of it).
+- **G3**: a skill adds no tool. The app's context lists each skill the model may use, by its name,
+  its description and where its `SKILL.md` is; the model reads it, and what it names, through
+  `bash`. The person reaches a skill as a command, in the interface's `/` and in an ACP client's
+  commands.
+- **G4**: a plugin's MCP servers are reached through `bash`'s MCP action (B1) in every lane that
+  runs the plugin, started, gated and stopped as the editor's are (R10).
+- **G5**: hooks reach the agent through a port (`contracts`), never by name (L5, C1): the agent
+  calls it as a prompt is taken, before each tool call (before the gate is asked: a hook's allow
+  or deny settles what it can), after each call's result and before the model reads it, and when
+  the model answers with no call (a `continue` is one more turn, with its reasons). A session's
+  start reaches it through the app, before the first request.
+- **G6**: a hook is a process of the plugin's own, run by the app with the specification's
+  deadline and stopped with all it started (R10); its output is read as the specification says
+  and nothing else. What it adds for the model is data, tagged where the agent reads it (C5).
+- **G7**: a plugin that does not load, or a component of it that does not, is reported and
+  skipped while the rest loads; it never ends a session.
 
 ## Concurrency and errors
 
@@ -388,6 +421,8 @@ command is cut.
   when it is a server on their machine, under `hosts` when it is any other.
 - **A tool capability:** an `action` of an existing tool, or the shell (B1). A new tool is a
   decision recorded here.
+- **A plugin capability:** what the Agent Plugins specification defines, in `packages/plugins`
+  (G1-G7), with the conformance cases it answers.
 - **Something that reaches a run:** a kind in `arrivals.rs` and a post to the lane's queue (K4).
 - **A CI integration:** the GitHub Action is `action.yml` at the repository's root, composite
   shell steps only (no Node, no MCP server, no GitHub tool): it installs the release its own tag

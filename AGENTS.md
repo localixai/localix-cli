@@ -3,12 +3,12 @@
 Instructions for AI coding agents working on this repository.
 
 **ARCHITECTURE.md is binding: follow it strictly.** Read it before any change. It fixes the
-layers and the crates of each, what may know what, and the rules by id (L, C, P, A,
+layers and the crates of each, what may know what, and the rules by id (L, C, P, A, G,
 K, W, R, S). Every new file goes where its layer says, in its crate's place. A change that
 does not fit is redesigned, or ARCHITECTURE.md is changed first, in its own commit, with the
 owner's agreement; an exception is never made in code. Cite the rule ids a change touches.
 
-`llx` is a lightweight coding agent for the terminal, ACP editor clients and CI. It has five tools: `bash` (commands: the model reads and searches with it and runs the checks, one still running after 120 s going on in the background as a job, B1-B4, B9), `apply_patch` (every file it adds, changes, deletes or moves, as a patch of free text, B5), `ask`, a question to the person that the app answers, `agents`, other agents it starts (each a session with a parent, run in parallel), and `jobs`, monitors and schedules. The tool set is deliberately minimal: no plugins, no loaded skills, no extra tools. A new capability goes into one of these (as an action), or is left to the shell. In an ACP session, the `bash` MCP action lists and calls tools from local stdio servers supplied by the editor; processes run under the same gate and sandbox (A1, B3, R10).
+`llx` is a lightweight coding agent for the terminal, ACP editor clients and CI. It has five tools: `bash` (commands: the model reads and searches with it and runs the checks, one still running after 120 s going on in the background as a job, B1-B4, B9), `apply_patch` (every file it adds, changes, deletes or moves, as a patch of free text, B5), `ask`, a question to the person that the app answers, `agents`, other agents it starts (each a session with a parent, run in parallel), and `jobs`, monitors and schedules. The tool set is deliberately minimal: no extra tools. A new capability goes into one of these (as an action), or is left to the shell. Plugins in the Agent Plugins format (skills, MCP servers, hooks) add no tool: their skills are listed to the model and read through `bash`, their servers reached through `bash`'s MCP action, their hooks called through a port (ARCHITECTURE.md G1-G7). In an ACP session, the `bash` MCP action lists and calls tools from local stdio servers supplied by the editor; processes run under the same gate and sandbox (A1, B3, R10).
 
 ## Layout
 
@@ -16,6 +16,7 @@ Packages and three apps: the server (the composition root), the interface and th
 
 - `packages/contracts`: ports only, no logic.
 - `packages/agent`: the agent: the loop, the conversation, how history is prepared, the system prompt (`prompt.md`).
+- `packages/plugins`: Agent Plugins (ARCHITECTURE.md G1-G7): a plugin read and checked, its skills, servers and hooks, and what a hook's answer comes to.
 - `packages/tools`: the tools (`fs/`, `shell/`, `ask.rs`), the ACP lane's `bash` action for local MCP (`mcp/`), and `workspace.rs`, where paths resolve.
 - `packages/providers/`: the models' providers, a package each: `kit/` (what they share), `models/` (the model catalog, MODELS.md), `local/`, `openrouter/`, `anthropic/`, `openai/`.
 - `packages/protocol`: what the interface and the server say to each other (ARCHITECTURE.md W1-W8).

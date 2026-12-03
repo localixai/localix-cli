@@ -10,5 +10,5 @@ you are about to change, and keep its line true in the same change.
 # Compact instructions
 
 When compacting, keep: the task and the user's decisions, files changed and why, the failing test or
-check and its exact error, the rule ids (L, C, P, A, K, W, B, R, S) the change touches, and open items. Drop passing check output, file
+check and its exact error, the rule ids (L, C, P, A, G, K, W, B, R, S) the change touches, and open items. Drop passing check output, file
 contents that can be re-read, and search results already acted on.

@@ -59,6 +59,8 @@ pub struct ChatModel {
     routes: route::Routes,
     /// The first pause before a request is asked again (C2: a test's is zero).
     pause: Duration,
+    /// Headers laid over its own on every request: what a client set for the provider.
+    over: Vec<(String, String)>,
 }
 
 impl ChatModel {
@@ -69,6 +71,15 @@ impl ChatModel {
         let issuer = Box::new(auth::issuer(app));
         let model = Self::on(http, issuer, Box::new(Saved(app)), app, tokens, selection);
         Self { texts, ..model }
+    }
+
+    /// This model with `headers` laid over its own on every request (`http::over`).
+    #[must_use]
+    pub fn with_headers(self, headers: Vec<(String, String)>) -> Self {
+        Self {
+            over: headers,
+            ..self
+        }
     }
 
     /// OpenAI's API at `base` (the catalog's address), called with `key`.
@@ -94,6 +105,7 @@ impl ChatModel {
             texts,
             routes: route::Routes::default(),
             pause: PAUSE,
+            over: vec![],
         }
     }
 
@@ -115,6 +127,7 @@ impl ChatModel {
             texts: Texts::Functions,
             routes: route::Routes::default(),
             pause: PAUSE,
+            over: vec![],
         }
     }
 
@@ -166,6 +179,7 @@ impl Chat for ChatModel {
             if let Some(token) = &routed {
                 headers.push((route::HEADER, token));
             }
+            let headers = provider_kit::http::over(&headers, &self.over);
             let reply = match self.http.post(&address, &headers, &body, request.deadline) {
                 Ok(reply) => reply,
                 Err(HttpError::Unsent(why)) => {

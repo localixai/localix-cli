@@ -79,6 +79,7 @@ fn compose_ending(
         session,
         record,
         drawing: None,
+        plugins: Plugins::none(),
     };
     // A command that must leave the sandbox: asked of the person in the default mode.
     let arguments = json!({"command": "echo hi > made.txt", "escalate": true});

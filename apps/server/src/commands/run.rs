@@ -29,6 +29,7 @@ use crate::input::{self, Prompt};
 use crate::interrupt;
 use crate::mode;
 use crate::modes::Modes;
+use crate::plugins::Plugins;
 use crate::rules::Rules;
 use crate::server::Ui;
 
@@ -143,6 +144,8 @@ pub(crate) fn run(
     let mode = modes.choose(options.mode.as_deref(), options.yes)?;
     let (terminal, asks) = (Tty::available(), kind == Kind::Session);
     let path = std::env::var_os("PATH").unwrap_or_default();
+    let plugins = Plugins::loaded(&options.plugin_dirs);
+    let skills = plugins.skills();
     // An interface draws a session's answers, and one task's on a terminal's stdout.
     let drawn = kind == Kind::Session
         || (std::io::stdout().is_terminal() && !options.json && options.schema.is_none());
@@ -152,6 +155,7 @@ pub(crate) fn run(
         now: crate::clock::now(),
         runtimes: &context::runtimes(&path),
         answer: if drawn { Answer::Drawn } else { Answer::Plain },
+        skills: &skills,
     };
     let fresh = context::gather(&environment);
     let context = match &resumed {
@@ -187,6 +191,7 @@ pub(crate) fn run(
         session,
         record,
         drawing: Some(front.drawing()),
+        plugins,
     };
     interrupt::install();
     Ok(ready.run(setup, front))

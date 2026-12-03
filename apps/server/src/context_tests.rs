@@ -11,6 +11,7 @@ fn environment(root: &Path) -> Environment<'_> {
         now: 1_792_627_200,
         runtimes: &[],
         answer: Answer::Plain,
+        skills: "",
     }
 }
 
@@ -19,6 +20,7 @@ fn an_answer_the_interface_draws_is_told_the_forms_it_draws_and_a_plain_one_is_n
     let scratch = Scratch::new();
     let drawn = gather(&Environment {
         answer: Answer::Drawn,
+        skills: "",
         ..environment(scratch.path())
     });
     let (place, forms, instructions) = (

@@ -46,6 +46,7 @@ fn agent<'a>(
         model: String::new(),
         strategy: &Keep,
         advisor,
+        hooks: None,
     }
 }
 

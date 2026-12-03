@@ -171,6 +171,7 @@ pub(crate) fn setup(scratch: &Scratch, mode: Mode, asks: bool) -> Setup {
         session,
         record,
         drawing: None,
+        plugins: crate::plugins::Plugins::none(),
     }
 }
 

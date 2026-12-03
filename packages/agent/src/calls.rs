@@ -5,6 +5,7 @@
 use std::sync::mpsc;
 
 use contracts::chat::ToolCall;
+use contracts::hooks::Hooks;
 use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
 
 use crate::observer::Observer;
@@ -38,6 +39,7 @@ pub(crate) fn together(
     calls: &[ToolCall],
     tools: &[&dyn Tool],
     specs: &[ToolSpec],
+    hooks: Option<&dyn Hooks>,
     observer: &dyn Observer,
 ) -> Vec<Outcome> {
     for call in calls {
@@ -52,7 +54,8 @@ pub(crate) fn together(
             let done = done.clone();
             let thread = std::thread::Builder::new().name("llx-call".into());
             let started = thread.spawn_scoped(scope, move || {
-                let _ = done.send((at, invoke(tools, specs, call)));
+                let run = || invoke(tools, specs, call);
+                let _ = done.send((at, hooked(hooks, specs, call, &run)));
             });
             // The OS refused a thread: the call fails, and the model may try it again.
             if let Err(why) = started {
@@ -89,6 +92,29 @@ pub(crate) fn invoke(tools: &[&dyn Tool], specs: &[ToolSpec], call: &ToolCall) -
         }));
     }
     tool.call(&call.arguments)
+}
+
+/// `call` carried out by `run` through the hooks, when there are any: they are shown its arguments
+/// as the function that stands for its tool takes them, as the model wrote them (G5).
+pub(crate) fn hooked(
+    hooks: Option<&dyn Hooks>,
+    specs: &[ToolSpec],
+    call: &ToolCall,
+    run: &dyn Fn() -> Outcome,
+) -> Outcome {
+    let Some(hooks) = hooks else {
+        return run();
+    };
+    match specs.iter().find(|spec| spec.name == call.name) {
+        Some(spec) => {
+            let shown = ToolCall {
+                arguments: spec.input.to_function(&call.arguments),
+                ..call.clone()
+            };
+            hooks.call(&shown, run)
+        }
+        None => hooks.call(call, run),
+    }
 }
 
 /// The answer to a call the output limit cut off, by a tool that cannot tell what of it is whole.

@@ -619,6 +619,7 @@ mod dialogue {
             model: String::new(),
             strategy: &pipeline,
             advisor: None,
+            hooks: None,
         };
         let run = agent.run(None, "read the project", &[]);
         assert_eq!(run.answer, "Done.");

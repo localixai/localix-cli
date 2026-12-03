@@ -138,13 +138,14 @@ pub(super) fn confined(
     command: &str,
     writes: Option<&Path>,
     kept: &[PathBuf],
+    also: &[PathBuf],
 ) -> io::Result<(Command, Held)> {
     let scratch = scratch()?;
     // The scratch is kept, to be removed, while the command it was made for runs.
     let held = Held {
         scratch: Some(scratch.clone()),
     };
-    let shell = macos::shell(command, &scratch, writes, kept)?;
+    let shell = macos::shell(command, &scratch, writes, kept, also)?;
     Ok((shell, held))
 }
 
@@ -155,6 +156,7 @@ pub(super) fn confined(
     command: &str,
     _writes: Option<&Path>,
     _kept: &[PathBuf],
+    also: &[PathBuf],
 ) -> io::Result<(Command, Held)> {
     let scratch = scratch()?;
     // As on macOS; the rules' descriptor too, until the child has taken them on.
@@ -162,7 +164,7 @@ pub(super) fn confined(
         scratch: Some(scratch.clone()),
         rules: None,
     };
-    let rules = linux::rules(&scratch)?;
+    let rules = linux::rules(&scratch, also)?;
     let shell = linux::shell(command, &rules);
     held.rules = Some(rules);
     Ok((shell, held))

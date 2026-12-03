@@ -47,6 +47,10 @@ impl Connection {
                 return self.login(id, params);
             }
             ("logout", Version::V1) | ("auth/logout", Version::V2) => return self.logout(&id),
+            ("auth/status", Version::V2) => return self.auth_status(&id),
+            ("providers/list", Version::V2) => return self.providers(&id),
+            ("providers/set", Version::V2) => return self.set_provider(&id, params),
+            ("providers/disable", Version::V2) => return self.disable_provider(&id, params),
             _ => {}
         }
         match method {

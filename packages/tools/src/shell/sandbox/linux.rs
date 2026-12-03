@@ -9,7 +9,7 @@ use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 // From <linux/landlock.h>.
@@ -63,7 +63,7 @@ pub(super) fn available() -> bool {
 
 /// The rules for a command that writes only `scratch` (and `/dev/null`), as a Landlock ruleset the
 /// child takes on before it starts. An error when the kernel has no Landlock.
-pub(super) fn rules(scratch: &Path) -> io::Result<OwnedFd> {
+pub(super) fn rules(scratch: &Path, also: &[PathBuf]) -> io::Result<OwnedFd> {
     let abi = abi();
     supported(abi)?;
     let since = |version: i64, rights: u64| if abi >= version { rights } else { 0 };
@@ -97,6 +97,9 @@ pub(super) fn rules(scratch: &Path) -> io::Result<OwnedFd> {
     let rules = unsafe { OwnedFd::from_raw_fd(fd) };
     grant(&rules, Path::new("/dev/null"), WRITE_FILE | TRUNCATE)?;
     grant(&rules, scratch, changes)?;
+    for path in also {
+        grant(&rules, path, changes)?;
+    }
     Ok(rules)
 }
 

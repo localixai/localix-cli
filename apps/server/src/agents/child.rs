@@ -120,6 +120,7 @@ pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
             observer: &watch,
             schema: None,
             inbox: Some(&inbox),
+            hooks: kit.hooks,
         };
         // The brief first, and the mode when it is not the one the context states.
         let mut said = vec![];

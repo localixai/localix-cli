@@ -40,16 +40,20 @@ pub(crate) fn one_question(person: &Mutex<()>) -> std::sync::MutexGuard<'_, ()> 
 impl Gate for Stoppable<'_> {
     fn check(&self, effect: Effect) -> Verdict {
         if (self.stopped)() {
+            crate::plugins::refused();
             return Verdict::Deny(STOPPED.into());
         }
         // Stopped while the question was open: a late yes does not count, and a question that
         // Ctrl-C ended reads as the stop it was, not as a silent terminal.
         let verdict = self.inner.check(effect);
-        if (self.stopped)() {
-            Verdict::Deny(STOPPED.into())
-        } else {
-            verdict
+        let verdict = match (self.stopped)() {
+            true => Verdict::Deny(STOPPED.into()),
+            false => verdict,
+        };
+        if matches!(verdict, Verdict::Deny(_)) {
+            crate::plugins::refused();
         }
+        verdict
     }
 }
 

@@ -102,12 +102,15 @@ impl Lane {
             session = load(&history, session)?;
         }
         let path = std::env::var_os("PATH").unwrap_or_default();
+        let plugins = crate::plugins::Plugins::loaded(&options.plugin_dirs);
+        let skills = plugins.skills();
         let environment = crate::context::Environment {
             root: &cwd,
             mode: &crate::mode::describe(&mode, true, form),
             now: crate::clock::now(),
             runtimes: &crate::context::runtimes(&path),
             answer: crate::context::Answer::Plain,
+            skills: &skills,
         };
         let fresh = crate::context::gather(&environment);
         let context = crate::context::resumed(&fresh, &session, &cwd);
@@ -133,8 +136,9 @@ impl Lane {
             session,
             record,
             drawing: None,
+            plugins,
         };
-        let mcp = Arc::new(tools::mcp::Pool::default());
+        let mcp = Arc::new(plugins.pool().unwrap_or_default());
         mcp.replace(servers, false).map_err(Error::params)?;
         let worker = Worker::start(setup, ui, mail, Arc::clone(&mcp), settings.cell())
             .map_err(Error::internal)?;

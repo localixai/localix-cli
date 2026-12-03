@@ -232,6 +232,9 @@ Workspace:
   -i, --image <FILE>
           Pictures (PNG, JPEG, GIF, WebP) attached to the first task, as the person's own: a mockup, a screenshot of a bug. Repeat it, or separate them with commas. In a session, drag a picture in, paste its path, or press Ctrl+V for the clipboard's. A file that is missing or not a picture is a usage error, before any model is called
 
+      --plugin-dir <DIR>
+          A plugin to load, in the Agent Plugins format: a folder with a plugin.json, its skills listed to the model, its MCP servers reached through bash, its hooks run around each prompt and call. Repeat it. Plugins also come from `plugins` (a list of folders) in ~/.config/llx/settings.json, never from the repository
+
 Approvals:
   -y, --yes
           Allow commands and file changes without asking: --mode bypass. Also accepted as --yolo and --dangerously-skip-permissions

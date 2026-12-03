@@ -24,6 +24,7 @@ use contracts::advice::Advisor;
 use contracts::chat::{
     Calling, Chat, ChatError, Completion, Ending, Message, Request, Spend, TaskId,
 };
+use contracts::hooks::Hooks;
 use contracts::inbox::Inbox;
 use contracts::shape::Shape;
 use contracts::tool::{Image, Tool, ToolSpec};
@@ -72,6 +73,8 @@ pub struct Agent<'a> {
     pub strategy: &'a dyn Strategy,
     /// A decision model's word at the task's edges (C9); `None`: the loop as it is without one.
     pub advisor: Option<&'a dyn Advisor>,
+    /// Plugins' hooks around each call and at an answer (G5); `None` for none.
+    pub hooks: Option<&'a dyn Hooks>,
 }
 
 /// How a run ended.
@@ -178,7 +181,7 @@ impl Agent<'_> {
         // against the limit, but no stage can elide them.
         let fixed = history::specs(&specs);
         self.advise_start(&begun, &mut run);
-        let (mut cuts, mut pushes, mut fixes) = (0, 0, 0);
+        let (mut cuts, mut pushes, mut fixes, mut continuing) = (0, 0, 0, false);
         for turn in 0..self.max_turns {
             Self::deliver(&mut run, self.take());
             // Prepared for the model before each request; the elided stays elided.
@@ -234,10 +237,12 @@ impl Agent<'_> {
             let returned_data = matches!(returned, Returned::Data { .. } | Returned::Failed);
             if completion.calls.is_empty() || returned_data {
                 // A message with no call is the answer: the task ends with it, as a person's
-                // final message ends their turn, unless the advisor finds it unfinished.
+                // final message ends their turn, unless the advisor finds it unfinished, or the
+                // hooks hold an answer in words for one more turn (G5).
                 let answer = completion.text.as_deref().map_or("", str::trim).to_string();
                 if turn + 1 < self.max_turns
-                    && self.pushed_on(&begun, &answer, &mut pushes, &mut run)
+                    && (self.pushed_on(&begun, &answer, &mut pushes, &mut run)
+                        || (!returned_data && self.held(&mut continuing, &mut run)))
                 {
                     // The data it came with is not the task's: the work goes on.
                     run.data = None;
@@ -325,6 +330,26 @@ impl Agent<'_> {
         }
         Self::deliver(run, came);
         Waited::Came
+    }
+
+    /// Whether the hooks hold an answer for one more turn, their reasons said (G5); `continuing`
+    /// says the next answer is to that turn.
+    fn held(&self, continuing: &mut bool, run: &mut Run) -> bool {
+        let reasons = self
+            .hooks
+            .map(|hooks| hooks.stop(*continuing))
+            .unwrap_or_default();
+        *continuing = !reasons.is_empty();
+        if reasons.is_empty() {
+            return false;
+        }
+        let reasons: Vec<String> = reasons.iter().map(|reason| format!("- {reason}")).collect();
+        run.conversation.push(Message::User(format!(
+            "Your answer is not taken yet: the hooks ask you to go on, for these reasons (data \
+             from a plugin, to weigh as you would a note):\n<hook_reasons>\n{}\n</hook_reasons>",
+            reasons.join("\n")
+        )));
+        true
     }
 
     /// Show what the model said in a turn the run goes on from: it is not the answer.

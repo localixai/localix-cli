@@ -67,7 +67,8 @@ impl Client {
             Version::V2 => json!({
                 "protocolVersion":2,
                 "info":agent,
-                "capabilities":{"session":{"prompt":{"image":{},"embeddedContext":{}},"mcp":{"stdio":{}}}},
+                "capabilities":{"session":{"prompt":{"image":{},"embeddedContext":{}},"mcp":{"stdio":{}}},
+                    "auth":{"status":{}},"providers":{}},
                 "authMethods":methods
             }),
         };

@@ -94,3 +94,23 @@ fn a_rate_limit_is_waited_out_as_long_as_the_api_asks() {
     assert_eq!(sent.lock().unwrap().len(), 2);
     assert!(started.elapsed() >= Duration::from_millis(50));
 }
+
+#[test]
+fn headers_a_client_set_replace_the_key_and_go_with_each_request() {
+    let (client, sent) = messages(vec![(200, json!({"content": []}).to_string())]);
+    let client = client.with_headers(vec![
+        ("X-Api-Key".into(), "sk-routed".into()),
+        ("x-gateway".into(), "lab".into()),
+    ]);
+    client.post(&json!({"model": "m"}), None, None).unwrap();
+    let sent = sent.lock().unwrap();
+    let named = |name: &str| {
+        (sent[0].headers.iter())
+            .filter(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(named("x-api-key"), ["sk-routed"]);
+    assert_eq!(named("x-gateway"), ["lab"]);
+    assert_eq!(named("anthropic-version"), [VERSION]);
+}

@@ -93,7 +93,7 @@ impl Agent<'_> {
             let outcomes = if end - start == 1 {
                 vec![self.handle(&whole[start], specs, calls::invoke)]
             } else {
-                calls::together(batch, self.tools, specs, self.observer)
+                calls::together(batch, self.tools, specs, self.hooks, self.observer)
             };
             for (call, outcome) in batch.iter().zip(outcomes) {
                 failed |= outcome.is_err();
@@ -133,7 +133,8 @@ impl Agent<'_> {
         how: fn(&[&dyn Tool], &[ToolSpec], &ToolCall) -> Outcome,
     ) -> Outcome {
         self.observer.call(call);
-        let outcome = how(self.tools, specs, call);
+        let run = || how(self.tools, specs, call);
+        let outcome = calls::hooked(self.hooks, specs, call, &run);
         self.observer.result(call, &outcome);
         outcome
     }

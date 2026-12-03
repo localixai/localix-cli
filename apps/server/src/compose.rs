@@ -18,6 +18,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use contracts::gate::Gate;
+use contracts::hooks::Hooks;
 use contracts::person::{Person, Question, Reply};
 use provider_kit::App;
 use tools::ask::AskTool;
@@ -147,6 +148,14 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
     let charge = |cost| base.brake.charge(cost);
     // The levels it may pick are set as each task starts (`Rig::task`), from the choice then.
     let advice = (base.adviser).map(|decider| crate::advice::Advice::new(decider, &charge));
+    // The plugins' hooks around an agent's calls, in the session's name; no `Stop` (§7.3.8).
+    let agents_hooks = crate::plugins::Hooked {
+        plugins: shared.plugins,
+        session: seat.session.id.clone(),
+        cwd: workspace.root().to_path_buf(),
+        who: crate::plugins::Who::Agent,
+        interrupt: base.interrupt,
+    };
     // Agents build tools of their own from these, on a gate that names them; `agents` (one
     // level), `ask` (nobody answers an agent) and `jobs` are offered to them but refused.
     let kit = Kit {
@@ -168,6 +177,7 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         main: OnceLock::new(),
         forks: crate::agents::fork::Forks::default(),
         advice: advice.as_ref(),
+        hooks: shared.plugins.any().then_some(&agents_hooks as &dyn Hooks),
     };
     // The main session's tools are an agent's, on the session's own gate and stop.
     let main_tools = Tools::new(&kit, base.gate, base.stopped);

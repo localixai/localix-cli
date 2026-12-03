@@ -16,6 +16,8 @@
 #   packages/protocol       what the interface and the server say to each other: the seam's types
 #   packages/queue          one queue for what reaches a run from outside its calls, each entry
 #                           with its own policy (agents' answers, monitors, schedules, ...)
+#   packages/plugins        Agent Plugins: a plugin read and checked, its skills, MCP servers and
+#                           hooks, and what a hook's answer comes to
 #   packages/session        a history store: sessions as JSON Lines files
 #   apps/server             the composition root (its library is `llx`): sessions, lanes,
 #                           agents, jobs, modes, the command line, served through the
@@ -28,6 +30,7 @@ resolver = "3"
 members = [
     "packages/agent",
     "packages/contracts",
+    "packages/plugins",
     "packages/protocol",
     "packages/queue",
     "packages/session",
@@ -160,6 +163,7 @@ openrouter = { path = "packages/providers/openrouter" }
 queue = { path = "packages/queue" }
 provider-kit = { path = "packages/providers/kit" }
 server = { path = "apps/server" }
+plugins = { path = "packages/plugins" }
 session = { path = "packages/session" }
 tools = { path = "packages/tools" }
 tui = { path = "apps/tui" }

@@ -6,6 +6,7 @@ use contracts::catalog::Selection;
 use contracts::chat::{Chat, ChatError, Completion, Request};
 use models::{CHAT_COMPLETIONS, MESSAGES, RESPONSES};
 
+use super::routes::Routing;
 use super::{MESSAGES_HOSTS, Provider, Vars, catalog, openrouter_client};
 use crate::compose::APP;
 
@@ -36,7 +37,7 @@ impl Provider {
 
     /// How a patch is offered to model `id` over the ChatGPT backend: as a custom tool held to
     /// its grammar where the catalog says the model takes those, else as a function.
-    fn texts(&self, id: &str) -> openai::responses::Texts {
+    pub(super) fn texts(&self, id: &str) -> openai::responses::Texts {
         match catalog().takes_lark(&self.0, id, RESPONSES) {
             true => openai::responses::Texts::Custom,
             false => openai::responses::Texts::Functions,
@@ -45,6 +46,12 @@ impl Provider {
 
     fn unpriced(&self, selection: &Selection, vars: Vars) -> Option<Box<dyn Chat>> {
         let selection = selection.clone();
+        // What a client said of the provider in this process stands over everything else.
+        match self.routing() {
+            Some(Routing::Off) => return None,
+            Some(Routing::To(route)) => return Some(self.routed(&route, selection, vars)),
+            None => {}
+        }
         if self.0 == "openai"
             && let Some(tokens) = openai::tokens::load(APP)
         {
@@ -84,14 +91,8 @@ impl Provider {
                 let model = catalog.model(id, &selection.model().id);
                 let name = catalog.provider(id).map_or(id, |p| p.name());
                 if let Some(address) = self.messages_address(&selection.model().id) {
-                    let budget = model.is_some_and(|model| model.thinks_by_budget());
-                    let thinking = match budget {
-                        true => anthropic::chat::Thinking::Budget,
-                        false => anthropic::chat::Thinking::Adaptive,
-                    };
                     let client = anthropic::client::Messages::new(&address, key, APP, name);
-                    let model = anthropic::chat::ChatModel::new(client, selection, thinking);
-                    return Some(Box::new(model));
+                    return Some(Box::new(self.messages_model(client, selection)));
                 }
                 let address = model
                     .and_then(|m| m.address(CHAT_COMPLETIONS))
@@ -110,9 +111,24 @@ impl Provider {
         }))
     }
 
+    /// The Messages API's chat model for `selection` over `client`, thinking as the model does.
+    pub(super) fn messages_model(
+        &self,
+        client: anthropic::client::Messages,
+        selection: Selection,
+    ) -> anthropic::chat::ChatModel {
+        let catalog = catalog();
+        let model = catalog.model(&self.0, &selection.model().id);
+        let thinking = match model.is_some_and(|model| model.thinks_by_budget()) {
+            true => anthropic::chat::Thinking::Budget,
+            false => anthropic::chat::Thinking::Adaptive,
+        };
+        anthropic::chat::ChatModel::new(client, selection, thinking)
+    }
+
     /// How model `id`'s level goes out over chat completions: the catalog's word on the host's
     /// own toggle (`models::switch`), in the wire's terms.
-    fn switch(&self, id: &str) -> openrouter::level::Switch {
+    pub(super) fn switch(&self, id: &str) -> openrouter::level::Switch {
         use models::switch::{Switch, Toggle};
         use openrouter::level::{Switch as Wire, Toggle as Field};
         let field = |toggle| match toggle {

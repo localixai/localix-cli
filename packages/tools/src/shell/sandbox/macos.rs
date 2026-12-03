@@ -44,6 +44,7 @@ pub(super) fn shell(
     scratch: &Path,
     writes: Option<&Path>,
     kept: &[PathBuf],
+    also: &[PathBuf],
 ) -> io::Result<Command> {
     if !available() {
         return Err(io::Error::new(
@@ -60,6 +61,13 @@ pub(super) fn shell(
         let git = crate::workspace::real(&root.join(".git"));
         shell.arg(format!("-DROOT={}", root.display()));
         shell.arg(format!("-DGIT={}", git.display()));
+    }
+    for (at, path) in also.iter().enumerate() {
+        let _ = writeln!(
+            profile,
+            "(allow file-write* (subpath (param \"ALSO{at}\")))"
+        );
+        shell.arg(format!("-DALSO{at}={}", path.display()));
     }
     for (at, path) in kept.iter().enumerate() {
         let _ = writeln!(

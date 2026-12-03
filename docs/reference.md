@@ -92,6 +92,22 @@ in a normal `llx` session, or a local model (`llx acp --provider ollama -m qwen3
 this. Without a mode override, the normal sandbox applies, and the client receives requests for
 operations that need approval.
 
+A v2 client also gets the draft methods for how llx reaches its models (advertised as
+`auth.status` and `providers`):
+
+- `auth/status` answers `authenticated` or `unauthenticated` (whether a session can start now) and
+  the accounts llx holds: each provider signed in, where its sign-in comes from (a saved key, a
+  variable by its name, a ChatGPT account) and whether sessions start on it. No key is ever in it.
+  When that changes after a sign-in, a sign-out or a provider set, the client is told with
+  `auth/status_update`.
+- `providers/list` names each provider llx can call, the wire it speaks (`anthropic` for
+  Anthropic's Messages API, `openai` for every other) and where its requests go now.
+- `providers/set` sends one provider's requests to another address with the headers given (an
+  `Authorization` or `x-api-key` among them replaces llx's own key), and `providers/disable` stops
+  llx from calling it. Both hold for that `llx acp` process alone and are never written to disk:
+  this is how a client on another device (a phone through Localix Remote, a gateway) signs llx in
+  without a browser on its machine. The decision model follows OpenRouter's route.
+
 Each session reports its settings as config options: `mode` (default, plan, bypass, and your own
 modes), `model` (the signed-in providers' models, as `provider/model`) and `thought_level` (the
 reasoning levels the model offers). `session/set_config_option` changes one from the next task on;

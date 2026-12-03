@@ -139,6 +139,7 @@ fn agent<'a>(chat: &'a Scripted, tools: &'a [&'a dyn Tool]) -> Agent<'a> {
         model: String::new(),
         strategy: &crate::fakes::Keep,
         advisor: None,
+        hooks: None,
     }
 }
 

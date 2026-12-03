@@ -29,6 +29,7 @@ fn agent<'a>(
         model: String::new(),
         strategy: &crate::fakes::Keep,
         advisor: None,
+        hooks: None,
     }
 }
 

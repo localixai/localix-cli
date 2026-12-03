@@ -1,0 +1,17 @@
+[package]
+name = "plugins"
+description = "Agent Plugins: a plugin read and checked, its skills, MCP servers and hooks, and what a hook's answer comes to"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# The contracts only (rules L3, G1): the JSON Schemas are checked behind `Check`, which the app
+# implements with flowschema (P8).
+[dependencies]
+contracts.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

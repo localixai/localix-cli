@@ -109,7 +109,9 @@ Every key and command: [Using llx](docs/usage.md#in-a-session).
 
 Configure your client to run **`llx acp`**. It negotiates ACP v1 or v2 directly and uses the
 editor's workspace and the normal `llx` permissions. Sign in from the editor (ChatGPT, OpenRouter
-or a terminal sign-in) or once with `llx` → `/login`. The thread switches the mode, model and
+or a terminal sign-in) or once with `llx` → `/login`. A v2 client can also read the sign-in status
+(`auth/status`) and route a provider through its own address and key (`providers/set`), which is
+how a client on another device signs llx in. The thread switches the mode, model and
 reasoning level, offers `/init`, `/diff`, `/status`, `/usage` and `/mode`, and shows the agents
 llx starts as child sessions. No daemon or editor-specific build is needed.
 
@@ -118,6 +120,33 @@ llx starts as child sessions. No daemon or editor-specific build is needed.
 - **Terminal:** test the connection with `npx --yes acpx@0.22.0 --agent 'llx acp' exec 'Summarize this project'`.
 
 [Editor setup and copyable settings](docs/editors.md) · [ACP reference](docs/reference.md#llx-acp)
+
+## Plugins
+
+llx loads plugins in the [Agent Plugins](https://github.com/agentplugins/agent-plugins-spec)
+format, version 1.1.0: a folder with a `plugin.json`, and any of `skills/`, `mcp.json` and
+`hooks.json`. Name a folder with `--plugin-dir` (repeat it), or list folders under `plugins` in
+`~/.config/llx/settings.json` (a relative folder there is taken from `~/.config/llx`); a
+repository never brings its own.
+
+```bash
+llx --plugin-dir ~/plugins/release-tools
+llx exec --plugin-dir ./lint-policy "Fix the failing test"
+```
+
+- **Skills** add no tool: the model is told each one's name, description and where its
+  `SKILL.md` is, and reads it with `bash` when a task matches. Each is also a command:
+  `/summarize the March report` in a session or an editor asks for that skill by name.
+- **MCP servers** (stdio) are reached through `bash`'s `mcp` action, in a session, `exec` and
+  `llx acp` alike; each starts at its first use, in its plugin's folder, with its `env` and
+  `PLUGIN_ROOT` and `PLUGIN_DATA` set. When two plugins name a server alike, the later one's is
+  `<plugin>:<name>`.
+- **Hooks** run as the specification defines them: `SessionStart`, `UserPromptSubmit` (a `deny`
+  makes no request), `PreToolUse` before every call, before you are asked (`deny` refuses it,
+  `allow` answers the question, never a `--deny` rule or the sandbox), `PostToolUse` after each
+  result, and `Stop` (a `continue` is one more turn).
+
+What does not conform is skipped and reported on stderr and in the log, and the rest loads.
 
 ## Measured beside Claude Code
 

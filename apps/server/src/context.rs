@@ -33,6 +33,8 @@ pub(crate) struct Environment<'a> {
     pub runtimes: &'a [&'a str],
     /// How the answer reaches the person.
     pub answer: Answer,
+    /// The plugins' skills the model may use (G3): a block, or empty.
+    pub skills: &'a str,
 }
 
 /// How an answer reaches the person.
@@ -58,6 +60,9 @@ pub(crate) fn gather(environment: &Environment) -> String {
     let instructions = instructions(environment.root);
     if !instructions.is_empty() {
         parts.push(instructions);
+    }
+    if !environment.skills.is_empty() {
+        parts.push(environment.skills.to_string());
     }
     parts.join("\n\n")
 }

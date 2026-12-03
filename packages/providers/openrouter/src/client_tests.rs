@@ -458,3 +458,27 @@ fn a_rate_limit_that_is_an_empty_account_is_said_at_once() {
     client.post("/x", &json!({}), None).unwrap();
     assert_eq!(sent.lock().unwrap().len(), 2);
 }
+
+#[test]
+fn headers_a_client_set_replace_their_namesakes_and_go_with_every_request() {
+    let heard = Arc::new(Mutex::new(vec![]));
+    let over = vec![
+        ("authorization".to_string(), "Bearer routed".to_string()),
+        ("X-Gateway".to_string(), "lab".to_string()),
+    ];
+    let client = OpenRouter {
+        http: Box::new(Heard(Arc::clone(&heard))),
+        ..OpenRouter::standing_in("http://lab.test", "k".into(), APP).with_headers(over)
+    };
+    client.post("/x", &json!({}), None).unwrap();
+    let heard = heard.lock().unwrap().clone();
+    let named = |name: &str| {
+        (heard.iter())
+            .filter(|(n, _)| n.eq_ignore_ascii_case(name))
+            .count()
+    };
+    assert_eq!(named("authorization"), 1, "{heard:?}");
+    assert!(heard.contains(&("authorization".into(), "Bearer routed".into())));
+    assert!(heard.contains(&("X-Gateway".into(), "lab".into())));
+    assert_eq!(named("HTTP-Referer"), 1);
+}

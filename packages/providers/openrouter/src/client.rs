@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use crate::mend::Mend;
 
-const BASE_URL: &str = "https://openrouter.ai/api/v1";
+pub const BASE_URL: &str = "https://openrouter.ai/api/v1";
 /// OpenAI's own API: it takes a prompt cache key, and its own name for the output limit.
 const OPENAI_HOST: &str = "api.openai.com";
 /// A long reply with high reasoning is slow.
@@ -63,6 +63,8 @@ pub struct OpenRouter {
     resend: Resend,
     /// The first pause before a request is asked again (C2: a test's is zero).
     pause: Duration,
+    /// Headers laid over its own on every request: what a client set for the provider.
+    over: Vec<(String, String)>,
 }
 
 impl OpenRouter {
@@ -120,6 +122,16 @@ impl OpenRouter {
             refused: Mutex::new(vec![]),
             resend: Resend::Never,
             pause: PAUSE,
+            over: vec![],
+        }
+    }
+
+    /// This client with `headers` laid over its own on every request (`http::over`).
+    #[must_use]
+    pub fn with_headers(self, headers: Vec<(String, String)>) -> Self {
+        Self {
+            over: headers,
+            ..self
         }
     }
 
@@ -185,6 +197,7 @@ impl OpenRouter {
         let headers: Vec<(&str, &str)> = (headers.iter())
             .map(|(name, value)| (*name, value.as_str()))
             .collect();
+        let headers = provider_kit::http::over(&headers, &self.over);
         let body = body.to_string();
         retried(self.pause, deadline, self.resend, || {
             let (status, text, asked) = match self.http.post(&url, &headers, &body, deadline) {

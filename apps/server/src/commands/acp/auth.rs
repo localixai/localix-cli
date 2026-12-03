@@ -122,7 +122,8 @@ impl Connection {
         let result = result
             .map(|()| json!({}))
             .map_err(|why| Error::new(REQUIRED, why));
-        self.reply(id, result)
+        self.reply(id, result)?;
+        self.tell_status()
     }
 
     /// `logout` (v1) and `auth/logout` (v2): every saved sign-in forgotten, as `llx logout`
@@ -135,7 +136,8 @@ impl Connection {
             }
         }
         let result = failed.map_or_else(|| Ok(json!({})), |why| Err(Error::internal(why)));
-        self.reply(id, result)
+        self.reply(id, result)?;
+        self.tell_status()
     }
 }
 

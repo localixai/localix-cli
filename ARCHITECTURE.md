@@ -319,12 +319,16 @@ cases cite the specification's sections.
   `bash`. The person reaches a skill as a command, in the interface's `/` and in an ACP client's
   commands.
 - **G4**: a plugin's MCP servers are reached through `bash`'s MCP action (B1) in every lane that
-  runs the plugin, started, gated and stopped as the editor's are (R10).
+  runs the plugin, gated and stopped as the editor's are (R10), each started at its first use.
+  A server is the plugin's own program, as its hooks are: in a mode that reaches the workspace it
+  runs as it is (the person installed it, so the workspace's sandbox would keep nothing from it),
+  in a read-only mode in the read-only sandbox, its data folder writable in both.
 - **G5**: hooks reach the agent through a port (`contracts`), never by name (L5, C1): the agent
-  calls it as a prompt is taken, before each tool call (before the gate is asked: a hook's allow
-  or deny settles what it can), after each call's result and before the model reads it, and when
-  the model answers with no call (a `continue` is one more turn, with its reasons). A session's
-  start reaches it through the app, before the first request.
+  calls it before each tool call (before the gate is asked: a hook's allow or deny settles what
+  it can), after each call's result and before the model reads it, and when the model answers
+  with no call (a `continue` is one more turn, with its reasons). A session's start and each
+  prompt the person submits are the app's to take: it runs their hooks before it hands the
+  prompt to the agent, and a prompt refused never reaches it.
 - **G6**: a hook is a process of the plugin's own, run by the app with the specification's
   deadline and stopped with all it started (R10); its output is read as the specification says
   and nothing else. What it adds for the model is data, tagged where the agent reads it (C5).

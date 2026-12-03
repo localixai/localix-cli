@@ -198,6 +198,22 @@ fn sent_or_not(error: &ureq::Error) -> HttpError {
     }
 }
 
+/// A request's `headers` with `over` laid on them: each of `over` replaces one of the same name
+/// (in any case), and the rest are added. What a client set for a provider (its key among them)
+/// goes as it was given.
+pub fn over<'a>(
+    headers: &[(&'a str, &'a str)],
+    over: &'a [(String, String)],
+) -> Vec<(&'a str, &'a str)> {
+    let replaced = |name: &str| over.iter().any(|(own, _)| own.eq_ignore_ascii_case(name));
+    let kept = headers.iter().filter(|(name, _)| !replaced(name)).copied();
+    kept.chain(
+        over.iter()
+            .map(|(name, value)| (name.as_str(), value.as_str())),
+    )
+    .collect()
+}
+
 /// `pairs` as an `application/x-www-form-urlencoded` body.
 pub fn form(pairs: &[(&str, &str)]) -> String {
     pairs

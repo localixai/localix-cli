@@ -90,6 +90,7 @@ fn commands_never_see_the_key_of_the_provider_in_use() {
         session,
         record,
         drawing: None,
+        plugins: crate::plugins::Plugins::none(),
     };
     let chat = ScriptedChat::new(vec![]);
     let models = Models {

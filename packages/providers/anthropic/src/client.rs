@@ -27,6 +27,8 @@ pub struct Messages {
     pub(crate) name: String,
     /// The first pause before a request is asked again (C2: a test's is zero).
     pause: Duration,
+    /// Headers laid over its own on every request: what a client set for the provider.
+    over: Vec<(String, String)>,
 }
 
 impl Messages {
@@ -42,6 +44,16 @@ impl Messages {
             base: base.trim_end_matches('/').to_string(),
             name: name.to_string(),
             pause: PAUSE,
+            over: vec![],
+        }
+    }
+
+    /// This client with `headers` laid over its own on every request (`http::over`).
+    #[must_use]
+    pub fn with_headers(self, headers: Vec<(String, String)>) -> Self {
+        Self {
+            over: headers,
+            ..self
         }
     }
 
@@ -71,6 +83,7 @@ impl Messages {
             ("content-type", "application/json"),
         ];
         headers.extend(beta.map(|beta| ("anthropic-beta", beta)));
+        let headers = provider_kit::http::over(&headers, &self.over);
         let body = body.to_string();
         retried(self.pause, deadline, Resend::Never, || {
             let (status, text, asked) = match self.http.post(&url, &headers, &body, deadline) {

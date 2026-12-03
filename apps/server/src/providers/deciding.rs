@@ -7,7 +7,11 @@ use std::time::Duration;
 
 use contracts::model::Decider;
 
+use openrouter::client::OpenRouter;
+
+use super::routes::Routing;
 use super::{DECISION_DEFAULT, Provider, Vars, key_from, openrouter_client};
+use crate::compose::APP;
 
 /// How long a task waits on its advisor's decision: a few of its usual half second.
 const ADVICE_PATIENCE: Duration = Duration::from_secs(4);
@@ -28,8 +32,17 @@ pub(crate) fn adviser(vars: Vars) -> Option<Box<dyn Decider>> {
 /// reads no catalog (A4: the fact is the package's).
 fn waiting(model: &str, vars: Vars, patience: Option<Duration>) -> Option<Box<dyn Decider>> {
     let names = [openrouter::auth::KEY_VARIABLE.to_string()];
-    let (key, _) = key_from(&names, vars, Provider::openrouter().key_path())?;
-    let client = openrouter_client(key, vars).deciding();
+    let key = key_from(&names, vars, Provider::openrouter().key_path()).map(|(key, _)| key);
+    // Where a client sent OpenRouter's requests, the decisions go too; none where it turned it off.
+    let client = match Provider::openrouter().routing() {
+        Some(Routing::Off) => return None,
+        Some(Routing::To(route)) => {
+            let client = OpenRouter::standing_in(&route.base, key.unwrap_or_default(), APP);
+            client.with_headers(route.headers)
+        }
+        None => openrouter_client(key?, vars),
+    }
+    .deciding();
     Some(Box::new(openrouter::system_one::SystemOne {
         client,
         model: model.to_string(),

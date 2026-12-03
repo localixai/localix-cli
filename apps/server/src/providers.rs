@@ -20,8 +20,10 @@ mod deciding;
 mod hosts;
 mod kept;
 mod login;
+mod routes;
 
 pub(crate) use deciding::{adviser, decider};
+pub(crate) use routes::{Api, Route, Routing};
 
 /// Where a key's variables are read: the environment the workspace gives (a test's), else, for
 /// `None`, this process's.
@@ -194,6 +196,13 @@ impl Provider {
 
     /// [`Provider::signed_in`], its key's variables read in `vars`.
     pub(crate) fn signed_in_by(&self, vars: Vars) -> Option<String> {
+        match self.routing() {
+            Some(Routing::Off) => return None,
+            Some(Routing::To(route)) => {
+                return Some(format!("a route the client set, to {}", route.base));
+            }
+            None => {}
+        }
         if self.0 == "openai"
             && let Some(tokens) = openai::tokens::load(APP)
         {

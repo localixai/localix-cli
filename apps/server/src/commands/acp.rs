@@ -11,6 +11,7 @@ mod interaction;
 mod location;
 mod options;
 mod prompt;
+mod providers;
 mod requests;
 mod rpc;
 mod session;
@@ -60,6 +61,7 @@ pub(super) fn run(options: RunOptions) -> Result<i32, Failure> {
         lanes: BTreeMap::new(),
         pending: HashMap::new(),
         children: BTreeMap::new(),
+        told: None,
     }
     .serve()?;
     Ok(crate::exit::OK)
@@ -82,6 +84,8 @@ struct Connection {
     lanes: BTreeMap<String, Lane>,
     pending: HashMap<u64, Pending>,
     children: children::Children,
+    /// The sign-in status this connection was last told (`auth/status`, `auth/status_update`).
+    told: Option<Value>,
 }
 
 impl Connection {

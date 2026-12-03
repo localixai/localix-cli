@@ -35,8 +35,14 @@ impl Peer {
         stopped: &dyn Fn() -> bool,
     ) -> Result<Self, &'static str> {
         let script = format!("exec {}", argv(server));
-        let (mut command, sandbox) = shell::scoped(&script, scope, workspace, hidden, Quiet::Off)
-            .map_err(|_private| "cannot set up the MCP process sandbox")?;
+        let data: Vec<_> = server
+            .plugin
+            .iter()
+            .map(|plugin| plugin.data.clone())
+            .collect();
+        let made = shell::scoped_writing(&script, scope, workspace, hidden, Quiet::Off, &data);
+        let (mut command, sandbox) =
+            made.map_err(|_private| "cannot set up the MCP process sandbox")?;
         // Never inherit the editor or model's credentials. Do not let the supplied environment
         // change how the launcher/sandbox itself starts.
         command.env_clear();
@@ -54,16 +60,26 @@ impl Peer {
                 command.env(name, value);
             }
         }
-        for var in &server.env {
-            if !hidden.contains(&var.name) && !reserved(&var.name) {
-                command.env(&var.name, &var.value);
-            }
-        }
         if let Some(scratch) = sandbox.scratch() {
             command.env("TMPDIR", scratch);
         }
+        // A plugin's `env` is the person's installed configuration and overlays the base whole
+        // (§9.1); an editor's may not reach the launcher or the model's credentials.
+        let plugin = server.plugin.is_some();
+        for var in &server.env {
+            let kept = !hidden.contains(&var.name) && !reserved(&var.name);
+            if (plugin || kept) && !plugged(&var.name) {
+                command.env(&var.name, &var.value);
+            }
+        }
+        if let Some(plugin) = &server.plugin {
+            command
+                .env("PLUGIN_ROOT", &plugin.root)
+                .env("PLUGIN_DATA", &plugin.data);
+        }
+        let cwd = (server.plugin.as_ref()).map_or_else(|| workspace.root(), |p| &p.cwd);
         let child = command
-            .current_dir(workspace.root())
+            .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -221,6 +237,11 @@ pub(super) fn argv(server: &Server) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The plugin variables, which only llx sets (§9.1).
+fn plugged(name: &str) -> bool {
+    matches!(name, "PLUGIN_ROOT" | "PLUGIN_DATA")
 }
 
 fn reserved(name: &str) -> bool {

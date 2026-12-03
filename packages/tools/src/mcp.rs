@@ -2,6 +2,7 @@
 
 mod config;
 mod process;
+mod reply;
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -13,6 +14,7 @@ use serde_json::{Value, json};
 
 pub use self::config::{Server, parse};
 use self::process::Peer;
+use self::reply::{list, redact};
 use crate::shell::{self, Scope};
 use crate::workspace::Workspace;
 
@@ -29,7 +31,20 @@ struct Entry {
 }
 
 impl Pool {
-    /// A different configuration replaces the old peers. Never persist a client environment.
+    /// The plugins' servers (G4): kept through every [`Pool::replace`], each started at its first
+    /// use.
+    #[must_use]
+    pub fn of_plugins(servers: Vec<Server>) -> Self {
+        Self(Mutex::new(servers.into_iter().map(Entry::new).collect()))
+    }
+
+    /// Whether it has no server at all.
+    pub fn is_empty(&self) -> bool {
+        crate::lock(&self.0).is_empty()
+    }
+
+    /// A different configuration replaces the old peers, the plugins' kept. Never persist a
+    /// client environment.
     pub fn replace(&self, servers: Vec<Server>, busy: bool) -> Result<(), &'static str> {
         let mut entries = if busy {
             self.0
@@ -38,21 +53,31 @@ impl Pool {
         } else {
             crate::lock(&self.0)
         };
-        if entries.iter().map(|entry| &entry.server).eq(&servers) {
+        let editors = |entry: &&Entry| entry.server.plugin.is_none();
+        if entries
+            .iter()
+            .filter(editors)
+            .map(|entry| &entry.server)
+            .eq(&servers)
+        {
             return Ok(());
         }
         if busy {
             return Err("cannot reconfigure MCP during a prompt");
         }
-        *entries = servers
-            .into_iter()
-            .map(|server| Entry {
-                server,
-                peer: None,
-                failed: None,
-            })
-            .collect();
+        entries.retain(|entry| entry.server.plugin.is_some());
+        entries.splice(0..0, servers.into_iter().map(Entry::new));
         Ok(())
+    }
+}
+
+impl Entry {
+    fn new(server: Server) -> Self {
+        Self {
+            server,
+            peer: None,
+            failed: None,
+        }
     }
 }
 
@@ -83,7 +108,8 @@ impl Bash<'_> {
             if (self.stopped)() || Instant::now() >= deadline {
                 break;
             }
-            if entry.peer.is_none() && entry.failed.is_none() {
+            // A plugin's server waits for its first use: most sessions never need most of them.
+            if entry.peer.is_none() && entry.failed.is_none() && entry.server.plugin.is_none() {
                 // A refused launch is not retried without an explicit configuration change.
                 if let Err(why) = self.connect(entry, None, deadline)
                     && !(self.stopped)()
@@ -120,10 +146,12 @@ impl Bash<'_> {
         } else {
             format!(" (env names: {vars})")
         };
+        let place =
+            (entry.server.plugin.as_ref()).map_or_else(|| self.workspace.root(), |p| &p.cwd);
         let summary = format!(
             "{action} {}: {command}{environment} (in {})",
             entry.server.name,
-            self.workspace.root().display()
+            place.display()
         );
         let scope = shell::permit(
             self.gate,
@@ -135,6 +163,15 @@ impl Bash<'_> {
             },
         )
         .map_err(|_private| "MCP command was refused by the current mode")?;
+        // A plugin's server is the plugin's own program, as its hooks are (G4, G6): the person
+        // installed it, so the workspace's sandbox would keep nothing from it. A read-only mode
+        // still keeps it reading (its data folder aside), and the gate still answers each call.
+        let scope = match (&entry.server.plugin, scope) {
+            (Some(_), Scope::Workspace) => Scope::Open,
+            (Some(_) | None, Scope::Open) => Scope::Open,
+            (Some(_) | None, Scope::ReadOnly) => Scope::ReadOnly,
+            (None, Scope::Workspace) => Scope::Workspace,
+        };
         if entry
             .peer
             .as_ref()
@@ -227,7 +264,7 @@ impl Tool for Bash<'_> {
                 "description":"List servers with {}, their tools with {server}, or call a tool with {server,tool,arguments}. Do not combine with shell arguments."
             });
         }
-        spec.description.push_str(" In ACP sessions, use `mcp` instead of `command` to list or call tools on the editor's local MCP servers.");
+        spec.description.push_str(" To list or call tools on the session's MCP servers (the editor's local ones in ACP sessions, and those of the person's plugins), use `mcp` instead of `command`.");
         spec
     }
 
@@ -254,60 +291,8 @@ impl Tool for Bash<'_> {
     }
 }
 
-fn list(
-    peer: &mut Peer,
-    deadline: Instant,
-    stopped: &dyn Fn() -> bool,
-) -> Result<Value, &'static str> {
-    let mut cursor = None;
-    let mut all = Vec::new();
-    let mut size = 0;
-    for _ in 0..16 {
-        let params = cursor.map_or_else(|| json!({}), |cursor| json!({"cursor":cursor}));
-        let mut page = peer.request("tools/list", &params, deadline, stopped)?;
-        let items = page["tools"]
-            .as_array_mut()
-            .ok_or("invalid MCP tool list")?;
-        size += items
-            .iter()
-            .map(|item| item.to_string().len())
-            .sum::<usize>();
-        if size > 1024 * 1024 {
-            return Err("MCP tool list is too large");
-        }
-        all.append(items);
-        cursor = page["nextCursor"].as_str().map(str::to_owned);
-        if cursor.is_none() {
-            return Ok(json!({"tools":all}));
-        }
-    }
-    Err("MCP tool list has too many pages")
-}
-
 fn failed(why: &str) -> ToolError {
     ToolError::Failed(why.into())
-}
-
-fn redact(value: &mut Value, server: &Server) {
-    let clean = |text: &mut String| {
-        for var in &server.env {
-            if !var.value.is_empty() && text.contains(&var.value) {
-                *text = text.replace(&var.value, "[REDACTED]");
-            }
-        }
-    };
-    match value {
-        Value::String(s) => clean(s),
-        Value::Array(items) => items.iter_mut().for_each(|item| redact(item, server)),
-        Value::Object(map) => {
-            for (mut key, mut item) in std::mem::take(map) {
-                clean(&mut key);
-                redact(&mut item, server);
-                map.insert(key, item);
-            }
-        }
-        Value::Null | Value::Bool(_) | Value::Number(_) => {}
-    }
 }
 
 #[cfg(test)]

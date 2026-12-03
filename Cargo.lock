@@ -1522,6 +1522,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
+name = "plugins"
+version = "0.7.1"
+dependencies = [
+ "contracts",
+ "serde_json",
+]
+
+[[package]]
 name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1917,6 +1925,7 @@ dependencies = [
  "models",
  "openai",
  "openrouter",
+ "plugins",
  "protocol",
  "provider-kit",
  "queue",

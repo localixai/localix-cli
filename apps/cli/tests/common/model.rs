@@ -87,6 +87,8 @@ struct Shared {
     unbilled: bool,
     /// Every OpenRouter sign-in code exchanged for a key.
     exchanged: Vec<Value>,
+    /// The headers of each request in `requests`, in order.
+    heard: Vec<Headers>,
 }
 
 /// How the title's request starts (`meta::title::INSTRUCTIONS`), its task after `User prompt:\n`:
@@ -158,32 +160,42 @@ impl Model {
         self.shared.lock().unwrap().requests.clone()
     }
 
+    /// The headers of each request [`Model::requests`] holds, names in lower case, in order.
+    pub(crate) fn heard(&self) -> Vec<Headers> {
+        self.shared.lock().unwrap().heard.clone()
+    }
+
     /// The OpenRouter sign-in codes exchanged, in order.
     pub(crate) fn exchanged(&self) -> Vec<Value> {
         self.shared.lock().unwrap().exchanged.clone()
     }
 }
 
-/// An HTTP request's first line and its body.
-fn read(stream: &TcpStream) -> Option<(String, Vec<u8>)> {
+/// An HTTP request's headers, names in lower case.
+type Headers = Vec<(String, String)>;
+
+/// An HTTP request's first line, its headers and its body.
+fn read(stream: &TcpStream) -> Option<(String, Headers, Vec<u8>)> {
     let mut reader = BufReader::new(stream.try_clone().unwrap());
     let mut line = String::new();
     reader.read_line(&mut line).ok()?;
-    let mut length = 0;
+    let (mut length, mut headers) = (0, vec![]);
     loop {
         let mut header = String::new();
         if reader.read_line(&mut header).is_err() || header.trim().is_empty() {
             break;
         }
-        if let Some((name, value)) = header.split_once(':')
-            && name.eq_ignore_ascii_case("content-length")
-        {
-            length = value.trim().parse().unwrap_or(0);
+        if let Some((name, value)) = header.split_once(':') {
+            let (name, value) = (name.trim().to_ascii_lowercase(), value.trim().to_string());
+            if name == "content-length" {
+                length = value.parse().unwrap_or(0);
+            }
+            headers.push((name, value));
         }
     }
     let mut body = vec![0; length];
     let _ = reader.read_exact(&mut body);
-    Some((line, body))
+    Some((line, headers, body))
 }
 
 /// The script's next reply for a request reading `text`: the first one not kept for another.
@@ -200,7 +212,7 @@ fn take(script: &mut VecDeque<Reply>, text: &str) -> Option<Reply> {
 }
 
 fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
-    let Some((line, body)) = read(&stream) else {
+    let Some((line, headers, body)) = read(&stream) else {
         return;
     };
     // What a server on the person's machine is asked: the models it runs, and nothing else.
@@ -243,6 +255,7 @@ fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
     }
     let (mut next, n) = {
         let mut shared = shared.lock().unwrap();
+        shared.heard.push(headers);
         shared.requests.push(request.clone());
         let next = take(&mut shared.script, &request.to_string());
         (next, shared.requests.len())

@@ -30,6 +30,7 @@ mod mode;
 mod modes;
 pub mod output;
 mod picker;
+mod plugins;
 mod printable;
 mod providers;
 mod rules;

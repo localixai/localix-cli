@@ -50,6 +50,20 @@ pub(super) fn available(version: Version) -> Value {
             command
         })
         .collect();
+    let mut commands = commands;
+    let offered = |name: &str| OFFERED.iter().any(|(offered, ..)| *offered == name);
+    let skills = crate::plugins::Plugins::current().map(crate::plugins::Plugins::commands);
+    for (name, description) in skills.into_iter().flatten() {
+        if !offered(&name) {
+            let mut command = json!({"name": name, "description": description,
+                "input": {"hint": "what to do with it (optional)"}});
+            if version == Version::V2 {
+                command["type"] = json!("command");
+                command["input"]["type"] = json!("text");
+            }
+            commands.push(command);
+        }
+    }
     json!(commands)
 }
 
@@ -71,7 +85,9 @@ pub(super) fn run(rig: &mut Rig, text: &str) -> Run {
             .to_string()
     });
     if !name.as_deref().is_some_and(offered) {
-        return Run::Task(text.to_string());
+        // A plugin's skill, typed as a command (G3), else the prompt itself.
+        let skill = rig.shared.plugins.skill_task(text);
+        return Run::Task(skill.unwrap_or_else(|| text.to_string()));
     }
     match entry(text) {
         Some(Entry::Task(goal)) if goal == extras::INIT => Run::Task(goal),

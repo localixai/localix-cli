@@ -990,3 +990,25 @@ fn an_old_turns_sealed_reasoning_may_go_its_messages_stay() {
         assert_eq!(other, before);
     }
 }
+
+#[test]
+fn headers_a_client_set_go_with_each_request_over_the_models_own() {
+    let http = Arc::new(Scripted::new(vec![(200, streamed(&[completed()]))]));
+    let model = ChatModel::keyed(
+        Box::new(Shared(Arc::clone(&http))),
+        APP,
+        String::new(),
+        "https://gateway.test/v1",
+        Selection::new(entry("gpt-6-sol")),
+        Texts::Functions,
+    )
+    .with_headers(vec![
+        ("Authorization".into(), "Bearer routed".into()),
+        ("X-Gateway".into(), "lab".into()),
+    ]);
+    let conversation = conversation();
+    model.complete(asking(&conversation, Calling::Any)).unwrap();
+    let sent = http.sent();
+    assert_eq!(sent[0].header("authorization"), Some("Bearer routed"));
+    assert_eq!(sent[0].header("x-gateway"), Some("lab"));
+}

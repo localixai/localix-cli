@@ -50,6 +50,8 @@ pub(crate) struct Kit<'a> {
     pub forks: super::fork::Forks,
     /// The decision model's advice (C9), when one is reachable: an agent's is a level only.
     pub advice: Option<&'a crate::advice::Advice<'a>>,
+    /// The plugins' hooks around an agent's calls (G5); none without plugins.
+    pub hooks: Option<&'a dyn contracts::hooks::Hooks>,
 }
 
 /// A session's tools: `bash`, through which the model reads, searches and runs the checks,

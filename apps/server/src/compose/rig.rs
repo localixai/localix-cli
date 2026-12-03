@@ -8,6 +8,7 @@ use agent::agent::Agent;
 use agent::conversation::Conversation;
 use contracts::advice::Advisor;
 use contracts::history::Session;
+use contracts::hooks::Hooks;
 use contracts::shape::Shape;
 use contracts::tool::Tool;
 
@@ -63,6 +64,8 @@ pub(crate) struct Rig<'a> {
     pub ui: Option<Ui>,
     /// The pictures the person attached to the next task.
     pub attached: Vec<std::path::PathBuf>,
+    /// Whether the plugins' `SessionStart` ran for this session: once, refused prompt or not.
+    pub opened: bool,
     /// What the agent thinks with now.
     pub choice: Choice,
     pub live: Option<&'a LiveChat>,
@@ -98,10 +101,10 @@ pub(super) fn drive(
         mcp,
         mode: _,
     } = seat;
-    if let Some(note) = schema.as_ref().and_then(Checked::unchecked_note) {
-        base.output.note(&note);
-    }
+    let unchecked = schema.as_ref().and_then(Checked::unchecked_note);
+    unchecked.inspect(|note| base.output.note(note));
     let shared = base.shared;
+    let (mcp, hooks) = plugged(base, &session, mcp);
     // Dropped last, however the lane ends, once the scope below has joined every thread of the
     // lane (its agents, its monitors, its titles): what it had waiting goes with it, and the
     // interface is told it ended after the last word of any of them (what is told after the end,
@@ -161,6 +164,7 @@ pub(super) fn drive(
                 model: String::new(),
                 strategy: lane.kit.strategy,
                 advisor: advisor.as_ref().map(|advisor| advisor as &dyn Advisor),
+                hooks: shared.plugins.any().then_some(&hooks as &dyn Hooks),
             };
             let mut rig = Rig {
                 agent,
@@ -181,6 +185,7 @@ pub(super) fn drive(
                 told: shared.started.clone(),
                 ui,
                 attached: vec![],
+                opened: false,
                 choice: shared.choice.clone(),
                 live: base.live,
                 hidden: lane.hidden,
@@ -194,6 +199,33 @@ pub(super) fn drive(
             code
         })
     })
+}
+
+/// The plugins' part of a lane (G1-G7): what did not load told, their servers beside the
+/// editor's `mcp` or alone (G4), and the main agent's hooks (G5).
+fn plugged<'a>(
+    base: &Base<'a>,
+    session: &Session,
+    mcp: Option<std::sync::Arc<tools::mcp::Pool>>,
+) -> (
+    Option<std::sync::Arc<tools::mcp::Pool>>,
+    crate::plugins::Hooked<'a>,
+) {
+    let plugins = base.shared.plugins;
+    if let Some(problems) = plugins.untold() {
+        base.output.note(&problems);
+    }
+    let hooks = crate::plugins::Hooked {
+        plugins,
+        session: session.id.clone(),
+        cwd: base.shared.workspace.root().to_path_buf(),
+        who: crate::plugins::Who::Root,
+        interrupt: base.interrupt,
+    };
+    (
+        mcp.or_else(|| plugins.pool().map(std::sync::Arc::new)),
+        hooks,
+    )
 }
 
 /// Ends the session's background work when it is dropped.

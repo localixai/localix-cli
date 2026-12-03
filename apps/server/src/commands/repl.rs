@@ -111,6 +111,11 @@ fn command(rig: &mut Rig, ui: &Ui, entry: Entry) -> Option<String> {
             rig.switch(mode);
         }
         Entry::Unknown(command) => {
+            // A plugin's skill, typed as a command (G3).
+            let skill = rig.shared.plugins.skill_task(&format!("/{command}"));
+            if skill.is_some() {
+                return skill;
+            }
             note(&format!("unknown command /{command}: /help lists them\n"));
         }
         // The interface opens a lane for `/new` typed at the prompt; one reaches the session

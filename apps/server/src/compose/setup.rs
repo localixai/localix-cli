@@ -10,6 +10,7 @@ use crate::cli::RunOptions;
 use crate::mode::Mode;
 use crate::modes::Modes;
 use crate::output::Drawing;
+use crate::plugins::Plugins;
 use crate::server::Ui;
 
 /// Everything a session is built from, decided before any lane starts (so a bad argument
@@ -39,6 +40,8 @@ pub(crate) struct Setup {
     pub record: Box<dyn Record>,
     /// How each lane's trace on stderr is drawn: the binary's (none in a test).
     pub drawing: Option<Drawing>,
+    /// The plugins the run loaded (G1-G7).
+    pub plugins: &'static Plugins,
 }
 
 /// What every lane of a session shares: the options, the workspace, the session store, and the
@@ -59,6 +62,7 @@ pub(crate) struct Shared {
     /// terminal or through the interface.
     pub asking: std::sync::Mutex<()>,
     pub drawing: Option<Drawing>,
+    pub plugins: &'static Plugins,
 }
 
 /// What one lane is built from beside what it shares: it starts in the shared mode and choice.
@@ -92,6 +96,7 @@ impl Setup {
             asks: self.asks,
             asking: Default::default(),
             drawing: self.drawing,
+            plugins: self.plugins,
         };
         let seat = Seat {
             context: self.context,

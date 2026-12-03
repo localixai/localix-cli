@@ -57,7 +57,16 @@ pub(crate) fn serving(
 pub(crate) fn offer() -> protocol::Offer {
     protocol::Offer {
         max_lanes: desk::MAX_LANES,
-        commands: entry::commands(),
+        commands: {
+            let mut commands = entry::commands();
+            let skills = crate::plugins::Plugins::current().map(crate::plugins::Plugins::commands);
+            let taken = |name: &String| commands.iter().any(|(known, _)| known == name);
+            let skills: Vec<_> = (skills.into_iter().flatten())
+                .filter(|(name, _)| !taken(name))
+                .collect();
+            commands.extend(skills);
+            commands
+        },
         // A server's settings that cannot be read refused its run already; here the list is all.
         modes: (Modes::load()
             .unwrap_or_else(|_| Modes::built_in())

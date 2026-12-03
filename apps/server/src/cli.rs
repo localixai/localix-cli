@@ -140,7 +140,9 @@ pub(crate) enum Command {
     ///
     /// The client can sign in through ACP (a browser sign-in, or `llx acp --login` in a
     /// terminal), or sign in from a normal `llx` session first, or supply the provider's key in
-    /// the environment. The client supplies the working directory for each session. Exec output
+    /// the environment. A v2 client can also ask for the sign-in status (`auth/status`) and send a
+    /// provider's requests to an address of its own, with its headers (`providers/set`), for this
+    /// process alone. The client supplies the working directory for each session. Exec output
     /// and image-file flags do not apply; send content blocks in the ACP prompt instead.
     Acp(Box<AcpArgs>),
     /// Ask the decision model one question about stdin, or each file; the option it picked goes
@@ -349,6 +351,13 @@ pub(crate) struct RunOptions {
         help_heading = "Workspace"
     )]
     pub images: Vec<PathBuf>,
+
+    /// A plugin to load, in the Agent Plugins format: a folder with a plugin.json, its skills
+    /// listed to the model, its MCP servers reached through bash, its hooks run around each
+    /// prompt and call. Repeat it. Plugins also come from `plugins` (a list of folders) in
+    /// ~/.config/llx/settings.json, never from the repository.
+    #[arg(long = "plugin-dir", value_name = "DIR", help_heading = "Workspace")]
+    pub plugin_dirs: Vec<PathBuf>,
 
     /// Allow commands and file changes without asking: --mode bypass. Also accepted as --yolo
     /// and --dangerously-skip-permissions.

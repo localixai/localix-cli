@@ -71,3 +71,28 @@ fn a_query_that_cannot_start_says_so() {
         "{failed}"
     );
 }
+
+#[test]
+fn a_fed_command_reads_its_input_and_ends_at_a_stop() {
+    let answer = fed(shell("tr a-z A-Z"), Some(b"hook input"), WAIT, &|| false).unwrap();
+    assert_eq!(answer, b"HOOK INPUT");
+    let started = Instant::now();
+    let stopped = fed(shell("sleep 30"), Some(b"{}"), WAIT, &|| true).unwrap_err();
+    assert_eq!(stopped.to_string(), "was stopped");
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn input_left_unread_by_what_the_command_started_never_holds_it() {
+    // The command exits at once; what it left in the background holds its stdin and never reads:
+    // the writer gives up at the command's end and is joined, so the query ends.
+    let big = vec![b'x'; 1 << 20];
+    let started = Instant::now();
+    let answer = fed(shell("sleep 3 & echo done"), Some(&big), WAIT, &|| false).unwrap();
+    assert_eq!(answer, b"done\n");
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
+}

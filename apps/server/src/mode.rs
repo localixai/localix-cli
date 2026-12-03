@@ -236,6 +236,10 @@ impl Gate for ModeGate<'_> {
             (Ruling::Unsettled, Reach::Workspace, Needs::Open)
             | (Ruling::Unsettled, Reach::Anything, _) => {}
         }
+        // A plugin's hook allowed this call: what would be asked is answered (§7.3.6, G5).
+        if crate::plugins::settled() {
+            return Verdict::Allow;
+        }
         let Some(asker) = &self.asker else {
             return Verdict::Deny(NO_ONE.into());
         };

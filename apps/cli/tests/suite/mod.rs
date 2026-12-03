@@ -5,6 +5,7 @@
 
 mod acp;
 mod advice;
+mod aps;
 mod decide;
 mod doctor;
 mod exec;

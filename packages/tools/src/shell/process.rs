@@ -7,7 +7,7 @@
 
 use std::io::{self, Read};
 use std::os::unix::process::ExitStatusExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -230,14 +230,26 @@ pub fn scoped(
     hidden: &[String],
     quieted: Quiet,
 ) -> io::Result<(Command, Held)> {
+    scoped_writing(command, scope, workspace, hidden, quieted, &[])
+}
+
+/// [`scoped`], a confined command also writing the folders `also` (a plugin's data folder, §9.1).
+pub(crate) fn scoped_writing(
+    command: &str,
+    scope: Scope,
+    workspace: &Workspace,
+    hidden: &[String],
+    quieted: Quiet,
+    also: &[PathBuf],
+) -> io::Result<(Command, Held)> {
     let kept = workspace.denied();
     let (mut shell, held) = match scope {
         Scope::Open => (shell(command), Held::default()),
         Scope::Workspace => {
             let writes = super::sandbox::writable(workspace.root());
-            super::sandbox::confined(command, writes, kept)?
+            super::sandbox::confined(command, writes, kept, also)?
         }
-        Scope::ReadOnly => super::sandbox::confined(command, None, kept)?,
+        Scope::ReadOnly => super::sandbox::confined(command, None, kept, also)?,
     };
     if let Some(vars) = workspace.env() {
         shell
@@ -264,6 +276,14 @@ pub fn shell(command: &str) -> Command {
     shell.arg("-c").arg(command);
     lead(&mut shell);
     shell
+}
+
+/// `program` run with no shell between, as the leader of a session of its own, so [`kill`] and a
+/// [`super::fed`] deadline reach everything it starts: a plugin's handler (G6).
+pub fn led(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut command = Command::new(program);
+    lead(&mut command);
+    command
 }
 
 /// Make `shell` the leader of a session of its own when it starts, inheriting llx's standard

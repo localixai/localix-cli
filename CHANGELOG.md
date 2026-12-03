@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- **Plugins in the Agent Plugins format (version 1.1.0).** `--plugin-dir DIR` (repeatable, on a
+  session, `llx exec` and `llx acp`) and `plugins` in `~/.config/llx/settings.json` load a plugin
+  folder; never the repository. A plugin's skills are listed to the model by name, description
+  and where their `SKILL.md` is, and read through `bash`: no tool is added; `/name` in a session
+  or an ACP client asks for one. Its stdio MCP servers are reached through `bash`'s `mcp` action
+  in every lane, `exec` included, each started at its first use, with the plugin's `env` over its
+  environment; a server name two plugins share is reached as `<plugin>:<name>` for the later one.
+  Each installed plugin has a data folder of its own (`PLUGIN_DATA`, under
+  `~/.config/llx/plugins/data`); a relative folder in the settings is the settings' folder's. Its hooks run as the specification says: `SessionStart` before a new session's first
+  request, `UserPromptSubmit` before each prompt (a `deny` makes no request: `exec` exits 1 and
+  says why), `PreToolUse` before each call of the main agent and its agents, before anyone is
+  asked (`deny` refuses the call with its reason, `allow` answers what would be asked, never a
+  `--deny` rule or the sandbox), `PostToolUse` after each result of a call that ran, `Stop` when
+  the main agent would end (a `continue` is one more turn with its reasons). A handler has 60
+  seconds, and Ctrl-C (or the ACP client's cancel) stops one running, for a prompt, a call or a stop, with everything it started; a prompt stopped so never reaches the model. A plugin, a component or a skill that does
+  not conform is skipped and reported on stderr and in the log; the rest loads.
+
+- **`llx acp`: sign-in status and providers set by the client (ACP v2 draft).** `auth/status`
+  says whether a session can start and lists the accounts llx holds, by where each comes from and
+  never by its key; `auth/status_update` tells the client when that changes. `providers/list`
+  names each provider, its wire and its address; `providers/set` sends a provider's requests to an
+  address with headers the client gives (its key among them) and `providers/disable` stops it, for
+  that process alone and never written to disk: a client on another device signs llx in without a
+  browser on its machine. The decision model follows OpenRouter's route.
+
 - `llx --help` ends with one line: llx is free and made by a small lab without investors, and
   where to buy us a coffee if it saves you time.
 

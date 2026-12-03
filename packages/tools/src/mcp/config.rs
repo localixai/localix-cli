@@ -1,6 +1,7 @@
 //! Validate client-supplied stdio descriptions without printing their contents.
 
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -15,6 +16,47 @@ pub struct Server {
     pub(super) args: Vec<String>,
     #[serde(default)]
     pub(super) env: Vec<Variable>,
+    /// A plugin's server: where it runs, and its folders (G4).
+    #[serde(skip)]
+    pub(super) plugin: Option<Plugged>,
+}
+
+/// What a plugin's server has that an editor's does not (§7.2.1, §9.1): its working directory,
+/// `PLUGIN_ROOT` and `PLUGIN_DATA` set over its environment, and its data folder, which it may
+/// write. It starts at its first use, not with the session.
+#[derive(PartialEq, Eq)]
+pub(super) struct Plugged {
+    pub(super) cwd: PathBuf,
+    pub(super) root: PathBuf,
+    pub(super) data: PathBuf,
+}
+
+impl Server {
+    /// The stdio server `name` of the plugin at `root` whose data folder is `data`: `command`
+    /// (one token, resolved) run with `args` in `cwd`, `env` over its environment.
+    #[must_use]
+    pub fn plugin(
+        name: &str,
+        command: &Path,
+        args: Vec<String>,
+        env: Vec<(String, String)>,
+        [cwd, root, data]: [&Path; 3],
+    ) -> Self {
+        Self {
+            transport: Some("stdio".into()),
+            name: name.into(),
+            command: command.display().to_string(),
+            args,
+            env: (env.into_iter())
+                .map(|(name, value)| Variable { name, value })
+                .collect(),
+            plugin: Some(Plugged {
+                cwd: cwd.into(),
+                root: root.into(),
+                data: data.into(),
+            }),
+        }
+    }
 }
 
 #[derive(Deserialize, PartialEq, Eq)]

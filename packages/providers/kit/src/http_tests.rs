@@ -174,3 +174,24 @@ fn a_request_over_tls_fails_as_an_error_with_no_certificates_built_in() {
     hangup.join().unwrap();
     assert!(failed.is_err(), "{failed:?}");
 }
+
+#[test]
+fn headers_laid_over_replace_their_namesakes_in_any_case_and_add_the_rest() {
+    let laid = vec![
+        ("authorization".to_string(), "Bearer b".to_string()),
+        ("X-Extra".to_string(), "x".to_string()),
+    ];
+    let headers = [
+        ("Authorization", "Bearer a"),
+        ("Content-Type", "application/json"),
+    ];
+    assert_eq!(
+        over(&headers, &laid),
+        [
+            ("Content-Type", "application/json"),
+            ("authorization", "Bearer b"),
+            ("X-Extra", "x"),
+        ]
+    );
+    assert_eq!(over(&headers, &[]), headers);
+}

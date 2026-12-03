@@ -9,12 +9,20 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use flowschema::Schema;
 use serde_json::{Value, json};
 
+/// The v2 draft's methods not yet stable, held to its unstable schema: a schema of its own.
+const UNSTABLE: u16 = 3;
+
 /// The schema files as they were published.
 fn root(version: u16) -> &'static Value {
     static V1: OnceLock<Value> = OnceLock::new();
     static V2: OnceLock<Value> = OnceLock::new();
+    static V2_UNSTABLE: OnceLock<Value> = OnceLock::new();
     let (cell, text) = match version {
         1 => (&V1, include_str!("../../fixtures/acp/v1.schema.json")),
+        UNSTABLE => (
+            &V2_UNSTABLE,
+            include_str!("../../fixtures/acp/v2.unstable.schema.json"),
+        ),
         _ => (&V2, include_str!("../../fixtures/acp/v2.schema.json")),
     };
     cell.get_or_init(|| serde_json::from_str(text).unwrap())
@@ -58,24 +66,27 @@ const V1: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// The definition `method` names for `part` (`result`, `request` or `notification`).
-fn definition(version: u16, method: &str, part: &str) -> String {
+/// The schema and the definition `method` names for `part` (`result`, `request` or
+/// `notification`): v2's stable one, else its unstable draft's.
+fn definition(version: u16, method: &str, part: &str) -> (u16, String) {
     if version == 1 {
         let found = V1
             .iter()
             .find(|(name, kind, _)| *name == method && *kind == part);
-        return found
-            .unwrap_or_else(|| panic!("no ACP v1 schema for {part} of {method}"))
-            .2
-            .to_string();
+        let name = found.unwrap_or_else(|| panic!("no ACP v1 schema for {part} of {method}"));
+        return (1, name.2.to_string());
     }
-    let methods = &root(2)["x-methods"];
     let side = if part == "result" { "agent" } else { "client" };
-    let found = [side, "protocol"]
-        .iter()
-        .find_map(|side| methods[side][method][part].as_str());
-    let reference = found.unwrap_or_else(|| panic!("no ACP v2 schema for {part} of {method}"));
-    reference.trim_start_matches("#/$defs/").to_string()
+    let found = [2, UNSTABLE].into_iter().find_map(|schema| {
+        let methods = &root(schema)["x-methods"];
+        [side, "protocol"]
+            .iter()
+            .find_map(|side| methods[side][method][part].as_str())
+            .map(|reference| (schema, reference))
+    });
+    let (schema, reference) =
+        found.unwrap_or_else(|| panic!("no ACP v2 schema for {part} of {method}"));
+    (schema, reference.trim_start_matches("#/$defs/").to_string())
 }
 
 /// Each definition compiled once for the whole run: the tests share it across threads.
@@ -151,20 +162,20 @@ impl Wire {
             message.get("id"),
         ) {
             (Some(method), Some(_)) => {
-                let name = definition(version, method, "request");
-                conform(version, &name, &message["params"], message);
+                let (schema, name) = definition(version, method, "request");
+                conform(schema, &name, &message["params"], message);
             }
             (Some(method), None) => {
-                let name = definition(version, method, "notification");
-                conform(version, &name, &message["params"], message);
+                let (schema, name) = definition(version, method, "notification");
+                conform(schema, &name, &message["params"], message);
             }
             (None, _) if message.get("error").is_some() => {
                 conform(version, "Error", &message["error"], message);
             }
             (None, _) => {
                 let method = asked.unwrap_or_else(|| panic!("a response nothing asked: {message}"));
-                let name = definition(version, &method, "result");
-                conform(version, &name, &message["result"], message);
+                let (schema, name) = definition(version, &method, "result");
+                conform(schema, &name, &message["result"], message);
             }
         }
     }
@@ -173,7 +184,7 @@ impl Wire {
 #[test]
 fn every_method_llx_answers_or_sends_has_a_definition_in_both_schemas() {
     for (method, part, _) in V1 {
-        let name = definition(1, method, part);
+        let (_, name) = definition(1, method, part);
         assert!(root(1)["$defs"].get(&name).is_some(), "v1 {name}");
     }
     let methods = root(2)["x-methods"].as_object().unwrap();
@@ -198,16 +209,27 @@ fn every_method_llx_answers_or_sends_has_a_definition_in_both_schemas() {
         ("session/request_permission", "request"),
         ("elicitation/create", "request"),
     ] {
-        definition(2, method, part);
+        assert_eq!(definition(2, method, part).0, 2, "{method}");
+    }
+    for (method, part) in [
+        ("auth/status", "result"),
+        ("auth/status_update", "notification"),
+        ("providers/list", "result"),
+        ("providers/set", "result"),
+        ("providers/disable", "result"),
+    ] {
+        let (schema, name) = definition(2, method, part);
+        assert_eq!(schema, UNSTABLE, "{method}");
+        assert!(root(UNSTABLE)["$defs"].get(&name).is_some(), "{method}");
     }
 }
 
 #[test]
 fn the_schemas_reject_messages_a_client_could_not_read() {
     for version in [1, 2] {
-        let prompt = definition(version, "session/prompt", "result");
-        let update = definition(version, "session/update", "notification");
-        let permission = definition(version, "session/request_permission", "request");
+        let (_, prompt) = definition(version, "session/prompt", "result");
+        let (_, update) = definition(version, "session/update", "notification");
+        let (_, permission) = definition(version, "session/request_permission", "request");
         if version == 1 {
             assert!(mismatches(1, &prompt, &json!({"stopReason":"end_turn"})).is_empty());
         }

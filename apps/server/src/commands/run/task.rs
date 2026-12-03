@@ -12,6 +12,7 @@ use crate::brake::{Attended, Limits};
 use crate::compose::Rig;
 use crate::exit;
 use crate::output::{Start, Summary};
+use crate::plugins::Taken;
 
 impl Rig<'_> {
     /// Run one task in the session: report it, record it, and return its exit code.
@@ -28,6 +29,23 @@ impl Rig<'_> {
     ) -> i32 {
         let started = Instant::now();
         let workspace = self.shared.workspace.root().display().to_string();
+        // The task runs from here, so a stop (Ctrl-C, the session's cancel) reaches the hooks.
+        self.interrupt.begin();
+        // The plugins' hooks take the prompt first (G5): a new session's start, then the prompt.
+        let opens = !self.opened && self.conversation.is_none() && self.session.turns.is_empty();
+        self.opened = true;
+        let plugins = self.shared.plugins;
+        let interrupt = self.interrupt;
+        let stop = || interrupt.stopped();
+        let added = match plugins.taken(&self.session.id, &workspace, goal, opens, &stop) {
+            Taken::Added(added) => added,
+            Taken::Refused(reason) => {
+                self.interrupt.end();
+                // A refused prompt is never sent later, nor what was attached to it (§7.3.5).
+                self.attached.clear();
+                return self.refused(goal, &reason, &workspace);
+            }
+        };
         self.output.started(&Start {
             goal,
             session: &self.session.id,
@@ -43,7 +61,6 @@ impl Rig<'_> {
         let options = &self.shared.options;
         let limits = Limits::of(options.timeout, options.budget, attended);
         self.brake.arm(limits);
-        self.interrupt.begin();
         if cancelled() {
             self.interrupt.stop();
         } else {
@@ -76,7 +93,11 @@ impl Rig<'_> {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone_from(&self.agent.model);
         let before = self.told_of_mode();
-        let mut run = self.agent.run(before, goal, &attached);
+        let asked = match added.is_empty() {
+            true => goal.to_string(),
+            false => format!("{goal}\n\n{added}"),
+        };
+        let mut run = self.agent.run(before, &asked, &attached);
         self.agents.settle();
         self.jobs.end();
         self.jobs.queue().end();
@@ -112,6 +133,30 @@ impl Rig<'_> {
         };
         self.output.completed(&summary);
         if self.output.closed() { exit::OK } else { code }
+    }
+
+    /// A task the plugins' hooks refused (§7.3.5): no model is asked and nothing is recorded; the
+    /// person is told why, and it ends as a failed task.
+    fn refused(&self, goal: &str, reason: &str, workspace: &str) -> i32 {
+        self.output.started(&Start {
+            goal,
+            session: &self.session.id,
+            model: self.choice.model(),
+            workspace,
+        });
+        let error = format!("refused by the person's plugin hooks: {reason}");
+        self.output.completed(&Summary {
+            status: "error",
+            code: exit::FAILED,
+            answer: "",
+            shown: false,
+            data: None,
+            error: Some(&error),
+            agent: &contracts::chat::Spend::default(),
+            millis: 0,
+            session: &self.session.id,
+        });
+        exit::FAILED
     }
 
     /// The pictures attached to this task, read; one that cannot be is left out, and said.

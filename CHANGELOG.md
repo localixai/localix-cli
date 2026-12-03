@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0
+
 - **Plugins in the Agent Plugins format (version 1.1.0).** `--plugin-dir DIR` (repeatable, on a
   session, `llx exec` and `llx acp`) and `plugins` in `~/.config/llx/settings.json` load a plugin
   folder; never the repository. A plugin's skills are listed to the model by name, description

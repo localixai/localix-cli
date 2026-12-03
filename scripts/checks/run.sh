@@ -22,7 +22,7 @@ describe() {
     clippy) echo "cargo clippy --all-targets -D warnings, then unused dependencies" ;;
     repo) echo "the repository's rules: cargo test -p $REPO_CRATE --test all -- suite::repo::" ;;
     test) echo "cargo test" ;;
-    coverage) echo "scripts/coverage.sh: line coverage, at least 85% (needs cargo-llvm-cov)" ;;
+    coverage) echo "scripts/coverage.sh: line coverage, at least 90% (needs cargo-llvm-cov)" ;;
     size) echo "the release build: llx fails above 5 MiB, warns above 4 MB" ;;
     site) echo "npm run build in site/: types, build, prerender (skipped without node_modules)" ;;
     action) echo "action/test.sh: the GitHub Action's script on a stub llx" ;;

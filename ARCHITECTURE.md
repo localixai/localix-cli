@@ -466,4 +466,4 @@ cases cite the specification's sections.
 - The release binary under 5 MiB (CI: `scripts/check --only size`, which warns past 4 MB; raised
   from 3 MiB by the owner for a release that unwinds a panic, W8); a bundled data
   file counts.
-- Line coverage at least 85% (`scripts/coverage.sh`), raised with coverage, never lowered.
+- Line coverage at least 90% (`scripts/coverage.sh`), raised with coverage, never lowered.

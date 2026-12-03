@@ -4,7 +4,7 @@ A release is a pushed tag `vX.Y.Z`; CI builds and publishes the rest.
 
 ## Steps
 
-1. On an up-to-date `main` with green CI, run what CI does not: the line coverage, at least 85%
+1. On an up-to-date `main` with green CI, run what CI does not: the line coverage, at least 90%
    (`scripts/check --all --coverage`), and the minimum Rust version
    (`cargo +1.89 check --workspace --all-targets --locked`, the workspace's `rust-version`).
    Then bump the workspace version in `Cargo.toml` (`[workspace.package] version = "X.Y.Z"`) and

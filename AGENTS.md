@@ -108,7 +108,7 @@ cargo clippy --workspace --lib --bins -- -D warnings -D unused_crate_dependencie
 cargo test --workspace            # test: unit tests, apps/cli/tests/all.rs (the binary, the layer rules)
 cargo test -p localix-cli --test all -- suite::repo::                  # repo: the repository's rules alone
 cargo nextest run --workspace     # the same tests under cargo-nextest
-scripts/coverage.sh               # coverage: line coverage with cargo-llvm-cov; fails under 85% (raised with coverage, never lowered)
+scripts/coverage.sh               # coverage: line coverage with cargo-llvm-cov; fails under 90% (raised with coverage, never lowered)
 cargo build --release             # size: target/release/llx under 5 MiB, warned above 4 MB
 (cd site && npm ci && npm run build)  # site: types, build, prerender (scripts/check skips it without site/node_modules)
 bash action/test.sh               # action: the action's script on a stub llx

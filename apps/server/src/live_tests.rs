@@ -11,6 +11,7 @@ fn ask(chat: &dyn Chat) -> Result<Completion, ChatError> {
         deadline: None,
         effort: None,
         task: TaskId::NONE,
+        words: &contracts::chat::Unread,
     })
 }
 

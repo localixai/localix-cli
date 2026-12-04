@@ -111,6 +111,7 @@ impl App {
                 | Event::TaskStarted(_)
                 | Event::Call { .. }
                 | Event::Result { .. }
+                | Event::Writing(_)
                 | Event::Answer(_)
                 | Event::TaskEnded { .. }
                 | Event::Earlier(_)

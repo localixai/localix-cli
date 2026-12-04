@@ -23,6 +23,11 @@ impl App {
     pub(super) fn on(&mut self, at: usize, event: Event, now: Instant) -> Option<Action> {
         let width = self.width;
         let event = super::here::event(event, self.files.root());
+        if super::writing::closes(&event) {
+            self.close_writing(at);
+            // Another task, or the session gone: the answer worked is left as it is.
+            self.freeze_for(at, &event);
+        }
         let view = &mut self.views.sessions[at];
         let block: Block = match event {
             Event::Header(facts) => {
@@ -33,6 +38,7 @@ impl App {
             Event::Note(text) => Block::text(width, text, cells::note),
             Event::Error(text) => Block::text(width, text, cells::error),
             Event::TaskStarted(goal) => {
+                view.spoken = None;
                 view.started(&goal, now)?;
                 Block::text(width, goal, cells::user)
             }
@@ -54,9 +60,11 @@ impl App {
                 label,
                 outcome,
             } => self.call_ended(at, &call, &name, &label, &outcome, now),
-            Event::Answer(text) if !text.trim().is_empty() => {
-                Block::text(width, text, cells::agent)
+            Event::Writing(writing) => {
+                self.writing(at, writing);
+                return None;
             }
+            Event::Answer(text) if !text.trim().is_empty() => self.said_whole(at, text)?,
             Event::Answer(_) => return None,
             Event::TaskEnded {
                 status,
@@ -133,6 +141,11 @@ impl App {
     pub(super) fn push(&mut self, at: usize, block: impl Into<Block>) {
         let block = block.into();
         let view = &mut self.views.sessions[at];
+        // While an answer is worked, what comes after it waits to be printed after it.
+        if let Some(worked) = &mut view.working {
+            worked.after(block);
+            return;
+        }
         if view.id == self.views.shown {
             self.pending.push(block.clone());
         }
@@ -178,6 +191,12 @@ impl App {
             return;
         };
         self.views.replay = true;
+        if let Some(answer) = &mut self.views.sessions[at].writing {
+            answer.replayed();
+        }
+        if let Some(worked) = &mut self.views.sessions[at].working {
+            worked.replayed();
+        }
         let view = &self.views.sessions[at];
         let width = self.width;
         let mut blocks = vec![];

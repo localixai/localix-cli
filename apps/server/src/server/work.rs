@@ -51,6 +51,7 @@ impl Work {
             | Event::Call { .. }
             | Event::Result { .. }
             | Event::Step(_)
+            | Event::Writing(_)
             | Event::Answer(_)
             | Event::Earlier(_)
             | Event::LaneEnded

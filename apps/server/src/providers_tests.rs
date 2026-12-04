@@ -50,6 +50,7 @@ fn a_request_with_no_billed_amount_is_priced_from_the_catalog() {
         deadline: None,
         effort: None,
         task: TaskId::NONE,
+        words: &contracts::chat::Unread,
     };
     let cost = priced.complete(request).unwrap().usage.cost;
     let expected = catalog()
@@ -156,6 +157,7 @@ fn openrouters_address_is_read_from_the_sessions_environment() {
         deadline: None,
         effort: None,
         task: TaskId::NONE,
+        words: &contracts::chat::Unread,
     };
     let _ = chat.complete(request);
     // Wakes the stand-in when nothing reached it.

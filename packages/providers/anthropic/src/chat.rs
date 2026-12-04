@@ -14,6 +14,7 @@ use provider_kit::failure::ApiError;
 
 use crate::client::Messages;
 use crate::request::{BLOCKS, body, signature, signatures, words};
+use provider_kit::reading::{Piece, Reading};
 
 pub use crate::request::Thinking;
 
@@ -54,10 +55,16 @@ impl Chat for ChatModel {
     fn complete(&self, request: Request) -> Result<Completion, ChatError> {
         let selection = self.selection.or_at(request.effort);
         let model = &selection.model().id;
-        let sent = |thinking: Option<Thinking>, forgotten: &HashSet<String>| {
+        let shown = |piece: Piece<'_>| match piece {
+            Piece::More(text) => request.words.more(text),
+            Piece::Again => request.words.again(),
+        };
+        let mut reading = Reading::new(crate::stream::text, &shown);
+        let mut sent = |thinking: Option<Thinking>, forgotten: &HashSet<String>| {
             let body = body(&selection, thinking, &request, forgotten);
             let beta = (thinking == Some(Thinking::Budget)).then_some(INTERLEAVED);
-            (self.client.post(&body, request.deadline, beta), body)
+            let posted = (self.client).post_reading(&body, request.deadline, beta, &mut reading);
+            (posted, body)
         };
         let answered = match sent(Some(self.thinking), &self.forget(vec![])) {
             // Earlier thinking is bound to the history it was written in: the turn is asked once

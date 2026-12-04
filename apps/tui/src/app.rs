@@ -300,6 +300,10 @@ impl App {
 
     /// An entry to the lane shown, `later` when it is for after the task running.
     pub(super) fn tell(&mut self, text: String, images: Vec<PathBuf>, later: bool) {
+        // The answer worked is left as it is: what is said next comes under it.
+        if let Some(at) = self.views.find(self.lane_id()) {
+            self.freeze(at);
+        }
         let session = self.lane_id().to_string();
         let input = Sent {
             session,

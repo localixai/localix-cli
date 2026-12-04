@@ -9,6 +9,7 @@
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -31,6 +32,9 @@ pub(crate) enum Reply {
     /// The reply given only to a request whose text contains the needle: one agent's answers,
     /// whatever order agents running side by side ask in. Others skip it.
     For(String, Box<Reply>),
+    /// An answer streamed in two parts: the first written at once, the rest only once the file
+    /// exists, so a test sees what is on screen while the model is still writing.
+    Held(String, std::path::PathBuf, String),
 }
 
 impl Reply {
@@ -260,6 +264,7 @@ fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
         let next = take(&mut shared.script, &request.to_string());
         (next, shared.requests.len())
     };
+    let held = holding(&mut next);
     let (status, mut body) = loop {
         let message = match next {
             Some(Reply::After(file, reply)) => {
@@ -279,7 +284,10 @@ fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
             Some(Reply::Decided(choice, probabilities)) => {
                 break (200, decision(&request, &choice, &probabilities));
             }
-            Some(Reply::Text(text)) => json!({"role": "assistant", "content": text}),
+            // A held reply was made its whole text before (`holding`).
+            Some(Reply::Text(text) | Reply::Held(text, ..)) => {
+                json!({"role": "assistant", "content": text})
+            }
             Some(Reply::Call(name, arguments)) => {
                 let call = json!({"id": format!("call_{n}"), "type": "function",
                     "function": {"name": name, "arguments": arguments.to_string()}});
@@ -303,10 +311,27 @@ fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
     {
         usage.remove("cost");
     }
+    if let Some((first, file, rest)) = held {
+        return respond_held(stream, &body, [&first, &rest], &file);
+    }
     if status == 200 && request["stream"] == json!(true) {
         return respond_streamed(stream, &body);
     }
     respond(stream, status, &body);
+}
+
+/// A held reply's parts and its file, the reply then its whole text; any other is left as it is.
+fn holding(next: &mut Option<Reply>) -> Option<(String, std::path::PathBuf, String)> {
+    match next.take() {
+        Some(Reply::Held(first, file, rest)) => {
+            *next = Some(Reply::Text(format!("{first}{rest}")));
+            Some((first, file, rest))
+        }
+        other => {
+            *next = other;
+            None
+        }
+    }
 }
 
 /// A message's text: a string, or the text of its parts (a cache mark makes it parts).
@@ -386,6 +411,38 @@ fn respond_streamed(mut stream: TcpStream, completion: &Value) {
          Connection: close\r\n\r\n{body}",
         body.len()
     );
+}
+
+/// `completion` streamed as a host writes it, chunk by chunk: the first part of its text, then,
+/// once `file` exists, the rest and the end.
+fn respond_held(mut stream: TcpStream, completion: &Value, parts: [&str; 2], file: &Path) {
+    let event = |delta: Value, end: Value| {
+        json!({"model": completion["model"], "usage": completion["usage"],
+            "choices": [{"index": 0, "delta": delta, "finish_reason": end}]})
+    };
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
+                Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+    let _ = stream.write_all(head.as_bytes());
+    let mut chunk = |text: &str| {
+        let _ = write!(stream, "{:x}\r\n{text}\r\n", text.len());
+        let _ = stream.flush();
+    };
+    chunk(&format!(
+        "data: {}\n\n",
+        event(json!({"content": parts[0]}), Value::Null)
+    ));
+    let _ = eventually(Duration::from_secs(30), Duration::from_millis(20), || {
+        file.exists().then_some(())
+    });
+    chunk(&format!(
+        "data: {}\n\n",
+        event(json!({"content": parts[1]}), Value::Null)
+    ));
+    chunk(&format!(
+        "data: {}\n\ndata: [DONE]\n\n",
+        event(json!({}), json!("stop"))
+    ));
+    chunk("");
 }
 
 /// The chat completion carrying `message` (the `n`th request).

@@ -41,8 +41,8 @@ pub(crate) struct Environment<'a> {
 #[derive(Clone, Copy)]
 pub(crate) enum Answer {
     /// Drawn by the interface, which reads it with flowdown: the model is told the forms that
-    /// library reads, in the library's own words.
-    Drawn,
+    /// library reads and the components chosen (`components.rs`), in the library's own words.
+    Drawn(flowdown_widgets::Sections),
     /// As the model wrote it: a pipe, a file, `--json`, data.
     Plain,
 }
@@ -51,9 +51,9 @@ pub(crate) enum Answer {
 pub(crate) fn gather(environment: &Environment) -> String {
     let mut parts = vec![describe(environment)];
     match environment.answer {
-        Answer::Drawn => parts.push(format!(
+        Answer::Drawn(sections) => parts.push(format!(
             "<answer_format>\n{}\n</answer_format>",
-            flowdown::prompt()
+            crate::components::prompt(sections)
         )),
         Answer::Plain => {}
     }

@@ -1170,3 +1170,53 @@ fn the_words_beside_a_result_are_shown_once() {
         "said as the turn came: the interface is not sent it again"
     );
 }
+
+/// An observer that keeps the words each request wrote, as they came, and each turn's end.
+#[derive(Default)]
+struct Reading(Mutex<Vec<String>>);
+
+impl contracts::chat::Words for Reading {
+    fn more(&self, text: &str) {
+        self.0.lock().unwrap().push(format!("words {text}"));
+    }
+    fn again(&self) {
+        self.0.lock().unwrap().push("again".into());
+    }
+}
+
+impl Observer for Reading {
+    fn words(&self) -> &dyn contracts::chat::Words {
+        self
+    }
+    fn said(&self, text: &str) {
+        self.0.lock().unwrap().push(format!("said {text}"));
+    }
+    fn turn(&self, _: &Usage) {
+        self.0.lock().unwrap().push("turn".into());
+    }
+}
+
+#[test]
+fn each_requests_words_reach_the_observer_before_its_turn_ends() {
+    let chat = Scripted::new(vec![
+        Completion {
+            text: Some("Looking first.".into()),
+            ..calls("echo", json!({"text": "x"}))
+        },
+        done("Found it."),
+    ]);
+    let reading = Reading::default();
+    let echo = Echo::new(vec![ok("x")]);
+    let run = agent(&chat, &[&echo], None, &reading).run(None, "work", &[]);
+    assert_eq!(run.answer, "Found it.");
+    assert_eq!(
+        reading.0.into_inner().unwrap(),
+        [
+            "words Looking first.",
+            "turn",
+            "said Looking first.",
+            "words Found it.",
+            "turn"
+        ]
+    );
+}

@@ -19,7 +19,7 @@ fn environment(root: &Path) -> Environment<'_> {
 fn an_answer_the_interface_draws_is_told_the_forms_it_draws_and_a_plain_one_is_not() {
     let scratch = Scratch::new();
     let drawn = gather(&Environment {
-        answer: Answer::Drawn,
+        answer: Answer::Drawn(flowdown_widgets::Sections::none()),
         skills: "",
         ..environment(scratch.path())
     });

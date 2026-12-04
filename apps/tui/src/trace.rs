@@ -114,7 +114,9 @@ impl Trace {
             }
             Event::Note(text) => style::rows(&cells::note(text, width), self.colour),
             Event::Error(text) => style::rows(&cells::error(text, width), self.colour),
-            Event::Header(_)
+            // The trace has the answer once said whole: `exec` prints it as it always has.
+            Event::Writing(_)
+            | Event::Header(_)
             | Event::Mode(_)
             | Event::TaskStarted(_)
             | Event::Earlier(_)

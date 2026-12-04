@@ -36,7 +36,7 @@
 
 <p align="center">
   <a href="https://cli.localix.ai">
-    <img src="docs/assets/demo.gif" alt="llx at a terminal, every step a real run on Claude Haiku 5.5: a model is picked, a failing test is fixed, answers are drawn with steps, tabs, a table and a formula, two agents work in parallel" width="880">
+    <img src="docs/assets/demo.gif" alt="llx at a terminal, every step a real run on Claude Haiku 5.5: an answer streams in with a cluster planner, its slider and switch worked from the keyboard and its button sending the plan back; a model is picked, a failing test is fixed, answers are drawn with steps, tabs, a table and a formula, two agents work in parallel" width="880">
   </a>
 </p>
 
@@ -78,12 +78,12 @@ llx is a model in a loop over five tools: `bash`, `apply_patch`, `ask`, `agents`
 - **Fast and small.** One Rust binary under 4 MB. On the larger task [below](#measured-beside-claude-code) it finished in 60% of the time for a ninth of the cost.
 - **Any model.** 1,000+ models from 200+ providers, and the ones on your own machine; `/model` lists every one you are signed in to ([models](MODELS.md)).
 - **Sandboxed by default.** Commands run in the system's sandbox, which writes only inside your project (never its `.git`) and opens no network. What must reach further is asked first ([modes and trust](docs/modes.md)).
-- **Answers you can read.** Code under its file's name, a diff in green and red, tables, steps and formulas, drawn in the terminal with no markup left over.
+- **Answers you can read.** Code under its file's name, a diff in green and red, tables, steps and formulas, drawn in the terminal with no markup left over, and drawn as the model writes them: the first words show within a moment, not when the answer ends.
 - **Saved.** Every run is a session: `llx -c` goes on with the newest one here, `llx sessions` lists them and `llx resume ID` opens one ([sessions](docs/usage.md#sessions)).
 
 ## At your terminal
 
-What finished goes into the terminal's own scrollback, so scrolling, selecting and copying stay the terminal's. Several sessions can work in one project at once, each with agents of its own.
+What finished goes into the terminal's own scrollback, so scrolling, selecting and copying stay the terminal's. Several sessions can work in one project at once, each with agents of its own. An answer is drawn as the model writes it, and may hold cards, figures and controls you work from the keyboard: a slider that recomputes a price, boxes to tick, a form whose button sends your next message (`widgets` in `~/.config/llx/settings.json` chooses which the model may use).
 
 <p align="center">
   <img src="docs/assets/files-dark.svg" alt="An answer as llx draws it in a terminal: a file tree, code under its file's name, a diff, a formula, a quote with its source and a footnote" width="49%">
@@ -101,6 +101,7 @@ What finished goes into the terminal's own scrollback, so scrolling, selecting a
 | <kbd>/</kbd> | The commands: `/login`, `/model`, `/mode`, `/new`, `/rewind`, `/diff`, `/copy`, `/usage` and more |
 | <kbd>@</kbd> | Mentions a file of the project; a dragged file or picture is attached |
 | <kbd>←</kbd> | On an empty prompt, lists the sessions in this project |
+| <kbd>Tab</kbd> | On an empty prompt under an answer with controls, goes into it: <kbd>Tab</kbd> and the arrows walk them, <kbd>Space</kbd> presses, <kbd>Esc</kbd> comes back |
 | <kbd>Esc</kbd>,&nbsp;<kbd>Ctrl</kbd>+<kbd>C</kbd> | Steps back out of what is open; <kbd>Ctrl</kbd>+<kbd>C</kbd> also stops work |
 
 Every key and command: [Using llx](docs/usage.md#in-a-session).

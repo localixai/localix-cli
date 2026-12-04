@@ -106,6 +106,7 @@ fn agent_model(chat: &dyn Chat, model: &str) -> (Mark, String) {
         deadline: None,
         effort: None,
         task: TaskId::NONE,
+        words: &contracts::chat::Unread,
     };
     match chat.complete(request) {
         Ok(completion) => (

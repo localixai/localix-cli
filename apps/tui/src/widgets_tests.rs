@@ -1,0 +1,123 @@
+use flowdown_widgets::Effect;
+
+use super::*;
+use crate::markdown;
+
+/// The answer drawn at `width` with `w`'s state, as the rows read.
+fn drawn(text: &str, width: usize, w: &mut Widgets) -> Vec<String> {
+    let drawn = markdown::drawn(text, width, w);
+    drawn.rows.iter().map(ToString::to_string).collect()
+}
+
+fn has(rows: &[String], words: &str) -> bool {
+    rows.iter().any(|row| row.contains(words))
+}
+
+const SLIDER: &str = "<state pods={12} />\n\n<card>\n<slider bind=\"pods\" min=1 max=40 label=\"Pods\" />\n\nCost: {(pods * 1.4).toFixed(1)} a month\n</card>\n";
+
+#[test]
+fn a_slider_moved_with_the_arrows_changes_what_the_card_says() {
+    let mut w = Widgets::default();
+    let rows = drawn(SLIDER, 40, &mut w);
+    assert!(has(&rows, "Cost: 16.8 a month"), "{rows:#?}");
+    assert!(w.has_controls() && !w.focused());
+    assert!(w.enter(true));
+    assert!(w.key(Key::Right));
+    let rows = drawn(SLIDER, 40, &mut w);
+    assert!(has(&rows, "Cost: 18.2 a month"), "{rows:#?}");
+    assert!(w.key(Key::End));
+    let rows = drawn(SLIDER, 40, &mut w);
+    assert!(has(&rows, "Cost: 56.0 a month"), "{rows:#?}");
+    assert!(!w.key(Key::Right), "past its end it does not move");
+}
+
+#[test]
+fn every_row_of_a_card_stays_within_the_width() {
+    let mut w = Widgets::default();
+    for width in [12, 30, 80] {
+        for row in drawn(SLIDER, width, &mut w) {
+            assert!(crate::wrap::width(&row) <= width, "{row:?} at {width}");
+        }
+    }
+}
+
+#[test]
+fn a_button_pressed_hands_what_it_sends_to_the_app_once() {
+    let text = "<state n={3} />\n\n<button onpress={send(`Deploy ${n} pods`)}>Go</button>\n";
+    let mut w = Widgets::default();
+    let rows = drawn(text, 40, &mut w);
+    assert!(has(&rows, "[ Go ]"), "{rows:#?}");
+    w.enter(true);
+    assert!(!w.key(Key::Text('x')), "a button takes no typing");
+    assert!(w.key(Key::Enter));
+    let sent: Vec<String> = w
+        .effects()
+        .into_iter()
+        .filter_map(|effect| match effect {
+            Effect::Send { text, .. } => Some(text),
+            Effect::App { .. } => None,
+        })
+        .collect();
+    assert_eq!(sent, ["Deploy 3 pods"]);
+    assert!(w.effects().is_empty(), "taken once");
+}
+
+#[test]
+fn boxes_of_a_loop_tick_into_one_list_and_the_count_follows() {
+    let text = "<state done={[]} />\n\n{#each ['lint', 'test', 'ship'] as step}\n<checkbox bind=\"done\" value={step}>{step}</checkbox>\n{/each}\n\n<caption>{done.length} of 3 done</caption>\n";
+    let mut w = Widgets::default();
+    let rows = drawn(text, 40, &mut w);
+    assert!(
+        has(&rows, "[ ] lint") && has(&rows, "0 of 3 done"),
+        "{rows:#?}"
+    );
+    w.enter(true);
+    assert!(w.key(Key::Space));
+    drawn(text, 40, &mut w);
+    assert!(w.walk(true) && w.walk(true));
+    assert!(w.key(Key::Enter));
+    let rows = drawn(text, 40, &mut w);
+    assert!(has(&rows, "[✓] lint") && has(&rows, "[ ] test") && has(&rows, "[✓] ship"));
+    assert!(has(&rows, "2 of 3 done"), "{rows:#?}");
+    assert!(!w.walk(true), "Tab past the last box leaves the answer");
+    assert!(!w.focused());
+}
+
+#[test]
+fn a_form_takes_what_is_typed_and_is_sent_once() {
+    let text = "<form onsubmit={send(`Hi ${name}`)}>\n<input bind=\"name\" placeholder=\"Your name\" />\n<button submit>Send</button>\n</form>\n";
+    let mut w = Widgets::default();
+    let rows = drawn(text, 40, &mut w);
+    assert!(has(&rows, "Your name"), "{rows:#?}");
+    w.enter(true);
+    for c in "Ann".chars() {
+        assert!(w.key(Key::Text(c)));
+        drawn(text, 40, &mut w);
+    }
+    let rows = drawn(text, 40, &mut w);
+    assert!(has(&rows, "› Ann"), "{rows:#?}");
+    assert!(w.walk(true));
+    assert!(w.key(Key::Enter));
+    let first = w.effects();
+    assert!(matches!(first.as_slice(), [Effect::Send { text, .. }] if text == "Hi Ann"));
+    drawn(text, 40, &mut w);
+    assert!(!w.has_controls(), "a form sent takes no keys");
+}
+
+#[test]
+fn a_switch_and_a_radio_group_set_what_they_are_bound_to() {
+    let text = "<state dark={false} size=\"m\" />\n\n<switch bind=\"dark\" label=\"Dark\" />\n\n<radio-group bind=\"size\">\n<radio value=\"s\">Small</radio>\n<radio value=\"m\">Medium</radio>\n</radio-group>\n\n<caption>{dark ? 'dark' : 'light'} {size}</caption>\n";
+    let mut w = Widgets::default();
+    let rows = drawn(text, 40, &mut w);
+    assert!(has(&rows, "[ ] Dark") && has(&rows, "(•) Medium") && has(&rows, "light m"));
+    w.enter(true);
+    assert!(w.key(Key::Space));
+    drawn(text, 40, &mut w);
+    assert!(w.walk(true));
+    assert!(w.key(Key::Enter));
+    let rows = drawn(text, 40, &mut w);
+    assert!(
+        has(&rows, "[✓] Dark") && has(&rows, "(•) Small") && has(&rows, "dark s"),
+        "{rows:#?}"
+    );
+}

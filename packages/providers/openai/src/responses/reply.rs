@@ -7,6 +7,13 @@ use serde_json::{Value, json};
 
 use super::offer::custom_call;
 
+/// The answer's text an event of the stream carries, as it arrives: an output text's delta, never
+/// a reasoning summary's.
+pub(super) fn text(event: &Value) -> Option<&str> {
+    let text = event["type"] == "response.output_text.delta";
+    text.then(|| event["delta"].as_str()).flatten()
+}
+
 /// The failure a reply of `host` reports before any of it was written, when a wait may mend it:
 /// an overload or a rate limit of a moment, or a code not known (as Codex asks again).
 pub(super) fn failed_for_load(body: &str, host: &str) -> Option<ChatError> {

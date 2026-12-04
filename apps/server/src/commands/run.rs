@@ -154,7 +154,12 @@ pub(crate) fn run(
         mode: &mode::describe(&mode, terminal, asks),
         now: crate::clock::now(),
         runtimes: &context::runtimes(&path),
-        answer: if drawn { Answer::Drawn } else { Answer::Plain },
+        answer: if drawn {
+            // A session's answers are worked in its interface; a task's are printed once.
+            Answer::Drawn(crate::components::from_settings(kind == Kind::Session))
+        } else {
+            Answer::Plain
+        },
         skills: &skills,
     };
     let fresh = context::gather(&environment);

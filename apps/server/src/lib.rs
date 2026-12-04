@@ -13,6 +13,7 @@ mod choice;
 mod cli;
 mod clock;
 pub mod commands;
+mod components;
 mod compose;
 mod context;
 mod desk;

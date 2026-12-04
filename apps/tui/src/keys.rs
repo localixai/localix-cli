@@ -29,6 +29,9 @@ impl App {
         if self.listing.is_some() {
             return self.sessions_key(key, now);
         }
+        if self.in_worked() {
+            return self.worked_key(key);
+        }
         if !(ctrl && key.code == KeyCode::Char('c')) {
             self.quitting = None;
         }
@@ -92,6 +95,10 @@ impl App {
             }
             KeyCode::Char('v') if ctrl => return Some(Action::Clipboard),
             KeyCode::Char('g') if ctrl => return Some(Action::Editor),
+            // Tab from an empty prompt under an answer with controls goes into it.
+            KeyCode::Tab if self.enters_worked() && self.offers().is_empty() => {
+                self.enter_worked();
+            }
             KeyCode::Tab => {
                 let offers = self.offers();
                 self.complete(&offers);

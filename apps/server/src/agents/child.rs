@@ -17,6 +17,7 @@ use super::kit::{Kit, Tools};
 use super::watch::{Labeled, Watch};
 use crate::brake::{Halt, Limits};
 use crate::mode;
+use crate::output::Written;
 use protocol::Event;
 
 /// What an agent is told before its first task: who it answers to, and how.
@@ -90,6 +91,7 @@ pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
         output: kit.output,
         id,
         name: &name,
+        written: Written::default(),
     };
     let inbox = AgentInbox {
         letters: &letters,

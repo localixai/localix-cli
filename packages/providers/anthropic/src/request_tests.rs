@@ -94,6 +94,7 @@ fn sent(messages: &[Message], tools: &[ToolSpec], effort: Effort, forgotten: &[&
         deadline: None,
         effort: None,
         task: TaskId::NONE,
+        words: &contracts::chat::Unread,
     };
     let forgotten: HashSet<String> = forgotten.iter().map(|s| (*s).to_string()).collect();
     body(&selection, Some(Thinking::Adaptive), &request, &forgotten)
@@ -209,6 +210,7 @@ fn every_level_gets_room_for_its_thinking_and_the_files_after_it() {
         deadline: None,
         effort: None,
         task: TaskId::NONE,
+        words: &contracts::chat::Unread,
     };
     let thinking = body(&deep, Some(Thinking::Adaptive), &request, &HashSet::new());
     assert_eq!(thinking["max_tokens"], 64_000);
@@ -235,6 +237,7 @@ fn the_level_is_the_effort_a_current_model_thinks_at_and_a_budget_for_an_older_o
         deadline: None,
         effort: None,
         task: TaskId::NONE,
+        words: &contracts::chat::Unread,
     };
     let body_off = body(&off, Some(Thinking::Adaptive), &request, &HashSet::new());
     assert_eq!(body_off["thinking"], json!({"type": "disabled"}));
@@ -266,6 +269,7 @@ fn a_call_asked_for_alone_is_left_to_the_model_as_the_current_models_refuse_a_fo
             deadline: None,
             effort: None,
             task: TaskId::NONE,
+            words: &contracts::chat::Unread,
         };
         body(
             &selection,
@@ -284,6 +288,7 @@ fn a_call_asked_for_alone_is_left_to_the_model_as_the_current_models_refuse_a_fo
         deadline: None,
         effort: None,
         task: TaskId::NONE,
+        words: &contracts::chat::Unread,
     };
     let offered = body(
         &selection,

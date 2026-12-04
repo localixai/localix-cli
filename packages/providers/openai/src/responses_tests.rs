@@ -46,6 +46,7 @@ fn asking<'a>(conversation: &'a [Message], calling: Calling<'a>) -> Request<'a> 
         deadline: None,
         effort: None,
         task: TaskId::NONE,
+        words: &contracts::chat::Unread,
     }
 }
 
@@ -810,6 +811,7 @@ fn tokens_sent(replies: Vec<Option<&str>>, asked: &[(&[Message], u64)]) -> Vec<O
         model
             .complete(Request {
                 task: TaskId(*task),
+                words: &contracts::chat::Unread,
                 ..asking(conversation, Calling::Any)
             })
             .unwrap();
@@ -1011,4 +1013,106 @@ fn headers_a_client_set_go_with_each_request_over_the_models_own() {
     let sent = http.sent();
     assert_eq!(sent[0].header("authorization"), Some("Bearer routed"));
     assert_eq!(sent[0].header("x-gateway"), Some("lab"));
+}
+
+/// An `Http` whose first answer is cut off after the words it hands on, and whose second is
+/// `whole`.
+struct CutOnce {
+    tries: Mutex<u32>,
+    whole: String,
+}
+
+impl Http for CutOnce {
+    fn post(
+        &self,
+        _: &str,
+        _: &[(&str, &str)],
+        _: &str,
+        _: Option<Instant>,
+    ) -> Result<Reply, HttpError> {
+        Err(HttpError::Unsent("read as it arrives".into()))
+    }
+
+    fn post_reading(
+        &self,
+        _: &str,
+        _: &[(&str, &str)],
+        _: &str,
+        _: Option<Instant>,
+        arrived: &mut dyn FnMut(&[u8]),
+    ) -> Result<Reply, HttpError> {
+        let mut tries = self
+            .tries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *tries += 1;
+        if *tries == 1 {
+            let half = json!({"type": "response.output_text.delta", "delta": "Half"});
+            arrived(streamed(&[half]).as_bytes());
+            return Err(HttpError::Unanswered("the connection dropped".into()));
+        }
+        arrived(self.whole.as_bytes());
+        Ok(Reply {
+            status: 200,
+            headers: vec![],
+            body: self.whole.clone(),
+        })
+    }
+}
+
+/// Words as the reader takes them: `+text`, and `!` for a reply asked again.
+#[derive(Default)]
+struct Heard(Mutex<Vec<String>>);
+
+impl contracts::chat::Words for Heard {
+    fn more(&self, text: &str) {
+        self.0.lock().unwrap().push(format!("+{text}"));
+    }
+
+    fn again(&self) {
+        self.0.lock().unwrap().push("!".into());
+    }
+}
+
+#[test]
+fn the_words_arrive_as_written_and_a_stream_asked_again_starts_them_over() {
+    let whole = streamed(&[
+        json!({"type": "response.reasoning_summary_text.delta", "delta": "thinking"}),
+        json!({"type": "response.output_text.delta", "delta": "Whole "}),
+        json!({"type": "response.output_text.delta", "delta": "answer."}),
+        json!({"type": "response.output_item.done", "item": {"type": "message",
+            "content": [{"type": "output_text", "text": "Whole answer."}]}}),
+        completed(),
+    ]);
+    let http = CutOnce {
+        tries: Mutex::new(0),
+        whole,
+    };
+    let model = ChatModel::keyed(
+        Box::new(http),
+        APP,
+        "sk-key".into(),
+        "https://api.openai.com/v1/",
+        Selection::new(entry("gpt-6-sol")),
+        Texts::Functions,
+    );
+    let model = ChatModel {
+        pause: Duration::ZERO,
+        ..model
+    };
+    let heard = Heard::default();
+    let conversation = conversation();
+    let completion = model
+        .complete(Request {
+            words: &heard,
+            ..asking(&conversation, Calling::Nothing)
+        })
+        .unwrap();
+    assert_eq!(completion.text.as_deref(), Some("Whole answer."));
+    let heard = heard.0.into_inner().unwrap();
+    assert_eq!(heard[..2], ["+Half", "!"]);
+    let again: Vec<&str> = (heard[2..].iter())
+        .filter_map(|piece| piece.strip_prefix('+'))
+        .collect();
+    assert_eq!(again.concat(), "Whole answer.", "{heard:?}");
 }

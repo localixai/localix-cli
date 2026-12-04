@@ -33,3 +33,33 @@ fn an_answer_nothing_draws_is_asked_for_as_it_is() {
     // The system prompt names the block; the context holds none.
     assert!(!sent.contains("# Answer format") && !sent.contains("[!STEPS]"));
 }
+
+#[test]
+fn the_first_words_are_on_screen_before_the_model_has_written_its_reply() {
+    let gate = std::env::temp_dir().join(format!("llx-held-{}", std::process::id()));
+    let _ = std::fs::remove_file(&gate);
+    let first = "Hash maps hash each key.\n\nThe hash picks ";
+    let model = Model::start(vec![Reply::Held(
+        first.into(),
+        gate.clone(),
+        "a bucket.\n\nThe end of the answer.".into(),
+    )]);
+    let mut term = Term::start(&model, &[]);
+    term.type_text("explain hash maps").press(key::ENTER);
+    let screen = term.wait_for("The hash picks", LONG);
+    // The reply is still being written: its first words show over the working line.
+    assert!(screen.contains("Hash maps hash each key."), "{screen}");
+    assert!(!screen.contains("The end of the answer."), "{screen}");
+    assert!(screen.contains("Working"), "{screen}");
+    std::fs::write(&gate, "").unwrap();
+    let screen = term.wait_for("Worked for", LONG);
+    let _ = std::fs::remove_file(&gate);
+    // Once said whole, each word stands once, in the answer's place.
+    assert_eq!(
+        screen.matches("Hash maps hash each key.").count(),
+        1,
+        "{screen}"
+    );
+    assert!(screen.contains("The hash picks a bucket."), "{screen}");
+    assert!(screen.contains("The end of the answer."), "{screen}");
+}

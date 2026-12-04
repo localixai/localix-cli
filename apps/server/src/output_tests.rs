@@ -435,3 +435,44 @@ fn a_task_that_came_back_from_the_background_starts_as_where_it_came_from() {
         });
     assert_eq!(started.as_deref(), Some("$ tests · Exit code: 1"));
 }
+
+#[test]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a test picks out the variant it checks"
+)]
+fn a_replys_words_reach_the_interface_as_written_and_end_with_its_turn() {
+    let (ui, frames) = crate::testing::fake_ui();
+    let output = crate::testing::quiet().in_ui(Some(ui.for_lane("lane")));
+    let words = Observer::words(&output);
+    words.more("Hash ");
+    words.again();
+    words.more("Hash maps");
+    Observer::turn(&output, &Usage::default());
+    // A turn with no words says nothing of them.
+    Observer::turn(&output, &Usage::default());
+    let writing: Vec<protocol::Writing> = (crate::testing::events(&frames).into_iter())
+        .filter_map(|(_, event)| match event {
+            Event::Writing(writing) => Some(writing),
+            _ => None,
+        })
+        .collect();
+    use protocol::Writing::{Again, More, Over};
+    assert_eq!(
+        writing,
+        [More("Hash ".into()), Again, More("Hash maps".into()), Over]
+    );
+}
+
+#[test]
+fn without_an_interface_the_words_go_nowhere_and_the_trace_is_as_before() {
+    let (trace, told) = recorder();
+    let output = crate::testing::quiet().drawn(Some(trace));
+    Observer::words(&output).more("Hash maps");
+    Observer::turn(&output, &Usage::default());
+    assert!(
+        told.lock().unwrap().is_empty(),
+        "{:?}",
+        told.lock().unwrap()
+    );
+}

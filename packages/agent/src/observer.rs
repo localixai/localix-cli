@@ -2,7 +2,7 @@
 //! The agent reports and never waits on the answer, so a live trace, a progress line or a test
 //! can watch a run without changing it.
 
-use contracts::chat::{ToolCall, Usage};
+use contracts::chat::{ToolCall, Unread, Usage, Words};
 use contracts::tool::{ToolError, ToolOutput};
 
 /// Watches a run. Every event has a default that does nothing, so a watcher implements only the
@@ -17,6 +17,11 @@ pub trait Observer {
     /// output limit cut off, or while it waits on what is still to come): not its answer, which
     /// the run ends with.
     fn said(&self, _text: &str) {}
+    /// Where each request's words go as the model writes them (`Request::words`): the core
+    /// hands them on and reads none (C1). Nobody, by default.
+    fn words(&self) -> &dyn Words {
+        &Unread
+    }
     /// One model turn ended, and what it took.
     fn turn(&self, _usage: &Usage) {}
     /// The conversation neared the model's limit, and was prepared so: what each stage did.

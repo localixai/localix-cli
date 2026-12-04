@@ -82,7 +82,7 @@ pub(super) fn parse(source: &str) -> Vec<Row<'_>> {
     rows
 }
 
-impl Renderer {
+impl Renderer<'_> {
     pub(super) fn tree(&mut self, rows: &[Row<'_>]) {
         // Whether a row is the last in its folder, read from the end: one pass, whatever the
         // nesting.

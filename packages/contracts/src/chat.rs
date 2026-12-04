@@ -191,6 +191,34 @@ pub struct Request<'a> {
     /// The task it is part of: a provider that routes a task's requests to where its cache is
     /// keeps them together by it.
     pub task: TaskId,
+    /// Where the reply's words go as the model writes them, before the completion is whole:
+    /// [`Unread`] when nobody reads them.
+    pub words: &'a dyn Words,
+}
+
+/// The reply's words as they arrive, for whoever shows them while the model writes (P1): only
+/// its answer's text, never its reasoning or its calls. A provider that reads its reply whole
+/// says nothing here; the completion stays what the request comes to.
+pub trait Words: Send + Sync {
+    /// More of the reply's text, after what came before.
+    fn more(&self, text: &str);
+    /// What came of the reply so far is void: the request is asked again from its start (a
+    /// retry, a refresh), and its words come again.
+    fn again(&self);
+}
+
+/// Words nobody reads: a check, a title, a decision.
+pub struct Unread;
+
+impl Words for Unread {
+    fn more(&self, _text: &str) {}
+    fn again(&self) {}
+}
+
+impl std::fmt::Debug for dyn Words + '_ {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Words")
+    }
 }
 
 /// Which task a request is part of: the same for every request of one task, a new one for each

@@ -44,7 +44,9 @@ pub(crate) fn render(app: &App, now: Instant) -> (Vec<Line<'static>>, Option<Cur
             style::code(),
         )
     };
-    let mut out = running_rows(app, width, &spinner);
+    // The answer being written, over what runs and the composer.
+    let mut out = app.writing_rows();
+    out.extend(running_rows(app, width, &spinner));
     if let Some(started) = app.shown().busy.filter(|_| app.questions.is_empty()) {
         let took = clock(now.duration_since(started).as_secs());
         let state = if app.lane().stopping {
@@ -125,7 +127,8 @@ pub(crate) fn render(app: &App, now: Instant) -> (Vec<Line<'static>>, Option<Cur
             out.extend(tree);
         }
     }
-    (out, Some(cursor))
+    // While the keys work the answer's controls, the prompt shows no cursor: it takes none.
+    (out, (!app.in_worked()).then_some(cursor))
 }
 
 /// The calls running in the view shown, a spinner each, the steps under the last.

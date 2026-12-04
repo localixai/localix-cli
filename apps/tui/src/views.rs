@@ -65,6 +65,13 @@ pub(crate) struct SessionView {
     pub tasks: usize,
     /// What only a lane has: the person's entries and what the task reads; `None` for an agent.
     pub lane: Option<Box<LaneState>>,
+    /// The answer the model is writing, while it does (`writing.rs`).
+    pub writing: Option<super::answer::Answer>,
+    /// The last answer, while the person works the controls it ended with (`answer/worked.rs`).
+    pub working: Option<super::answer::Worked>,
+    /// The words of the last answer drawn as it was written: the `Answer` that names them is
+    /// already shown.
+    pub spoken: Option<String>,
 }
 
 /// Characters of a first task a lane is named by.

@@ -12,6 +12,7 @@ use contracts::tool::{Image, Input, ToolSpec};
 use serde_json::{Value, json};
 
 use provider_kit::failure::ApiError;
+use provider_kit::reading::{Piece, Reading};
 
 use crate::client::{OpenRouter, Wire};
 use crate::level::{self, Switch};
@@ -29,9 +30,14 @@ impl Chat for ChatModel {
         let selection = self.selection.or_at(request.effort);
         let model = &selection.model().id;
         let body = body(self.client.wire(), &selection, &request, self.switch);
+        let shown = |piece: Piece<'_>| match piece {
+            Piece::More(text) => request.words.more(text),
+            Piece::Again => request.words.again(),
+        };
+        let mut reading = Reading::new(crate::stream::text, &shown);
         let (value, millis) = self
             .client
-            .asked("/chat/completions", body, request.deadline)
+            .asked("/chat/completions", body, request.deadline, &mut reading)
             .map_err(|error| match error {
                 ApiError::Invalid(message) => ChatError::Invalid(message),
                 other @ (ApiError::Auth(_) | ApiError::Http(..) | ApiError::Network(_)) => {

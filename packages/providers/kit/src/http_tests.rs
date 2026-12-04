@@ -195,3 +195,44 @@ fn headers_laid_over_replace_their_namesakes_in_any_case_and_add_the_rest() {
     );
     assert_eq!(over(&headers, &[]), headers);
 }
+
+#[test]
+fn a_streamed_answer_is_handed_on_before_it_ends() {
+    // The server writes its first piece, then waits until the client has read it before it
+    // writes the rest: a client that read the body whole would wait forever (here, the timeout).
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = server.local_addr().unwrap();
+    let (read_first, first_read) = std::sync::mpsc::sync_channel::<()>(1);
+    let streaming = std::thread::Builder::new()
+        .name("streaming".into())
+        .spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            let mut seen = [0_u8; 4096];
+            let _ = std::io::Read::read(&mut socket, &mut seen);
+            let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
+                        transfer-encoding: chunked\r\n\r\n";
+            std::io::Write::write_all(&mut socket, head.as_bytes()).unwrap();
+            std::io::Write::write_all(&mut socket, b"5\r\nfirst\r\n").unwrap();
+            first_read.recv_timeout(Duration::from_secs(5)).unwrap();
+            std::io::Write::write_all(&mut socket, b"4\r\nrest\r\n0\r\n\r\n").unwrap();
+        })
+        .unwrap();
+    let web = Web::new(APP, Duration::from_secs(10));
+    let mut pieces = vec![];
+    let reply = web.post_reading(
+        &format!("http://{address}/x"),
+        &[],
+        "{}",
+        None,
+        &mut |piece| {
+            if pieces.is_empty() {
+                read_first.send(()).unwrap();
+            }
+            pieces.push(String::from_utf8(piece.to_vec()).unwrap());
+        },
+    );
+    streaming.join().unwrap();
+    assert_eq!(reply.unwrap().body, "firstrest");
+    assert_eq!(pieces.concat(), "firstrest");
+    assert_eq!(pieces[0], "first");
+}

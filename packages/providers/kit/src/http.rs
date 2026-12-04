@@ -35,6 +35,22 @@ pub trait Http: Send + Sync {
         body: &str,
         deadline: Option<Instant>,
     ) -> Result<Reply, HttpError>;
+
+    /// The same POST, each piece of the answer's body handed to `arrived` as it comes (a reply
+    /// streamed as the model writes it), the whole answer returned at its end as `post` returns
+    /// it. One that reads its answer whole hands it on in one piece.
+    fn post_reading(
+        &self,
+        address: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+        deadline: Option<Instant>,
+        arrived: &mut dyn FnMut(&[u8]),
+    ) -> Result<Reply, HttpError> {
+        let reply = self.post(address, headers, body, deadline)?;
+        arrived(reply.body.as_bytes());
+        Ok(reply)
+    }
 }
 
 /// Why no answer came, as a caller acts on it: whether the request may be sent again.
@@ -115,7 +131,10 @@ impl Web {
         let request = (headers.iter()).fold(self.agent.get(address), |request, (name, value)| {
             request.header(*name, *value)
         });
-        reply(request.call().map_err(|error| sent_or_not(&error))?)
+        read(
+            request.call().map_err(|error| sent_or_not(&error))?,
+            &mut |_| {},
+        )
     }
 }
 
@@ -126,6 +145,17 @@ impl Http for Web {
         headers: &[(&str, &str)],
         body: &str,
         deadline: Option<Instant>,
+    ) -> Result<Reply, HttpError> {
+        self.post_reading(address, headers, body, deadline, &mut |_| {})
+    }
+
+    fn post_reading(
+        &self,
+        address: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+        deadline: Option<Instant>,
+        arrived: &mut dyn FnMut(&[u8]),
     ) -> Result<Reply, HttpError> {
         // The time left, capped by the client's own limit, is this request's: ureq takes a
         // per-request `config().timeout_global(..)`, so the agent and its connections are kept.
@@ -146,13 +176,17 @@ impl Http for Web {
             .timeout_global(Some(timeout))
             .timeout_per_read(self.idle)
             .build();
-        reply(request.send(body).map_err(|error| sent_or_not(&error))?)
+        let response = request.send(body).map_err(|error| sent_or_not(&error))?;
+        read(response, arrived)
     }
 }
 
-/// A response read whole: its status, its headers (names in lower case), its body up to
-/// [`BODY_LIMIT`].
-fn reply(mut response: ureq::http::Response<ureq::Body>) -> Result<Reply, HttpError> {
+/// A response read to its end, each piece handed to `arrived` as it is read: its status, its
+/// headers (names in lower case), its body up to [`BODY_LIMIT`].
+fn read(
+    mut response: ureq::http::Response<ureq::Body>,
+    arrived: &mut dyn FnMut(&[u8]),
+) -> Result<Reply, HttpError> {
     let status = response.status().as_u16();
     let headers = (response.headers().iter())
         .filter_map(|(name, value)| {
@@ -160,9 +194,24 @@ fn reply(mut response: ureq::http::Response<ureq::Body>) -> Result<Reply, HttpEr
             Some((name.as_str().to_ascii_lowercase(), value.to_string()))
         })
         .collect();
-    let body = (response.body_mut().with_config().limit(BODY_LIMIT))
-        .read_to_string()
-        .map_err(|error| HttpError::Unanswered(format!("the answer was not read: {error}")))?;
+    let unread = |error: &dyn std::fmt::Display| {
+        HttpError::Unanswered(format!("the answer was not read: {error}"))
+    };
+    let mut reader = (response.body_mut().with_config().limit(BODY_LIMIT)).reader();
+    let (mut body, mut piece) = (vec![], [0_u8; 16 << 10]);
+    loop {
+        // A read returns what has come, so each piece is handed on as the host writes it.
+        let read = match std::io::Read::read(&mut reader, &mut piece) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(unread(&error)),
+        };
+        let piece = piece.get(..read).unwrap_or_default();
+        arrived(piece);
+        body.extend_from_slice(piece);
+    }
+    let body = String::from_utf8(body).map_err(|error| unread(&error))?;
     Ok(Reply {
         status,
         headers,

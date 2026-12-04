@@ -28,6 +28,7 @@ queue.workspace = true
 flowschema.workspace = true
 # The forms an answer is drawn with, as the library that reads them tells a model.
 flowdown.workspace = true
+flowdown-widgets.workspace = true
 anthropic.workspace = true
 local.workspace = true
 openai.workspace = true

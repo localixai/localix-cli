@@ -28,7 +28,11 @@ pub enum Event {
     /// One step under the call running (what an agent it started does). Live only: never saved
     /// with the session.
     Step(String),
-    /// The model's answer.
+    /// The model's reply as it is written, before it is said whole: what a growing answer is
+    /// drawn from.
+    Writing(Writing),
+    /// The model's answer, or its words in a turn the task goes on from: when a reply was being
+    /// written, its words whole.
     Answer(String),
     /// The task ended: how (`status`), in how long, in how many model turns, at what cost (US
     /// dollars).
@@ -98,6 +102,19 @@ pub enum Event {
     Copy(String),
     /// The interface's work is over: the terminal is given back.
     Quit,
+}
+
+/// A reply as the model writes it. Pieces are sent at most a few times a frame, gathered where
+/// they are read; a person who is shown them reads them as one text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Writing {
+    /// More of its words, after what came before.
+    More(String),
+    /// What came of it is void: the request is asked again, and its words come again.
+    Again,
+    /// The reply is over. An [`Event::Answer`] with its words whole may come next; anything
+    /// else leaves them as they were shown.
+    Over,
 }
 
 /// What a call does, in a few words, as the server that knows the tool says it: the verb while

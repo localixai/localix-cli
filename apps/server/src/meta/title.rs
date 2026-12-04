@@ -149,6 +149,7 @@ fn ask(chat: &dyn Chat, goal: &str) -> Option<String> {
         deadline: Some(Instant::now() + DEADLINE),
         effort: None,
         task: TaskId::NONE,
+        words: &contracts::chat::Unread,
     };
     clean(chat.complete(request).ok()?.text.as_deref()?)
 }

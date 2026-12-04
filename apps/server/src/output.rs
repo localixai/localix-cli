@@ -12,6 +12,8 @@ pub(crate) mod logged;
 mod observer;
 mod record;
 mod spent;
+mod writing;
+pub(crate) use writing::Written;
 
 use std::borrow::Cow;
 use std::io::Write;
@@ -99,6 +101,8 @@ pub(crate) struct Output {
     /// The session of the task running, as the log names it: copied out, so no line is written
     /// under the lock (R6).
     session: Mutex<Arc<str>>,
+    /// The words of the reply being written, sent to the interface (`writing.rs`).
+    written: Written,
 }
 
 /// What reads the trace.
@@ -176,6 +180,7 @@ impl Output {
             record: record::dir(),
             runner: Runner::Plain,
             session: Mutex::default(),
+            written: Written::default(),
         }
     }
 

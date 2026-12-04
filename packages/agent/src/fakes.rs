@@ -74,11 +74,12 @@ impl Chat for Scripted {
             .lock()
             .unwrap()
             .push(user.unwrap_or_default());
-        self.replies
-            .lock()
-            .unwrap()
-            .pop()
-            .ok_or_else(|| ChatError::Unavailable("the script ran out".into()))
+        let reply = self.replies.lock().unwrap().pop();
+        // Its words reach the reader as a provider's would, before the completion is whole.
+        if let Some(text) = reply.as_ref().and_then(|reply| reply.text.as_deref()) {
+            request.words.more(text);
+        }
+        reply.ok_or_else(|| ChatError::Unavailable("the script ran out".into()))
     }
 }
 

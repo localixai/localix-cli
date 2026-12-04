@@ -86,6 +86,7 @@ fn sent(texts: Texts) -> Value {
         deadline: None,
         effort: None,
         task: TaskId::NONE,
+        words: &contracts::chat::Unread,
     };
     request_body(&selection(), request, texts)
 }

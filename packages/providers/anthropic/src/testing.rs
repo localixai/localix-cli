@@ -92,3 +92,17 @@ pub(crate) fn stream(events: &[Value]) -> String {
     }
     body
 }
+
+/// Words as a request's reader takes them: `+text` for more, `!` for again.
+#[derive(Default)]
+pub(crate) struct Heard(pub(crate) Mutex<Vec<String>>);
+
+impl contracts::chat::Words for Heard {
+    fn more(&self, text: &str) {
+        self.0.lock().unwrap().push(format!("+{text}"));
+    }
+
+    fn again(&self) {
+        self.0.lock().unwrap().push("!".into());
+    }
+}

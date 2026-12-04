@@ -1,0 +1,209 @@
+use std::time::{Duration, Instant};
+
+use protocol::{Event, Writing};
+
+use super::*;
+use crate::test_support::{Term, call, done, in_session, ran, result};
+
+/// A tall window, so nothing scrolls away and the whole transcript can be read.
+fn app() -> App {
+    App::new(60, 120, vec![])
+}
+
+fn more(text: &str) -> Event {
+    Event::Writing(Writing::More(text.into()))
+}
+
+fn ended(status: &str) -> Event {
+    Event::TaskEnded {
+        status: status.into(),
+        millis: 1000,
+        turns: 1,
+        cost: 0.0,
+    }
+}
+
+/// `events` in the lane shown, a frame drawn after each, a frame apart; what the window shows
+/// at the end.
+fn shown(events: &[Event]) -> String {
+    let mut app = app();
+    let mut term = Term::new(&app);
+    let mut now = Instant::now();
+    for event in events {
+        app.event(event.clone(), now);
+        now += Duration::from_millis(100);
+        term.draw(&mut app, now);
+    }
+    term.contents()
+}
+
+const ANSWER: &str = "Hash maps hash the key.\n\nThe hash picks a bucket.\n\n- one\n- two";
+
+#[test]
+fn the_first_words_show_over_the_working_line_while_the_model_writes() {
+    let mut app = app();
+    let mut term = Term::new(&app);
+    let now = Instant::now();
+    app.event(Event::TaskStarted("explain".into()), now);
+    app.event(more("Hash maps "), now);
+    let screen = term.draw(&mut app, now);
+    let words = screen.find("Hash maps").expect(&screen);
+    let working = screen.find("Working").expect(&screen);
+    assert!(words < working, "{screen}");
+    assert!(screen.contains("❯"), "the composer stays: {screen}");
+}
+
+#[test]
+fn a_streamed_answer_leaves_the_screen_as_one_said_whole() {
+    let pieces: Vec<Event> = (ANSWER.split_inclusive(' ')).map(more).collect();
+    let mut streamed = vec![Event::TaskStarted("explain".into())];
+    streamed.extend(pieces);
+    streamed.extend([
+        Event::Writing(Writing::Over),
+        Event::Spent(10),
+        Event::Answer(ANSWER.into()),
+        ended("done"),
+    ]);
+    let whole = [
+        Event::TaskStarted("explain".into()),
+        Event::Answer(ANSWER.into()),
+        ended("done"),
+    ];
+    assert_eq!(shown(&streamed), shown(&whole));
+}
+
+#[test]
+fn words_written_before_a_call_end_where_said_words_do() {
+    let label = ran("ls");
+    let streamed = [
+        Event::TaskStarted("look".into()),
+        more("Looking at the "),
+        more("files first."),
+        Event::Writing(Writing::Over),
+        Event::Note("cache missed".into()),
+        Event::Answer("Looking at the files first.".into()),
+        call("c1", "bash", &label),
+        result("c1", "bash", &label, done("a.rs")),
+        more("Done."),
+        Event::Writing(Writing::Over),
+        Event::Answer("Done.".into()),
+        ended("done"),
+    ];
+    let screen = shown(&streamed);
+    assert_eq!(
+        screen.matches("Looking at the files first.").count(),
+        1,
+        "{screen}"
+    );
+    let said = screen.find("Looking").unwrap();
+    assert!(said < screen.find("Ran ls").unwrap(), "{screen}");
+    assert!(
+        screen.find("Ran ls").unwrap() < screen.find("Done.").unwrap(),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_task_stopped_while_it_writes_keeps_what_was_shown() {
+    let streamed = [
+        Event::TaskStarted("explain".into()),
+        more("Hash maps hash.\n\nThe bu"),
+        ended("interrupted"),
+    ];
+    let screen = shown(&streamed);
+    assert!(screen.contains("Hash maps hash."), "{screen}");
+    assert!(screen.contains("The bu"), "{screen}");
+    assert!(screen.contains("Stopped after"), "{screen}");
+}
+
+#[test]
+fn a_reply_asked_again_shows_its_words_once_and_says_so_if_some_were_printed() {
+    let streamed = [
+        Event::TaskStarted("explain".into()),
+        more("Draft"),
+        Event::Writing(Writing::Again),
+        more("Final words."),
+        Event::Writing(Writing::Over),
+        Event::Answer("Final words.".into()),
+        ended("done"),
+    ];
+    let screen = shown(&streamed);
+    assert!(!screen.contains("Draft"), "{screen}");
+    assert!(
+        !screen.contains("asked again"),
+        "nothing was printed: {screen}"
+    );
+    let printed = [
+        Event::TaskStarted("explain".into()),
+        more("First block.\n\nSecond"),
+        Event::Writing(Writing::Again),
+        more("Final words."),
+        Event::Answer("Final words.".into()),
+        ended("done"),
+    ];
+    let screen = shown(&printed);
+    assert!(screen.contains("asked again"), "{screen}");
+    assert_eq!(screen.matches("Final words.").count(), 1, "{screen}");
+}
+
+#[test]
+fn another_replys_words_do_not_run_into_the_last_ones() {
+    let streamed = [
+        Event::TaskStarted("explain".into()),
+        more("Not finished."),
+        Event::Writing(Writing::Over),
+        more("Finished."),
+        Event::Writing(Writing::Over),
+        Event::Answer("Finished.".into()),
+        ended("done"),
+    ];
+    let screen = shown(&streamed);
+    assert!(!screen.contains("Not finished.Finished."), "{screen}");
+    assert!(screen.contains("Not finished.\n\nFinished."), "{screen}");
+}
+
+#[test]
+fn an_agents_words_are_drawn_only_in_its_own_view() {
+    let mut app = app();
+    let mut term = Term::new(&app);
+    let now = Instant::now();
+    app.event(Event::TaskStarted("work".into()), now);
+    let started = Event::Started {
+        id: "a1".into(),
+        name: "scout".into(),
+    };
+    app.event(started, now);
+    app.frame(in_session("a1", Event::TaskStarted("look".into())), now);
+    app.frame(in_session("a1", more("The agent writes.")), now);
+    let screen = term.draw(&mut app, now);
+    assert!(!screen.contains("The agent writes."), "{screen}");
+    app.show("a1");
+    let screen = term.draw(&mut app, now + Duration::from_millis(100));
+    assert!(screen.contains("The agent writes."), "{screen}");
+}
+
+#[test]
+fn a_new_width_mid_answer_ends_as_the_answer_drawn_at_it() {
+    let draw = |streaming: bool| {
+        let mut app = app();
+        let mut term = Term::new(&app);
+        let mut now = Instant::now();
+        app.event(Event::TaskStarted("explain".into()), now);
+        if streaming {
+            app.event(more("Hash maps hash the key.\n\nThe hash "), now);
+        }
+        term.draw(&mut app, now);
+        now += Duration::from_millis(100);
+        term.resize(&mut app, 40, 120, now);
+        term.draw(&mut app, now);
+        if streaming {
+            app.event(more("picks a bucket.\n\n- one\n- two"), now);
+            now += Duration::from_millis(100);
+            term.draw(&mut app, now);
+        }
+        app.event(Event::Answer(ANSWER.into()), now);
+        app.event(ended("done"), now);
+        term.draw(&mut app, now + Duration::from_millis(100))
+    };
+    assert_eq!(draw(true), draw(false));
+}

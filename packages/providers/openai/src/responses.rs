@@ -11,6 +11,7 @@ use contracts::catalog::Selection;
 use contracts::chat::{Chat, ChatError, Completion, Request};
 use provider_kit::App;
 use provider_kit::http::{Http, HttpError, Web};
+use provider_kit::reading::{Piece, Reading};
 use provider_kit::retry::{Attempt, PAUSE, Resend, TRANSIENT, retried};
 use serde_json::Value;
 
@@ -24,7 +25,7 @@ mod request;
 mod route;
 mod signin;
 pub use offer::Texts;
-use reply::{failed_for_load, read};
+use reply::{failed_for_load, read, text};
 use request::body;
 
 const BASE: &str = "https://chatgpt.com/backend-api/codex";
@@ -151,6 +152,11 @@ impl Chat for ChatModel {
         let host = self.host();
         let started = Instant::now();
         let mut renewed = false;
+        let shown = |piece: Piece<'_>| match piece {
+            Piece::More(text) => request.words.more(text),
+            Piece::Again => request.words.again(),
+        };
+        let mut reading = Reading::new(text, &shown);
         // A stream cut or timed out may have been billed, so it is asked once more at most:
         // nothing of it was acted on, and the backend stores nothing of a request.
         retried(self.pause, request.deadline, Resend::Once, || {
@@ -180,7 +186,12 @@ impl Chat for ChatModel {
                 headers.push((route::HEADER, token));
             }
             let headers = provider_kit::http::over(&headers, &self.over);
-            let reply = match self.http.post(&address, &headers, &body, request.deadline) {
+            reading.attempt();
+            let arrived = &mut |piece: &[u8]| reading.arrived(piece);
+            let posted =
+                (self.http).post_reading(&address, &headers, &body, request.deadline, arrived);
+            reading.ended();
+            let reply = match posted {
                 Ok(reply) => reply,
                 Err(HttpError::Unsent(why)) => {
                     return Attempt::Again(ChatError::Unavailable(format!(

@@ -154,6 +154,7 @@ fn body_with(
         deadline: None,
         effort: None,
         task: TaskId::NONE,
+        words: &contracts::chat::Unread,
     };
     body(wire, selection, &request, switch)
 }
@@ -285,6 +286,7 @@ fn openai_itself_is_sent_a_cache_key_per_conversation_and_others_none() {
             deadline: None,
             effort: None,
             task: TaskId::NONE,
+            words: &contracts::chat::Unread,
         };
         body(
             wire,
@@ -455,6 +457,7 @@ fn a_patch_is_offered_as_a_function_with_one_string_argument() {
         deadline: None,
         effort: None,
         task: TaskId::NONE,
+        words: &contracts::chat::Unread,
     };
     let body = body(
         Wire::OpenRouter,
@@ -523,6 +526,7 @@ fn openrouter_groups_a_conversations_requests_into_one_session() {
             deadline: None,
             effort: None,
             task: TaskId::NONE,
+            words: &contracts::chat::Unread,
         };
         body(wire, &selection, &request, Switch::Named)["session_id"].clone()
     };

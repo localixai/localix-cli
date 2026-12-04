@@ -72,6 +72,7 @@ pub(super) fn draw(mut app: App, inbox: &Receiver<Input>, seat: &Seat) -> Vec<Li
         }
         let now = Instant::now();
         app.poll(now);
+        app.write_frame(now);
         flush(&mut app, &seat.client);
         if app.take_replay() {
             let _ = screen.reset();

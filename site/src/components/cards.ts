@@ -120,6 +120,28 @@ export const CARDS: Card[] = [
   },
   {
     tag: 'At your terminal',
+    title: 'Answers you can work',
+    text: 'An answer is drawn as the model writes it, and it may hold cards, figures and controls (Generative Markdown, read by flowdown). Tab goes into the answer: the arrows move a slider and the totals follow, Space ticks and switches, and a button sends your next message with what you chose. `widgets` in your settings says which parts the model may use.',
+    link: { href: `${DOCS}/usage#the-screen`, label: 'Using llx' },
+    panel: [
+      {
+        ui: [
+          [['dim', '╭──────────────────────────────────────╮']],
+          [['dim', '│ '], ['hi', 'Cluster plan'], ['', '                         '], ['dim', '│']],
+          [['dim', '│ '], ['acc', 'Pods'], ['', '                              '], ['hi', '16'], ['dim', ' │']],
+          [['dim', '│ '], ['', '━━━━━━━━━━━━━━'], ['acc', '●'], ['dim', '─────────────────────'], ['dim', ' │']],
+          [['dim', '│ '], ['hi', '[✓]'], ['', ' Yearly billing (20% off)'], ['', '         '], ['dim', '│']],
+          [['dim', '│ '], ['dim', 'Monthly total      Yearly total'], ['', '      '], ['dim', '│']],
+          [['dim', '│ '], ['hi', '17.92'], ['dim', ' USD'], ['', '          '], ['hi', '215.04'], ['dim', ' USD'], ['', '        '], ['dim', '│']],
+          [['dim', '│ '], ['dim', '['], ['hi', ' Send me this plan '], ['dim', ']'], ['', '                '], ['dim', '│']],
+          [['dim', '╰──────────────────────────────────────╯']],
+          [['dim', 'tab next · ← → move · space press · esc back']],
+        ],
+      },
+    ],
+  },
+  {
+    tag: 'At your terminal',
     title: 'Five tools, one binary under 4 MB',
     text: '`bash` reads, searches and runs the checks; `apply_patch` changes files; `ask` puts a question to you; `agents` and `jobs` do the rest. The terminal needs no plugins or extra servers: sign in with `/login`, then give it a task.',
     link: { href: DOCS, label: 'The docs' },

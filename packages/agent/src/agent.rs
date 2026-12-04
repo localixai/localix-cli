@@ -201,6 +201,7 @@ impl Agent<'_> {
                 deadline: None,
                 effort: run.conversation.effort(),
                 task,
+                words: self.observer.words(),
             };
             let answered = self.chat.complete(request);
             let Some(completion) = self.kept(answered, &mut run) else {

@@ -133,6 +133,8 @@ impl Agent<'_> {
                 deadline: None,
                 effort: run.conversation.effort(),
                 task,
+                // The data's request: its words, if any, are no answer to show.
+                words: &contracts::chat::Unread,
             };
             let answered = self.chat.complete(request);
             let Some(completion) = self.kept(answered, run) else {

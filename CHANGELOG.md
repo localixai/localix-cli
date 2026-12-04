@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **The answer shows as the model writes it.** In a session the words arrive on screen while the
+  model is still writing (Anthropic's Messages, OpenAI's Responses with a ChatGPT sign-in or a
+  key, OpenRouter and other chat completions, servers on your machine), above the working line,
+  drawn as the finished answer is: each block that is done goes into the scrollback once, only
+  the one still growing is redrawn, at most once a frame, and an unfinished fence, table or
+  `**bold` shows no markup. A finished answer leaves the scrollback exactly as before. Words the
+  model writes before a call stream too; an agent's stream is drawn in its own view; a request
+  asked again starts its words over. The reasoning is never streamed. `llx exec`, `--json` and
+  `llx acp` are unchanged.
+- **Answers with cards, figures and controls (Generative Markdown).** The model may answer with
+  flowdown's components: a card, a row or a grid of them, a metric, a progress bar, a chart of
+  bars, coloured words, and controls (a slider, a field, a switch, boxes and choices, buttons, a
+  form) whose values the answer computes with (`{(pods * 1.4).toFixed(1)}`, `{#each}`,
+  `{#if}`). In a session an answer with controls stays under the prompt while you work it:
+  <kbd>Tab</kbd> on an empty prompt goes into it, <kbd>Tab</kbd> and the arrows walk its
+  controls, the arrows move a slider, <kbd>Space</kbd> and <kbd>Enter</kbd> press, a field takes
+  what you type, <kbd>Esc</kbd> goes back to the prompt. What a button sends is your next
+  message; what you type next leaves the answer printed as you left it. A task printed once to a
+  terminal draws the cards and figures and is not taught the controls. `widgets` in
+  `~/.config/llx/settings.json` chooses what the model is taught: `false` for none, or a list of
+  `colors`, `layout`, `figures`, `input`, `forms`, `state`, `logic`, `actions`, `practice`.
+  flowdown 0.3.0 and flowdown-widgets read and work them.
+
 ## 0.8.0
 
 - **Plugins in the Agent Plugins format (version 1.1.0).** `--plugin-dir DIR` (repeatable, on a

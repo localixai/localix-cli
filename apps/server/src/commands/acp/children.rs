@@ -110,7 +110,8 @@ impl Connection {
                 self.withdraw_session(id)?;
                 self.child_state(id, &json!({"state":"idle","stopReason":stop}))
             }
-            Event::Answer(_)
+            Event::Writing(_)
+            | Event::Answer(_)
             | Event::Header(_)
             | Event::Note(_)
             | Event::Error(_)

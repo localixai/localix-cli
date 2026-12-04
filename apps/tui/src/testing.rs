@@ -382,6 +382,7 @@ impl Term {
             let reset = self.screen.reset();
             assert!(reset.is_ok(), "the terminal resets: {reset:?}");
         }
+        app.write_frame(now);
         let history = app.take_history();
         let (live, cursor) = live::render(app, now);
         let drawn = (self.screen).frame(history, &live, cursor, app.height, app.width);

@@ -19,6 +19,7 @@ testing = ["dep:vt100"]
 protocol.workspace = true
 crossterm.workspace = true
 flowdown.workspace = true
+flowdown-widgets.workspace = true
 ratatui.workspace = true
 unicode-width.workspace = true
 # The terminal's modes, signals and size: calls std has no wrapper for.

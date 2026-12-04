@@ -25,6 +25,14 @@ pub(crate) fn assembled(body: &str) -> Option<Value> {
     Some(whole.message())
 }
 
+/// The answer's text an event of the stream carries, as it arrives: a text block's delta, never
+/// a thinking block's.
+pub(crate) fn text(event: &Value) -> Option<&str> {
+    let delta = &event["delta"];
+    let text = event["type"] == "content_block_delta" && delta["type"] == "text_delta";
+    text.then(|| delta["text"].as_str()).flatten()
+}
+
 /// What the events said so far.
 #[derive(Default)]
 struct Whole {

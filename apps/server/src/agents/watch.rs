@@ -4,11 +4,11 @@
 //! it, so the person knows which agent asks.
 
 use agent::observer::Observer;
-use contracts::chat::{ToolCall, Usage};
+use contracts::chat::{ToolCall, Usage, Words};
 use contracts::gate::{Effect, Gate, Verdict};
 use contracts::tool::{ToolError, ToolOutput};
 
-use crate::output::{Output, logged};
+use crate::output::{Output, Written, logged};
 use crate::server::label::label;
 use protocol::Event;
 
@@ -18,6 +18,8 @@ pub(crate) struct Watch<'a> {
     /// Its session id: where the interface shows it.
     pub id: &'a str,
     pub name: &'a str,
+    /// The words of its reply being written, sent to its view.
+    pub written: Written,
 }
 
 impl Watch<'_> {
@@ -29,7 +31,21 @@ impl Watch<'_> {
     }
 }
 
+impl Words for Watch<'_> {
+    fn more(&self, text: &str) {
+        self.written.more(text, |event| self.show(event));
+    }
+
+    fn again(&self) {
+        self.written.again(|event| self.show(event));
+    }
+}
+
 impl Observer for Watch<'_> {
+    fn words(&self) -> &dyn Words {
+        self
+    }
+
     fn call(&self, call: &ToolCall) {
         logged::call(self.id, call);
         self.output.recorded_call(self.name, call);
@@ -67,6 +83,7 @@ impl Observer for Watch<'_> {
 
     fn turn(&self, usage: &Usage) {
         logged::turn(self.id, usage);
+        self.written.over(|event| self.show(event));
         self.show(Event::Spent(usage.input_tokens + usage.output_tokens));
         if let Some(miss) = self.output.turn_by(self.name, usage) {
             self.show(Event::Note(miss));

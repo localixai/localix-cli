@@ -17,7 +17,7 @@ const DIAGRAM: &str = "mermaid";
 /// The language of a fence that draws a directory.
 const TREE: &str = "tree";
 
-impl Renderer {
+impl Renderer<'_> {
     pub(super) fn fence(&mut self, node: flowdown::Node<'_>) {
         let info = node.info().trim();
         let (language, meta) = info.split_once(char::is_whitespace).unwrap_or((info, ""));

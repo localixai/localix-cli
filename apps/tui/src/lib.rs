@@ -8,6 +8,7 @@
 //! them only by what the protocol carries (ARCHITECTURE.md L7).
 
 mod agents;
+mod answer;
 mod app;
 mod attach;
 mod cells;
@@ -47,8 +48,11 @@ mod trace;
 mod tree;
 mod views;
 mod watch;
+mod widgets;
 mod within;
+mod working;
 mod wrap;
+mod writing;
 
 use std::io::{self, Write};
 use std::sync::mpsc::{Receiver, Sender, channel};

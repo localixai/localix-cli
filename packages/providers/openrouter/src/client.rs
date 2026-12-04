@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use provider_kit::App;
 use provider_kit::failure::{ApiError, message_of, reported, said, spent, transient};
 use provider_kit::http::{Http, HttpError, Web};
+use provider_kit::reading::Reading;
 use provider_kit::retry::{Attempt, PAUSE, Resend, after, retried};
 use serde_json::Value;
 
@@ -164,12 +165,13 @@ impl OpenRouter {
         path: &str,
         mut body: Value,
         deadline: Option<Instant>,
+        reading: &mut Reading<'_>,
     ) -> Result<(Value, u64), ApiError> {
         let mends = matches!(self.wire, Wire::Plain | Wire::Local);
         let refused = || self.refused.lock().unwrap_or_else(PoisonError::into_inner);
         refused().iter().for_each(|mend| mend.apply(&mut body));
         loop {
-            let answer = self.post(path, &body, deadline);
+            let answer = self.post_reading(path, &body, deadline, reading);
             let mend = match &answer {
                 Err(ApiError::Http(400 | 422, message)) if mends => Mend::of(&body, message),
                 Ok(_) | Err(_) => None,
@@ -191,6 +193,17 @@ impl OpenRouter {
         body: &Value,
         deadline: Option<Instant>,
     ) -> Result<(Value, u64), ApiError> {
+        self.post_reading(path, body, deadline, &mut Reading::none())
+    }
+
+    /// The same, a streamed reply's text handed to `reading` as it arrives.
+    fn post_reading(
+        &self,
+        path: &str,
+        body: &Value,
+        deadline: Option<Instant>,
+        reading: &mut Reading<'_>,
+    ) -> Result<(Value, u64), ApiError> {
         let started = Instant::now();
         let url = format!("{}{path}", self.base);
         let headers = self.headers();
@@ -200,7 +213,13 @@ impl OpenRouter {
         let headers = provider_kit::http::over(&headers, &self.over);
         let body = body.to_string();
         retried(self.pause, deadline, self.resend, || {
-            let (status, text, asked) = match self.http.post(&url, &headers, &body, deadline) {
+            reading.attempt();
+            let arrived = &mut |piece: &[u8]| reading.arrived(piece);
+            let posted = self
+                .http
+                .post_reading(&url, &headers, &body, deadline, arrived);
+            reading.ended();
+            let (status, text, asked) = match posted {
                 // With the wait a rate limit or an overload asks for.
                 Ok(reply) => {
                     let asked = after(reply.header("retry-after"));

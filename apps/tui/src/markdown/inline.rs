@@ -11,7 +11,47 @@ use crate::printable::printable;
 use crate::style;
 use crate::wrap::NO_BREAK;
 
-type Lines = Vec<Vec<Span<'static>>>;
+/// A paragraph's lines being written, and the text of each `{value}` it holds, in the order
+/// they are met: worked out by the answer's components before the lines are written
+/// (`markdown/components.rs`), so writing them needs nothing but the text.
+pub(crate) struct Lines {
+    rows: Vec<Vec<Span<'static>>>,
+    values: std::vec::IntoIter<String>,
+}
+
+impl Lines {
+    pub(crate) fn new() -> Self {
+        Self::valued(vec![])
+    }
+
+    pub(crate) fn valued(values: Vec<String>) -> Self {
+        Self {
+            rows: vec![vec![]],
+            values: values.into_iter(),
+        }
+    }
+}
+
+impl std::ops::Deref for Lines {
+    type Target = Vec<Vec<Span<'static>>>;
+    fn deref(&self) -> &Self::Target {
+        &self.rows
+    }
+}
+
+impl std::ops::DerefMut for Lines {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.rows
+    }
+}
+
+impl IntoIterator for Lines {
+    type Item = Vec<Span<'static>>;
+    type IntoIter = std::vec::IntoIter<Vec<Span<'static>>>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.rows.into_iter()
+    }
+}
 
 pub(super) fn push(lines: &mut Lines, text: &str, style: Style) {
     if let Some(line) = lines.last_mut() {
@@ -57,6 +97,32 @@ pub(super) fn one(child: Node<'_>, style: Style, lines: &mut Lines) {
         Kind::Strike => spans(child, style.add_modifier(Modifier::CROSSED_OUT), lines),
         Kind::Link => link(child, style.add_modifier(Modifier::UNDERLINED), lines),
         Kind::Image => link(child, style, lines),
+        // A `{value}`: its text, worked out before the lines were begun.
+        Kind::Value => {
+            let shown = lines.values.next().unwrap_or_default();
+            push(lines, &shown, style);
+        }
+        // `[words]{.blue}`: the words in their hue, a highlight in bold too.
+        Kind::Color { mark } => {
+            let hue = crate::widgets::hue(child.name()).unwrap_or_default();
+            let look = if mark { hue.patch(style::bold()) } else { hue };
+            spans(child, style.patch(look), lines);
+        }
+        // A badge: its words in bold, in the hue it names.
+        Kind::Component => {
+            let hue = child.attributes().find(|(key, _)| *key == "color");
+            let hue = hue.and_then(|(_, raw)| match raw {
+                flowdown::Attribute::Text(name) | flowdown::Attribute::Word(name) => {
+                    crate::widgets::hue(name)
+                }
+                flowdown::Attribute::Expr(_) | flowdown::Attribute::Flag => None,
+            });
+            spans(
+                child,
+                style.patch(style::bold()).patch(hue.unwrap_or_default()),
+                lines,
+            );
+        }
         // A block holds no block where inlines are read: whatever it is, its text.
         Kind::Document
         | Kind::Paragraph
@@ -81,6 +147,8 @@ pub(super) fn one(child: Node<'_>, style: Style, lines: &mut Lines) {
         | Kind::Sources
         | Kind::MathBlock
         | Kind::Footnotes
+        | Kind::Logic
+        | Kind::Branch
         | Kind::Footnote => spans(child, style, lines),
     }
 }
@@ -111,7 +179,7 @@ pub(super) fn alone(paragraph: Node<'_>, kind: Kind) -> Option<Node<'_>> {
 
 /// A node's text as one line.
 pub(super) fn line(node: Node<'_>) -> Line<'static> {
-    let mut lines = vec![vec![]];
+    let mut lines = Lines::new();
     spans(node, Style::new(), &mut lines);
     Line::from(lines.concat())
 }

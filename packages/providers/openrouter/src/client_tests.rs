@@ -219,6 +219,7 @@ fn openrouter_at_another_address_is_still_sent_openrouters_fields() {
         deadline: None,
         effort: None,
         task: TaskId::NONE,
+        words: &contracts::chat::Unread,
     };
     assert_eq!(chat.complete(request).unwrap().text.as_deref(), Some("hi"));
     let sent = sent.lock().unwrap()[0].clone();
@@ -305,6 +306,7 @@ fn a_conversations_own_level_goes_out_where_the_model_offers_it() {
             deadline: None,
             effort: Some(effort),
             task: TaskId::NONE,
+            words: &contracts::chat::Unread,
         };
         chat.complete(request).unwrap();
     }
@@ -400,12 +402,16 @@ fn a_field_a_host_refuses_is_left_out_and_the_request_asked_again() {
     ];
     let (client, sent) = scripted(lab(), answers);
     let body = json!({"model": "m", "messages": [], "max_tokens": 9, "parallel_tool_calls": true});
-    client.asked("/x", body.clone(), None).unwrap();
+    client
+        .asked("/x", body.clone(), None, &mut Reading::none())
+        .unwrap();
     // Asked without the field it refused, then with the limit under the name it takes.
     let mended = json!({"model": "m", "messages": [], "max_completion_tokens": 9});
     assert_eq!(sent.lock().unwrap()[2], mended);
     // And remembered: the next request goes out mended at once.
-    client.asked("/x", body, None).unwrap();
+    client
+        .asked("/x", body, None, &mut Reading::none())
+        .unwrap();
     let sent = sent.lock().unwrap();
     assert_eq!((sent.len(), &sent[3]), (4, &mended));
 }
@@ -415,7 +421,9 @@ fn a_refusal_that_names_no_field_of_the_request_is_the_answer() {
     let other = r#"{"error": {"message": "messages: field required; model unknown"}}"#;
     let (client, sent) = scripted(lab(), vec![Ok((400, other))]);
     let body = json!({"model": "m", "messages": [], "stream": true});
-    let error = client.asked("/x", body, None).unwrap_err();
+    let error = client
+        .asked("/x", body, None, &mut Reading::none())
+        .unwrap_err();
     assert!(matches!(error, ApiError::Http(400, _)), "{error:?}");
     assert_eq!(
         sent.lock().unwrap().len(),
@@ -427,7 +435,7 @@ fn a_refusal_that_names_no_field_of_the_request_is_the_answer() {
     let (client, sent) = scripted(OpenRouter::new("k".into(), APP), vec![Ok((400, refused))]);
     assert!(
         client
-            .asked("/x", json!({"session_id": "s"}), None)
+            .asked("/x", json!({"session_id": "s"}), None, &mut Reading::none())
             .is_err()
     );
     assert_eq!(sent.lock().unwrap().len(), 1);
@@ -439,7 +447,9 @@ fn a_host_that_refuses_the_cache_marks_is_asked_again_without_them() {
     let (client, sent) = scripted(lab(), vec![Ok((400, refused)), Ok((200, "{}"))]);
     let part = json!({"type": "text", "text": "hi", "cache_control": {"type": "ephemeral"}});
     let body = json!({"model": "m", "messages": [{"role": "system", "content": [part]}]});
-    client.asked("/x", body, None).unwrap();
+    client
+        .asked("/x", body, None, &mut Reading::none())
+        .unwrap();
     let plain = json!([{"role": "system", "content": [{"type": "text", "text": "hi"}]}]);
     assert_eq!(sent.lock().unwrap()[1]["messages"], plain);
 }
@@ -481,4 +491,27 @@ fn headers_a_client_set_replace_their_namesakes_and_go_with_every_request() {
     assert!(heard.contains(&("authorization".into(), "Bearer routed".into())));
     assert!(heard.contains(&("X-Gateway".into(), "lab".into())));
     assert_eq!(named("HTTP-Referer"), 1);
+}
+
+#[test]
+fn a_streamed_replys_words_reach_the_reader_and_a_reply_asked_again_starts_them_over() {
+    let midway = "data: {\"choices\":[{\"delta\":{\"reasoning\":\"hmm\",\"content\":\"Half\"}}]}\n\n\
+        data: {\"error\":{\"code\":502,\"message\":\"upstream died\"}}\n\n";
+    let whole = "data: {\"choices\":[{\"delta\":{\"content\":\"Whole\"}}]}\n\ndata: [DONE]\n\n";
+    let resending = OpenRouter {
+        resend: Resend::Once,
+        ..lab()
+    };
+    let (client, _) = scripted(resending, vec![Ok((200, midway)), Ok((200, whole))]);
+    let heard = Mutex::new(vec![]);
+    let shown = |piece: provider_kit::reading::Piece<'_>| {
+        heard.lock().unwrap().push(format!("{piece:?}"));
+    };
+    let mut reading = Reading::new(crate::stream::text, &shown);
+    let (value, _) = client.asked("/x", json!({}), None, &mut reading).unwrap();
+    assert_eq!(value["choices"][0]["message"]["content"], "Whole");
+    assert_eq!(
+        heard.into_inner().unwrap(),
+        ["More(\"Half\")", "Again", "More(\"Whole\")"]
+    );
 }

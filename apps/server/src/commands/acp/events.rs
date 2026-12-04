@@ -70,6 +70,9 @@ impl Connection {
             | Event::Mode(_)
             | Event::TaskStarted(_)
             | Event::Step(_)
+            // A reply's words as written are not sent: v2 keeps an answer as one message its
+            // journal replays, and a request asked again could not take back what was sent.
+            | Event::Writing(_)
             | Event::Answer(_)
             | Event::Earlier(_)
             | Event::LaneStarted { .. }

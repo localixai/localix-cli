@@ -18,7 +18,7 @@ fn only_text(item: Node<'_>) -> Option<Node<'_>> {
     text.filter(|text| matches!(text.kind(), Kind::Paragraph))
 }
 
-impl Renderer {
+impl Renderer<'_> {
     /// A form's title, in bold.
     fn title(&mut self, node: Node<'_>) {
         if !node.title().is_empty() {
@@ -195,7 +195,7 @@ impl Renderer {
         let Some(link) = link else {
             return self.blocks(item, Under::Item);
         };
-        let mut lines = vec![vec![]];
+        let mut lines = inline::Lines::new();
         let underlined = Style::new().add_modifier(Modifier::UNDERLINED);
         inline::each(link.children(), underlined, &mut lines);
         let name: String = lines.concat().iter().map(|span| &*span.content).collect();
@@ -229,9 +229,9 @@ fn figure(item: Node<'_>) -> Option<Figure> {
     let Some(lead) = inline::lead(text) else {
         return Some((inline::line(text), Line::default()));
     };
-    let mut value = vec![vec![]];
+    let mut value = inline::Lines::new();
     inline::one(lead.title, Style::new(), &mut value);
-    let mut label = vec![vec![]];
+    let mut label = inline::Lines::new();
     if let Some(when) = lead.meta {
         inline::one(when, style::dim(), &mut label);
         inline::push(&mut label, " ", style::dim());

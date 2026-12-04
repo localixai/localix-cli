@@ -26,6 +26,14 @@ pub(crate) fn assembled(body: &str) -> Option<Value> {
     Some(whole.completion())
 }
 
+/// The answer's text an event of the stream carries, as it arrives: its content's delta, never
+/// its reasoning.
+pub(crate) fn text(event: &Value) -> Option<&str> {
+    event
+        .pointer("/choices/0/delta/content")
+        .and_then(Value::as_str)
+}
+
 /// What the events said so far.
 #[derive(Default)]
 struct Whole {

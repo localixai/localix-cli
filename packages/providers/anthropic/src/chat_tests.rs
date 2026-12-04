@@ -40,6 +40,7 @@ fn ask<'a>(
         deadline: None,
         effort: None,
         task: TaskId::NONE,
+        words: &contracts::chat::Unread,
     })
 }
 
@@ -234,4 +235,41 @@ fn an_old_turns_thinking_may_go_its_words_and_calls_stay_in_order() {
     let before = other.clone();
     assert!(!shed(&mut other));
     assert_eq!(other, before);
+}
+
+#[test]
+fn the_answers_words_reach_the_reader_as_they_arrive_and_its_thinking_does_not() {
+    let reply = stream(&[
+        json!({"type": "message_start", "message": {"model": "claude-x", "usage": {}}}),
+        json!({"type": "content_block_start", "index": 0,
+            "content_block": {"type": "thinking", "thinking": ""}}),
+        json!({"type": "content_block_delta", "index": 0,
+            "delta": {"type": "thinking_delta", "thinking": "weighing it"}}),
+        json!({"type": "content_block_start", "index": 1,
+            "content_block": {"type": "text", "text": ""}}),
+        json!({"type": "content_block_delta", "index": 1,
+            "delta": {"type": "text_delta", "text": "Hash maps "}}),
+        json!({"type": "content_block_delta", "index": 1,
+            "delta": {"type": "text_delta", "text": "hash keys."}}),
+        json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {}}),
+    ]);
+    let (model, _) = model(vec![(200, reply)]);
+    let heard = crate::testing::Heard::default();
+    let completion = model
+        .complete(Request {
+            conversation: &[Message::User("explain".into())],
+            tools: &[],
+            calling: Calling::Any,
+            deadline: None,
+            effort: None,
+            task: TaskId::NONE,
+            words: &heard,
+        })
+        .unwrap();
+    assert_eq!(completion.text.as_deref(), Some("Hash maps hash keys."));
+    // The fake hands the body on whole: the two deltas come as they were read, in order.
+    assert_eq!(
+        heard.0.into_inner().unwrap().concat(),
+        "+Hash maps +hash keys."
+    );
 }

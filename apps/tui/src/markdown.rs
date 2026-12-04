@@ -5,6 +5,7 @@
 //! number, a link's address after its text, and the forms of a reply (`markdown/forms.rs`). No
 //! markup characters are left for the person to read past.
 
+mod components;
 mod fence;
 mod forms;
 mod inline;
@@ -22,21 +23,26 @@ use crate::printable::printable;
 
 /// `text` as rows of at most `width` columns.
 pub(crate) fn render(text: &str, width: usize) -> Vec<Line<'static>> {
-    let doc = flowdown::parse(text);
-    let mut out = Renderer {
-        width: width.max(8),
-        rows: vec![],
-        first: None,
-        rest: Line::default(),
-        gap: None,
-        depth: 0,
-        step: false,
-    };
-    out.blocks(doc.root(), Under::Blocks);
-    out.rows
+    blocks(text, width).0
 }
 
-struct Renderer {
+/// Where a top-level block's rows begin, and whether a blank row parts it from the one before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Start {
+    pub row: usize,
+    pub parted: bool,
+}
+
+/// The rows [`render`] draws, and where each top-level block that draws any begins: an answer
+/// growing is printed a block at a time (`answer.rs`).
+pub(crate) fn blocks(text: &str, width: usize) -> (Vec<Line<'static>>, Vec<Start>) {
+    let drawn = drawn(text, width, &mut crate::widgets::Widgets::default());
+    (drawn.rows, drawn.starts)
+}
+
+pub(crate) use components::{drawn, inlines, part};
+
+struct Renderer<'w> {
     width: usize,
     rows: Vec<Line<'static>>,
     /// What the next row starts with, where it is not what the others do: a list's marker.
@@ -49,6 +55,13 @@ struct Renderer {
     depth: usize,
     /// The next paragraph opens a step: its name in bold has a row of its own.
     step: bool,
+    /// Where each top-level block begins, and whether one is about to.
+    starts: Vec<Start>,
+    opening: bool,
+    /// The answer's components, when it is drawn with them (`markdown/components.rs`), and
+    /// where the first top-level block that holds one begins.
+    widgets: Option<&'w mut crate::widgets::Widgets>,
+    held: Option<Start>,
 }
 
 /// The columns a nested block must leave to write in. A quote in a list in a quote would
@@ -66,7 +79,7 @@ enum Under {
     Item,
 }
 
-impl Renderer {
+impl Renderer<'_> {
     /// A node's blocks, a blank row between them.
     fn blocks(&mut self, node: Node<'_>, under: Under) {
         let list = |kind| matches!(kind, Kind::List { .. });
@@ -83,6 +96,8 @@ impl Renderer {
                 self.blank();
                 asked = true;
             }
+            // A top-level block's first row is where it begins (nested ones are part of it).
+            self.opening |= matches!(node.kind(), Kind::Document);
             match source {
                 Some(at) => self.cited(child, at),
                 None => self.block(child),
@@ -148,7 +163,9 @@ impl Renderer {
             Kind::Footnotes => {
                 self.items(node, |index| (format!("[{}] ", index + 1), style::dim()))
             }
+            Kind::Component | Kind::Logic => self.component(node),
             Kind::Document
+            | Kind::Branch
             | Kind::Item(_)
             | Kind::Row { .. }
             | Kind::Cell(_)
@@ -166,16 +183,20 @@ impl Renderer {
             | Kind::Image
             | Kind::Html
             | Kind::Math
+            | Kind::Value
+            | Kind::Color { .. }
             | Kind::FootnoteRef => {}
         }
     }
 
     /// A row, after the blank row asked for before it.
     fn emit(&mut self, row: Line<'static>) {
-        if let Some(gap) = self.gap.take()
-            && !self.rows.is_empty()
-        {
-            self.rows.push(gap);
+        let gap = self.gap.take().filter(|_| !self.rows.is_empty());
+        let parted = gap.is_some();
+        self.rows.extend(gap);
+        if std::mem::take(&mut self.opening) {
+            let row = self.rows.len();
+            self.starts.push(Start { row, parted });
         }
         self.rows.push(row);
     }
@@ -258,7 +279,7 @@ impl Renderer {
     /// A paragraph's or a heading's text, a row for each line a hard break ends. A step's name
     /// has a row of its own, with when it is done; a picture's caption the row under it.
     fn text(&mut self, node: Node<'_>, style: Style) {
-        let mut lines = vec![vec![]];
+        let mut lines = self.lines(node);
         let step = std::mem::take(&mut self.step);
         if let Some(lead) = inline::lead(node).filter(|_| step) {
             inline::one(lead.title, style, &mut lines);
@@ -283,7 +304,7 @@ impl Renderer {
 
     /// A quote's last paragraph, the line its inline `at` opens naming the quote's source.
     fn cited(&mut self, paragraph: Node<'_>, at: usize) {
-        let mut lines = vec![vec![]];
+        let mut lines = self.lines(paragraph);
         // The line ending before the source's line is not drawn.
         let quoted = paragraph.children().take(at.saturating_sub(1));
         inline::each(quoted, Style::new(), &mut lines);

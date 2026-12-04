@@ -2,7 +2,7 @@
 //! The interface is told each as an event; so is the trace, which the interface's code draws.
 
 use agent::observer::Observer;
-use contracts::chat::{ToolCall, Usage};
+use contracts::chat::{ToolCall, Usage, Words};
 use contracts::tool::{ToolError, ToolOutput};
 use std::fmt::Write as _;
 
@@ -14,6 +14,10 @@ use crate::sync::lock;
 use protocol::Event;
 
 impl Observer for Output {
+    fn words(&self) -> &dyn Words {
+        self
+    }
+
     fn call(&self, call: &ToolCall) {
         logged::call(&self.who(), call);
         self.recorded_call("", call);
@@ -89,6 +93,9 @@ impl Observer for Output {
 
     fn turn(&self, usage: &Usage) {
         logged::turn(&self.who(), usage);
+        if let Some(ui) = &self.ui {
+            self.written.over(|event| ui.send(event));
+        }
         if let Some(miss) = self.turn_by("", usage) {
             self.note(&miss);
         }
@@ -106,6 +113,21 @@ impl Observer for Output {
                 Some(ui) => ui.send(line),
                 None => self.draw(&line),
             }
+        }
+    }
+}
+
+/// The words reach the interface alone: the trace, stdout and `--json` keep the answer whole.
+impl Words for Output {
+    fn more(&self, text: &str) {
+        if let Some(ui) = &self.ui {
+            self.written.more(text, |event| ui.send(event));
+        }
+    }
+
+    fn again(&self) {
+        if let Some(ui) = &self.ui {
+            self.written.again(|event| ui.send(event));
         }
     }
 }

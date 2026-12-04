@@ -36,7 +36,7 @@
 
 <p align="center">
   <a href="https://cli.localix.ai">
-    <img src="docs/assets/demo.gif" alt="llx at a terminal, every step a real run: /model goes through the providers signed in to (OpenAI, Anthropic, Google, OpenRouter, DeepSeek, Moonshot AI, Z.AI) and picks Claude Haiku 5.5; its thought shows above an answer that streams in with a cluster planner, its slider and switch worked from the keyboard and its button sending the plan back; a failing test is fixed, answers are drawn with steps, tabs, a table and a formula, two agents work in parallel" width="880">
+    <img src="docs/assets/demo.gif" alt="llx at a terminal, every step a real run: /model shows the providers signed in to (OpenAI, Anthropic, Google, OpenRouter, DeepSeek, Moonshot AI, Z.AI) and Claude Haiku 5.5 is picked; its thought shows above an answer that streams in with a cluster planner, its slider and switch worked from the keyboard and its button sending the plan back; a failing test is fixed, answers are drawn with steps, tabs, a table and a formula, two agents work in parallel" width="880">
   </a>
 </p>
 

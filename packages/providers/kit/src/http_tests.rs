@@ -39,8 +39,7 @@ fn a_connection_closed_after_the_request_went_out_is_unanswered() {
         .name("hangup".into())
         .spawn(move || {
             let (mut socket, _) = server.accept().unwrap();
-            let mut seen = [0_u8; 4096];
-            let _ = std::io::Read::read(&mut socket, &mut seen);
+            let _ = whole_request(&mut socket);
         })
         .unwrap();
     let web = Web::new(APP, Duration::from_secs(5));
@@ -113,8 +112,7 @@ fn a_stream_that_goes_quiet_is_given_up_after_its_idle_time() {
         .name("quiet".into())
         .spawn(move || {
             let (mut socket, _) = server.accept().unwrap();
-            let mut seen = [0_u8; 4096];
-            let _ = std::io::Read::read(&mut socket, &mut seen);
+            let _ = whole_request(&mut socket);
             let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\ndata: {}\n\n";
             std::io::Write::write_all(&mut socket, head.as_bytes()).unwrap();
             let _ = ended.recv_timeout(Duration::from_secs(10));
@@ -138,11 +136,10 @@ fn a_get_sends_its_headers_and_reads_the_answer_as_a_post_does() {
         .name("etag".into())
         .spawn(move || {
             let (mut socket, _) = server.accept().unwrap();
-            let mut seen = [0_u8; 4096];
-            let read = std::io::Read::read(&mut socket, &mut seen).unwrap();
+            let seen = whole_request(&mut socket);
             let head = "HTTP/1.1 200 OK\r\nETag: \"v2\"\r\ncontent-length: 2\r\n\r\n{}";
             std::io::Write::write_all(&mut socket, head.as_bytes()).unwrap();
-            String::from_utf8_lossy(&seen[..read]).to_ascii_lowercase()
+            String::from_utf8_lossy(&seen).to_ascii_lowercase()
         })
         .unwrap();
     let web = Web::new(APP, Duration::from_secs(5));
@@ -207,8 +204,7 @@ fn a_streamed_answer_is_handed_on_before_it_ends() {
         .name("streaming".into())
         .spawn(move || {
             let (mut socket, _) = server.accept().unwrap();
-            let mut seen = [0_u8; 4096];
-            let _ = std::io::Read::read(&mut socket, &mut seen);
+            let _ = whole_request(&mut socket);
             let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
                         transfer-encoding: chunked\r\n\r\n";
             std::io::Write::write_all(&mut socket, head.as_bytes()).unwrap();
@@ -235,4 +231,27 @@ fn a_streamed_answer_is_handed_on_before_it_ends() {
     assert_eq!(reply.unwrap().body, "firstrest");
     assert_eq!(pieces.concat(), "firstrest");
     assert_eq!(pieces[0], "first");
+}
+
+/// A request read to its end, its body too (by its `content-length`): a server that closes with
+/// part of the request unread resets the connection, which the client may read as the peer gone
+/// before the answer's end.
+fn whole_request(socket: &mut std::net::TcpStream) -> Vec<u8> {
+    let (mut seen, mut piece) = (vec![], [0_u8; 4096]);
+    loop {
+        if let Some(end) = seen.windows(4).position(|four| four == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&seen[..end]).to_ascii_lowercase();
+            let length = (head.lines())
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .map_or(0, |value| value.trim().parse::<usize>().unwrap());
+            if seen.len() >= end + 4 + length {
+                return seen;
+            }
+        }
+        let read = std::io::Read::read(socket, &mut piece).unwrap();
+        if read == 0 {
+            return seen;
+        }
+        seen.extend_from_slice(&piece[..read]);
+    }
 }

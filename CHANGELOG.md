@@ -43,6 +43,9 @@
   model leaves out its `/>`, and `<let rate = income > 0 ? … />` reads as an assignment, so one
   such tag no longer takes the rest of the card. flowdown 0.3.1 and flowdown-widgets read and
   work them.
+- **A browser sign-in's page is sent once the browser's request has ended.** The page that
+  says the sign-in is done waited only for the request's first line; a browser that sent the
+  rest a moment later could find the connection reset and show an error instead.
 
 ## 0.8.0
 

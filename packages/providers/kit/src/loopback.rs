@@ -130,6 +130,21 @@ fn ask_to_free(port: u16) {
     }
 }
 
+/// Read a request's headers to the blank line that ends them; false when the connection fails or
+/// stays quiet first. Answered before its end, the rest of a request sent in pieces would reach a
+/// closed socket, and the reset that follows can cost the browser the page.
+fn ended(request: &mut impl BufRead) -> bool {
+    let mut header = String::new();
+    loop {
+        header.clear();
+        match request.read_line(&mut header) {
+            Ok(0) | Err(_) => return false,
+            Ok(_) if header.trim_end_matches(['\r', '\n']).is_empty() => return true,
+            Ok(_) => {}
+        }
+    }
+}
+
 struct Served {
     path: String,
     state: Option<String>,
@@ -153,7 +168,8 @@ impl Served {
             // One connection at a time: one that says nothing must not hold up the redirect.
             let _ = stream.set_read_timeout(Some(self.quiet));
             let mut line = String::new();
-            if BufReader::new(&stream).read_line(&mut line).is_err() {
+            let mut request = BufReader::new(&stream);
+            if request.read_line(&mut line).is_err() || !ended(&mut request) {
                 continue;
             }
             let target = line.split_whitespace().nth(1).unwrap_or("");

@@ -85,3 +85,32 @@ fn a_connection_that_says_nothing_does_not_hold_up_the_redirect() {
         .unwrap();
     assert_eq!(callback.wait(Duration::from_secs(5)), Some(Ok("c".into())));
 }
+
+#[test]
+fn the_page_is_sent_once_the_browsers_request_has_ended() {
+    // A browser may send its request in pieces. Answered at its first line, the rest of it would
+    // arrive at a closed socket, and the reset that follows can cost the browser the page.
+    let callback = listening(None);
+    let port = callback.redirect.split(':').nth(2).unwrap();
+    let port: u16 = port.split('/').next().unwrap().parse().unwrap();
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .write_all(b"GET /auth/callback?code=c HTTP/1.1\r\n")
+        .unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_millis(300)))
+        .unwrap();
+    let early = stream.read(&mut [0_u8; 64]);
+    assert!(
+        early.is_err(),
+        "answered before the request ended: {early:?}"
+    );
+    stream.write_all(b"Host: x\r\n\r\n").unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert_eq!(callback.wait(Duration::from_secs(5)), Some(Ok("c".into())));
+}

@@ -60,8 +60,8 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
 - **L3** _checked_: tools and stores depend only on `contracts`; the primitive an app composes
   (`queue`) and the provider kit on nothing; providers on `contracts` and the kit. What was a
   primitive and grew into a library of the lab is taken from its repository at a pinned
-  revision, never kept as a workspace crate: flowschema (P8), and flowdown, the Markdown a model
-  writes read into a tree (L7). A tool knows nothing of the
+  revision, never kept as a workspace crate: flowschema (P8), flowdown, the Markdown a model
+  writes read into a tree (L7), and flowdown-widgets, what the components in it come to (L7). A tool knows nothing of the
   agent, the models or the other tools; a provider nothing of tools or other providers.
 - **L4** _checked_: only apps compose packages. Nothing depends on an app, but the binary on the
   server and the interface; the server and the interface depend on no app in any section (the
@@ -75,7 +75,12 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
   re-exports one.
 - **L7** _checked_ on `apps/tui`'s manifest and sources: among the workspace's crates the
   interface depends only on `protocol`; what it draws is read by flowdown, the lab's library
-  (the model's words reach it as text; how they read is not the server's to say). It never
+  (the model's words reach it as text; how they read is not the server's to say), and the
+  components an answer holds (Generative Markdown: cards, figures, controls) are worked by
+  flowdown-widgets, from the same repository and tag: their state, expressions and what a press
+  does. The server takes flowdown-widgets only for the prompt that teaches the sections the
+  person chose (`widgets` in settings); which sections those are reaches the interface in the
+  protocol's `Offer` (W3). It never
   depends on the agent, tools, providers, the session store or the server, nor on the app's
   other modules.
   What it needs to show, the protocol carries.

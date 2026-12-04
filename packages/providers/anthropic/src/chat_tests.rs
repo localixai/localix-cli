@@ -238,7 +238,7 @@ fn an_old_turns_thinking_may_go_its_words_and_calls_stay_in_order() {
 }
 
 #[test]
-fn the_answers_words_reach_the_reader_as_they_arrive_and_its_thinking_does_not() {
+fn the_answers_words_reach_the_reader_as_they_arrive_and_its_thinking_apart_before_them() {
     let reply = stream(&[
         json!({"type": "message_start", "message": {"model": "claude-x", "usage": {}}}),
         json!({"type": "content_block_start", "index": 0,
@@ -267,9 +267,10 @@ fn the_answers_words_reach_the_reader_as_they_arrive_and_its_thinking_does_not()
         })
         .unwrap();
     assert_eq!(completion.text.as_deref(), Some("Hash maps hash keys."));
-    // The fake hands the body on whole: the two deltas come as they were read, in order.
+    // The fake hands the body on whole: the thinking's summary goes on first, apart, and the
+    // words read within the same moment after it together.
     assert_eq!(
         heard.0.into_inner().unwrap().concat(),
-        "+Hash maps +hash keys."
+        "~weighing it+Hash maps hash keys."
     );
 }

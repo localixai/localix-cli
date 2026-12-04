@@ -67,6 +67,8 @@ pub struct Offer {
     pub max_lanes: usize,
     pub commands: Vec<(String, String)>,
     pub modes: Vec<(String, String)>,
+    /// Whether the interface's live area moves: the person's settings may say it is still.
+    pub motion: bool,
 }
 
 /// What came of a command.

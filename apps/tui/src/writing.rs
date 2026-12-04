@@ -13,6 +13,11 @@ use super::answer::{Answer, Worked};
 use super::app::App;
 use super::cells;
 use super::screen::Block;
+use super::thought::Thought;
+
+/// The live area's rows under an answer growing, at most: the working line and the rows around
+/// it, the composer with its rules, the footer, and room for a call or two running.
+const LIVE_BELOW: usize = 12;
 
 /// Said where words already printed were void: the scrollback keeps them, and the reply comes
 /// again under this.
@@ -20,25 +25,27 @@ const AGAIN: &str = "The reply was cut off and asked again: it comes again below
 
 impl App {
     /// The answer of the session at `at` as the model writes it.
-    pub(super) fn writing(&mut self, at: usize, writing: Writing) {
+    pub(super) fn writing(&mut self, at: usize, writing: Writing, now: Instant) {
         let width = self.width;
         let shown = self.views.sessions[at].id == self.views.shown;
         match writing {
             Writing::More(text) => {
-                self.freeze(at);
-                // Another reply's words: the last one's stand as they were shown.
-                if self.views.sessions[at]
-                    .writing
-                    .as_ref()
-                    .is_some_and(Answer::is_over)
-                {
-                    self.close_writing(at);
-                }
+                self.next_reply(at);
+                // Its words begin: what it thought is over, kept before them.
+                self.thought_over(at);
                 let view = &mut self.views.sessions[at];
                 view.spoken = None;
-                view.writing.get_or_insert_with(Answer::default).more(&text);
+                view.writing.get_or_insert_with(Answer::paced).more(&text);
+            }
+            Writing::Thought(text) => {
+                self.next_reply(at);
+                let view = &mut self.views.sessions[at];
+                let began = view.turn.unwrap_or(now);
+                let thought = view.thinking.get_or_insert_with(|| Thought::new(began));
+                thought.more(&text);
             }
             Writing::Again => {
+                self.views.sessions[at].thinking = None;
                 let answer = self.views.sessions[at].writing.as_mut();
                 if answer.is_some_and(Answer::again) && shown {
                     let note = Block::text(width, AGAIN.into(), cells::note);
@@ -46,10 +53,32 @@ impl App {
                 }
             }
             Writing::Over => {
+                self.views.sessions[at].turn = Some(now);
+                self.thought_over(at);
                 if let Some(answer) = &mut self.views.sessions[at].writing {
                     answer.over();
                 }
             }
+        }
+    }
+
+    /// A reply begins in the session at `at`: an answer worked is left as it is, and the last
+    /// reply's words, when it is over, stand as they were shown.
+    fn next_reply(&mut self, at: usize) {
+        self.freeze(at);
+        let answer = self.views.sessions[at].writing.as_ref();
+        if answer.is_some_and(Answer::is_over) {
+            self.close_writing(at);
+        }
+    }
+
+    /// What the model thought in the session at `at` is over: kept in its transcript.
+    pub(super) fn thought_over(&mut self, at: usize) {
+        let Some(thought) = self.views.sessions[at].thinking.take() else {
+            return;
+        };
+        if let Some(block) = thought.block(Instant::now(), self.width, self.thoughts.clone()) {
+            self.push(at, block);
         }
     }
 
@@ -77,6 +106,7 @@ impl App {
     /// The answer being written in the session at `at` ends as it was shown, its words kept so
     /// that an `Answer` naming them is not shown again.
     pub(super) fn close_writing(&mut self, at: usize) {
+        self.thought_over(at);
         let Some(answer) = self.views.sessions[at].writing.take() else {
             return;
         };
@@ -107,12 +137,22 @@ impl App {
     pub(crate) fn write_frame(&mut self, now: Instant) {
         let (width, at) = (self.width, self.views.shown_at());
         let beat = self.views.sessions[at].busy;
+        let room = self.answer_room();
+        if let Some(thought) = &mut self.views.sessions[at].thinking {
+            thought.frame(now);
+        }
         let piece = (self.views.sessions[at].writing.as_mut())
-            .and_then(|answer| answer.frame(width, now, beat));
+            .and_then(|answer| answer.frame(width, room, now, beat));
         self.pending.extend(piece);
         let worked = self.views.sessions[at].working.as_mut();
         self.pending
             .extend(worked.and_then(|worked| worked.frame(width)));
+    }
+
+    /// The rows an answer growing may take in the live area: the window, less what is drawn under
+    /// it (the working line, the composer and its rules, the footer) and a margin for what runs.
+    fn answer_room(&self) -> usize {
+        self.height.saturating_sub(LIVE_BELOW).max(4)
     }
 
     /// The answer worked in the session at `at` is left as it is when `event` begins another
@@ -145,11 +185,22 @@ impl App {
 
     /// The rows the live area draws of the answer the session shown is writing, a blank row
     /// under them.
-    pub(super) fn writing_rows(&self) -> Vec<Line<'static>> {
-        let live = self.shown().writing.as_ref().map_or(&[][..], Answer::live);
-        let mut rows = live.to_vec();
+    pub(super) fn writing_rows(&self, now: Instant) -> Vec<Line<'static>> {
+        let (width, room, motion) = (self.width, self.answer_room(), self.motion);
+        let mut rows = vec![];
+        if let Some(thought) = &self.shown().thinking {
+            rows.extend(thought.live(&self.thoughts, width, room, now, motion));
+        }
+        let writing = self.shown().writing.as_ref();
+        let words = writing
+            .map(|answer| answer.live_at(now, motion))
+            .unwrap_or_default();
+        if !rows.is_empty() && !words.is_empty() {
+            rows.push(Line::default());
+        }
+        rows.extend(words);
         if let Some(worked) = &self.shown().working {
-            rows.extend(worked.live().iter().cloned());
+            rows.extend(worked.shown(room));
             rows.push(Line::default());
             rows.push(super::widgets::hint(worked.has_focus()));
         }

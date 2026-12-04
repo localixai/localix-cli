@@ -45,6 +45,11 @@ impl App {
             KeyCode::Char('d') if ctrl && self.composer.is_empty() => return self.quit(),
             // Ctrl-Z gives the terminal back and stops llx until the shell's `fg`.
             KeyCode::Char('z') if ctrl => return Some(Action::Suspend),
+            // Ctrl-O folds or opens the model's thoughts, the transcript printed again to match.
+            KeyCode::Char('o') if ctrl => {
+                self.thoughts.toggle();
+                self.redraw();
+            }
             // In an agent's view Esc goes back to the main one; Ctrl-C still stops the task.
             KeyCode::Esc if self.shown().parent.is_some() => {
                 self.show_lane();

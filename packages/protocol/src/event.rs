@@ -110,6 +110,9 @@ pub enum Event {
 pub enum Writing {
     /// More of its words, after what came before.
     More(String),
+    /// More of what the model says of its reasoning, after what came before: it comes before
+    /// the reply's words. The summary a host gives, never kept with the session.
+    Thought(String),
     /// What came of it is void: the request is asked again, and its words come again.
     Again,
     /// The reply is over. An [`Event::Answer`] with its words whole may come next; anything

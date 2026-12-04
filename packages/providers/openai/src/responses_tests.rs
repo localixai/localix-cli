@@ -185,7 +185,11 @@ fn a_conversation_goes_out_as_input_items_with_the_level_chosen() {
         (body["store"].clone(), body["stream"].clone()),
         (json!(false), json!(true))
     );
-    assert_eq!(body["reasoning"], json!({"effort": "high"}));
+    // With its summary in words, for the person to read while it thinks.
+    assert_eq!(
+        body["reasoning"],
+        json!({"effort": "high", "summary": "auto"})
+    );
     let input = body["input"].as_array().unwrap();
     assert_eq!(input[0]["role"], "developer");
     assert_eq!(
@@ -1069,6 +1073,10 @@ impl contracts::chat::Words for Heard {
         self.0.lock().unwrap().push(format!("+{text}"));
     }
 
+    fn thought(&self, text: &str) {
+        self.0.lock().unwrap().push(format!("~{text}"));
+    }
+
     fn again(&self) {
         self.0.lock().unwrap().push("!".into());
     }
@@ -1111,6 +1119,7 @@ fn the_words_arrive_as_written_and_a_stream_asked_again_starts_them_over() {
     assert_eq!(completion.text.as_deref(), Some("Whole answer."));
     let heard = heard.0.into_inner().unwrap();
     assert_eq!(heard[..2], ["+Half", "!"]);
+    assert!(heard.contains(&"~thinking".to_owned()), "{heard:?}");
     let again: Vec<&str> = (heard[2..].iter())
         .filter_map(|piece| piece.strip_prefix('+'))
         .collect();

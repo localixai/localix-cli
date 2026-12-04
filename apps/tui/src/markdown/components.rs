@@ -26,6 +26,7 @@ impl<'w> Renderer<'w> {
             opening: false,
             widgets,
             held: None,
+            parts: super::settled::Parts::default(),
         }
     }
 }
@@ -79,6 +80,9 @@ pub(crate) struct Drawn {
     pub rows: Rows,
     pub starts: Vec<Start>,
     pub held: Option<Start>,
+    /// Where the parts of the last top-level block begin, when they are final once a later one
+    /// has begun (`markdown/settled.rs`).
+    pub parts: Vec<usize>,
 }
 
 /// `text` drawn with its components, every part of Generative Markdown read, with `w`'s state.
@@ -90,10 +94,20 @@ pub(crate) fn drawn(text: &str, width: usize, w: &mut Widgets) -> Drawn {
     let mut out = Renderer::new(width.max(8), Some(w));
     out.blocks(doc.root(), Under::Blocks);
     let Renderer {
-        rows, starts, held, ..
+        rows,
+        starts,
+        held,
+        parts,
+        ..
     } = out;
     w.end();
-    Drawn { rows, starts, held }
+    let parts = parts.rows;
+    Drawn {
+        rows,
+        starts,
+        held,
+        parts,
+    }
 }
 
 /// One Markdown block inside a component, at `width`.

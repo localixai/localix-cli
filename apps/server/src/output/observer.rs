@@ -125,6 +125,12 @@ impl Words for Output {
         }
     }
 
+    fn thought(&self, text: &str) {
+        if let Some(ui) = &self.ui {
+            self.written.thought(text, |event| ui.send(event));
+        }
+    }
+
     fn again(&self) {
         if let Some(ui) = &self.ui {
             self.written.again(|event| ui.send(event));

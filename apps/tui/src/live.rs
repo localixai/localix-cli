@@ -22,6 +22,7 @@ use super::app::App;
 use super::cells::clock;
 use super::keys::{MODE, Offer, mode_typed};
 use super::list::dimmed;
+use super::motion::Motion;
 use super::screen::Cursor;
 use super::style;
 use super::tool_cell::{self, State};
@@ -45,7 +46,7 @@ pub(crate) fn render(app: &App, now: Instant) -> (Vec<Line<'static>>, Option<Cur
         )
     };
     // The answer being written, over what runs and the composer.
-    let mut out = app.writing_rows();
+    let mut out = app.writing_rows(now);
     out.extend(running_rows(app, width, &spinner));
     if let Some(started) = app.shown().busy.filter(|_| app.questions.is_empty()) {
         let took = clock(now.duration_since(started).as_secs());
@@ -56,12 +57,15 @@ pub(crate) fn render(app: &App, now: Instant) -> (Vec<Line<'static>>, Option<Cur
         } else {
             "esc stop"
         };
-        out.push(Line::from(vec![
-            spinner(started),
-            Span::raw(" "),
-            Span::styled("Working", style::bold()),
-            Span::styled(format!(" ({took} · {state})"), style::dim()),
-        ]));
+        // The light is on what moves now: still while words or a thought are drawn above.
+        let quiet = out.iter().any(|row| !row.spans.is_empty());
+        let motion = if quiet { Motion::Off } else { app.motion };
+        let mut line = Line::from(vec![spinner(started), Span::raw(" ")]);
+        line.spans
+            .extend(motion.shimmer("Working", style::bold(), started, now));
+        line.spans
+            .push(Span::styled(format!(" ({took} · {state})"), style::dim()));
+        out.push(line);
     }
     out.extend(waiting_rows(app, width));
     if !out.is_empty() && out.last() != Some(&Line::default()) {

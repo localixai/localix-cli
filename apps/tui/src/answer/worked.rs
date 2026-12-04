@@ -6,10 +6,11 @@
 
 use std::sync::Arc;
 
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 
 use super::super::markdown;
 use super::super::screen::Block;
+use super::super::style;
 use super::super::widgets::{Key, Widgets};
 
 /// An answer being worked.
@@ -57,9 +58,33 @@ impl Worked {
         piece
     }
 
-    /// The rows drawn in the live area.
-    pub(crate) fn live(&self) -> &[Line<'static>] {
-        &self.live
+    /// The rows drawn in the live area, `room` of them at most: where it is taller, the part
+    /// around the control the keyboard is on (its top when on none), a row above and below
+    /// saying what is left out.
+    pub(crate) fn shown(&self, room: usize) -> Vec<Line<'static>> {
+        let rows = &self.live;
+        if rows.len() <= room {
+            return rows.clone();
+        }
+        let marked = |row: &Line<'_>| row.spans.iter().any(|span| style::is_marked(span.style));
+        let focus = rows.iter().position(marked);
+        // The rows left for the answer once the two that say what is left out are drawn.
+        let seen = room.saturating_sub(2).max(1);
+        let start = focus.map_or(0, |at| at.saturating_sub(seen / 3));
+        let start = start.min(rows.len() - seen);
+        let end = start + seen;
+        let said = |count: usize, where_: &str| {
+            let words = match count {
+                0 => String::new(),
+                1 => format!("⋯ 1 row {where_}"),
+                _ => format!("⋯ {count} rows {where_}"),
+            };
+            Line::from(Span::styled(words, style::dim()))
+        };
+        let mut shown = vec![said(start, "above")];
+        shown.extend(rows.get(start..end).unwrap_or_default().iter().cloned());
+        shown.push(said(rows.len() - end, "below · tab to move"));
+        shown
     }
 
     /// The screen was drawn again from the top: nothing of it is printed now.
@@ -107,3 +132,7 @@ impl Worked {
         (whole, rest, self.after)
     }
 }
+
+#[cfg(test)]
+#[path = "worked_tests.rs"]
+mod tests;

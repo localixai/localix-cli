@@ -74,5 +74,14 @@ pub(crate) fn offer() -> protocol::Offer {
             .iter())
         .map(|mode| (mode.name().to_string(), mode.brief().to_string()))
         .collect(),
+        motion: motion(),
     }
+}
+
+/// Whether the interface's live area moves: unless the person's settings say `"motion": false`.
+fn motion() -> bool {
+    let settings = crate::choice::settings_path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    settings.and_then(|s| s.get("motion")?.as_bool()) != Some(false)
 }

@@ -19,6 +19,12 @@ impl Written {
         send(Event::Writing(Writing::More(text.to_string())));
     }
 
+    /// More of what the model says of its reasoning, sent where `send` sends.
+    pub(crate) fn thought(&self, text: &str, send: impl Fn(Event)) {
+        self.0.store(true, Ordering::Relaxed);
+        send(Event::Writing(Writing::Thought(text.to_string())));
+    }
+
     /// The request is asked again: the words it sent are void.
     pub(crate) fn again(&self, send: impl Fn(Event)) {
         if self.0.swap(false, Ordering::Relaxed) {

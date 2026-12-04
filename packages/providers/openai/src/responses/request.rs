@@ -1,7 +1,7 @@
 //! A request as the Responses API takes it: the conversation as input items, the tools, the
 //! level, and the prompt cache's key.
 
-use contracts::catalog::Selection;
+use contracts::catalog::{Effort, Selection};
 use contracts::chat::{Calling, Message, Request};
 use serde_json::{Value, json};
 
@@ -24,7 +24,12 @@ pub(super) fn body(selection: &Selection, request: Request, offer: &Offer, sessi
     body["input"] = Value::Array(input);
     // Off is said: a request without the field reasons at the backend's own default.
     if !selection.model().efforts.is_empty() {
-        body["reasoning"] = json!({"effort": selection.effort().wire_name()});
+        let effort = selection.effort();
+        body["reasoning"] = json!({"effort": effort.wire_name()});
+        // Its summary in words, for the person to read while it thinks.
+        if effort != Effort::Off {
+            body["reasoning"]["summary"] = json!("auto");
+        }
         // The reasoning comes back sealed, to be sent with the next request (`items`).
         body["include"] = json!(["reasoning.encrypted_content"]);
     }

@@ -23,16 +23,18 @@ fn ended(status: &str) -> Event {
     }
 }
 
-/// `events` in the lane shown, a frame drawn after each, a frame apart; what the window shows
-/// at the end.
+/// `events` in the lane shown, frames drawn after each until its words are shown (they are
+/// shown at a pace); what the window shows at the end.
 fn shown(events: &[Event]) -> String {
     let mut app = app();
     let mut term = Term::new(&app);
     let mut now = Instant::now();
     for event in events {
         app.event(event.clone(), now);
-        now += Duration::from_millis(100);
-        term.draw(&mut app, now);
+        for _ in 0..6 {
+            now += Duration::from_millis(100);
+            term.draw(&mut app, now);
+        }
     }
     term.contents()
 }
@@ -178,7 +180,8 @@ fn an_agents_words_are_drawn_only_in_its_own_view() {
     let screen = term.draw(&mut app, now);
     assert!(!screen.contains("The agent writes."), "{screen}");
     app.show("a1");
-    let screen = term.draw(&mut app, now + Duration::from_millis(100));
+    term.draw(&mut app, now + Duration::from_millis(100));
+    let screen = term.draw(&mut app, now + Duration::from_millis(200));
     assert!(screen.contains("The agent writes."), "{screen}");
 }
 
@@ -206,4 +209,81 @@ fn a_new_width_mid_answer_ends_as_the_answer_drawn_at_it() {
         term.draw(&mut app, now + Duration::from_millis(100))
     };
     assert_eq!(draw(true), draw(false));
+}
+
+fn thought(text: &str) -> Event {
+    Event::Writing(Writing::Thought(text.into()))
+}
+
+#[test]
+fn what_the_model_thinks_shows_while_it_thinks_and_is_kept_folded_before_its_answer() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let mut app = app();
+    let mut term = Term::new(&app);
+    let mut now = Instant::now();
+    let mut step = |app: &mut App, term: &mut Term, event: Option<Event>| {
+        if let Some(event) = event {
+            app.event(event, now);
+        }
+        for _ in 0..6 {
+            now += Duration::from_millis(100);
+            term.draw(app, now);
+        }
+        term.draw(app, now)
+    };
+    step(
+        &mut app,
+        &mut term,
+        Some(Event::TaskStarted("plan it".into())),
+    );
+    let screen = step(
+        &mut app,
+        &mut term,
+        Some(thought(
+            "**Weighing the options**\n\nA map keeps it simple.",
+        )),
+    );
+    assert!(screen.contains("Thinking"), "{screen}");
+    assert!(screen.contains("A map keeps it simple."), "{screen}");
+    assert!(screen.contains("ctrl+o to open"), "{screen}");
+    step(&mut app, &mut term, Some(more("Use a map.")));
+    step(&mut app, &mut term, Some(Event::Writing(Writing::Over)));
+    step(
+        &mut app,
+        &mut term,
+        Some(Event::Answer("Use a map.".into())),
+    );
+    let screen = step(&mut app, &mut term, Some(ended("done")));
+    let kept = screen.find("Thought for").expect(&screen);
+    assert!(
+        screen
+            .get(kept..)
+            .unwrap()
+            .starts_with("Thought for Ns · Weighing the options"),
+        "{screen}"
+    );
+    assert!(kept < screen.find("Use a map.").unwrap(), "{screen}");
+    assert!(
+        !screen.contains("A map keeps it simple."),
+        "folded: {screen}"
+    );
+    let ctrl_o = crate::Input::Key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL));
+    app.input(ctrl_o, Instant::now());
+    let screen = step(&mut app, &mut term, None);
+    assert!(screen.contains("A map keeps it simple."), "open: {screen}");
+    assert_eq!(screen.matches("Use a map.").count(), 1, "{screen}");
+}
+
+#[test]
+fn a_reply_asked_again_forgets_what_it_thought() {
+    let screen = shown(&[
+        Event::TaskStarted("plan it".into()),
+        thought("A first try."),
+        Event::Writing(Writing::Again),
+        thought("A second."),
+        more("Done."),
+        Event::Answer("Done.".into()),
+        ended("done"),
+    ]);
+    assert_eq!(screen.matches("Thought for").count(), 1, "{screen}");
 }

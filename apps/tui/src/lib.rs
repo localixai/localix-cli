@@ -24,7 +24,9 @@ mod list;
 mod live;
 mod markdown;
 mod mention;
+mod motion;
 mod opening;
+mod pace;
 mod printable;
 mod questions;
 mod queue;
@@ -42,6 +44,7 @@ mod terminal;
 mod test_support;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+mod thought;
 mod time;
 mod tool_cell;
 mod trace;
@@ -132,8 +135,10 @@ fn attach(start: Start, width: u16, height: u16) -> io::Result<Running> {
         max_lanes,
         commands,
         modes,
+        motion,
     } = start.offer;
     let mut app = App::new(usize::from(width), usize::from(height), commands);
+    app.motion = motion::Motion::of(motion);
     let files = inbox.clone();
     let arrive = move |list| {
         let _ = files.send(Input::Files(list));

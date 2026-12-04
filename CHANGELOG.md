@@ -7,10 +7,24 @@
   key, OpenRouter and other chat completions, servers on your machine), above the working line,
   drawn as the finished answer is: each block that is done goes into the scrollback once, only
   the one still growing is redrawn, at most once a frame, and an unfinished fence, table or
-  `**bold` shows no markup. A finished answer leaves the scrollback exactly as before. Words the
+  `**bold` shows no markup. A block taller than the window (a long program, a list, a quote) goes
+  into the scrollback a line or an item at a time as it grows, so its top is never cut off. A
+  paragraph that names a link by a label (`[text][label]`) waits until the label's address comes,
+  so it prints as a link. Words flow at an even pace a word at a time, at most about a quarter of
+  a second behind the model, whatever bursts the network hands them on in; a row that comes into
+  view comes up from dim, and `Working` has a light passing over it. A line that takes a while (a
+  chart's data, a table's row) shows a row in the shape of what comes, where it will stand; a card
+  is never drawn empty. `"motion": false` in `settings.json` keeps the screen still. A finished
+  answer leaves the scrollback exactly as before. Words the
   model writes before a call stream too; an agent's stream is drawn in its own view; a request
-  asked again starts its words over. The reasoning is never streamed. `llx exec`, `--json` and
-  `llx acp` are unchanged.
+  asked again starts its words over. `llx exec`, `--json` and `llx acp` are unchanged.
+- **What the model thinks, as it thinks.** Where the provider gives a summary of the model's
+  reasoning (Anthropic's models, now asked for it; OpenAI's, now asked for `auto`; OpenRouter's
+  and your own servers' reasoning fields), it shows under `✻ Thinking`, dim, its latest lines,
+  and when the answer begins it is kept above it as `✻ Thought for 6s · ` and its first words.
+  Ctrl-O opens every thought and folds them again. Thoughts are not saved with the session.
+- **An answer with controls taller than the window** shows the part around the control you are
+  on, saying how many rows are above and below.
 - **Answers with cards, figures and controls (Generative Markdown).** The model may answer with
   flowdown's components: a card, a row or a grid of them, a metric, a progress bar, a chart of
   bars, coloured words, and controls (a slider, a field, a switch, boxes and choices, buttons, a
@@ -23,7 +37,10 @@
   terminal draws the cards and figures and is not taught the controls. `widgets` in
   `~/.config/llx/settings.json` chooses what the model is taught: `false` for none, or a list of
   `colors`, `layout`, `figures`, `input`, `forms`, `state`, `logic`, `actions`, `practice`.
-  flowdown 0.3.0 and flowdown-widgets read and work them.
+  A component that holds nothing (a metric, a slider, a `let`) ends with its tag even when the
+  model leaves out its `/>`, and `<let rate = income > 0 ? … />` reads as an assignment, so one
+  such tag no longer takes the rest of the card. flowdown 0.3.1 and flowdown-widgets read and
+  work them.
 
 ## 0.8.0
 

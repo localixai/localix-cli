@@ -36,6 +36,10 @@ impl Words for Watch<'_> {
         self.written.more(text, |event| self.show(event));
     }
 
+    fn thought(&self, text: &str) {
+        self.written.thought(text, |event| self.show(event));
+    }
+
     fn again(&self) {
         self.written.again(|event| self.show(event));
     }

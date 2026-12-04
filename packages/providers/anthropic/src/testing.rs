@@ -102,6 +102,10 @@ impl contracts::chat::Words for Heard {
         self.0.lock().unwrap().push(format!("+{text}"));
     }
 
+    fn thought(&self, text: &str) {
+        self.0.lock().unwrap().push(format!("~{text}"));
+    }
+
     fn again(&self) {
         self.0.lock().unwrap().push("!".into());
     }

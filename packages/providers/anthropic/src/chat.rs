@@ -57,6 +57,7 @@ impl Chat for ChatModel {
         let model = &selection.model().id;
         let shown = |piece: Piece<'_>| match piece {
             Piece::More(text) => request.words.more(text),
+            Piece::Thought(text) => request.words.thought(text),
             Piece::Again => request.words.again(),
         };
         let mut reading = Reading::new(crate::stream::text, &shown);

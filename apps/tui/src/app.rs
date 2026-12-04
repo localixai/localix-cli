@@ -109,6 +109,10 @@ pub(crate) struct App {
     pub(crate) max_lanes: usize,
     /// What the interface sends next: commands and replies, in order.
     pub(crate) outbox: Vec<Out>,
+    /// Whether the live area moves (`motion.rs`), as the person's settings say.
+    pub(super) motion: super::motion::Motion,
+    /// Whether the model's thoughts show folded or open (Ctrl+O).
+    pub(super) thoughts: super::thought::Open,
 }
 
 impl App {
@@ -137,6 +141,8 @@ impl App {
             modes: vec![],
             max_lanes: 8,
             outbox: vec![],
+            motion: super::motion::Motion::default(),
+            thoughts: super::thought::Open::default(),
         }
     }
 

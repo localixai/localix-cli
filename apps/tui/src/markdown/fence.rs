@@ -40,6 +40,7 @@ impl Renderer<'_> {
             .iter()
             .any(|name| language.eq_ignore_ascii_case(name));
         for line in source.lines() {
+            self.part();
             let colour = if diff { changed(line) } else { style::code() };
             self.exact(Line::from(Span::styled(printable(&untabbed(line)), colour)));
         }

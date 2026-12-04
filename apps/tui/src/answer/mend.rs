@@ -43,6 +43,15 @@ pub(super) fn mended(text: &str) -> Cow<'_, str> {
     }
 }
 
+/// The last line of `text` while it is held back as one whose shape its end decides: none inside
+/// a fence, where code is drawn as it comes.
+pub(super) fn held(text: &str) -> Option<&str> {
+    let (body, last) = text.rsplit_once('\n').unwrap_or(("", text));
+    let opening = last.trim_start();
+    let unsure = OPENINGS.iter().any(|open| opening.starts_with(open));
+    (!in_fence(body) && unsure).then_some(opening)
+}
+
 /// Whether the text ends inside a fence: an odd number of lines open or close one.
 fn in_fence(text: &str) -> bool {
     let fences = text.lines().filter(|line| {

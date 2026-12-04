@@ -97,7 +97,9 @@ fn think(body: &mut Value, thinking: Thinking, effort: Effort, limit: u64) {
     };
     match thinking {
         Thinking::Adaptive => {
-            body["thinking"] = json!({"type": "adaptive"});
+            // Summarized: the models that think so show nothing of it by default, and the person
+            // reads it while the model thinks. It costs the same.
+            body["thinking"] = json!({"type": "adaptive", "display": "summarized"});
             body["output_config"] = json!({"effort": effort.wire_name()});
         }
         Thinking::Budget => {

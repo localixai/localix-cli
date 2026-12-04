@@ -226,7 +226,11 @@ fn every_level_gets_room_for_its_thinking_and_the_files_after_it() {
 fn the_level_is_the_effort_a_current_model_thinks_at_and_a_budget_for_an_older_one() {
     let messages = [Message::User("hi".into())];
     let adaptive = sent(&messages, &[], Effort::High, &[]);
-    assert_eq!(adaptive["thinking"], json!({"type": "adaptive"}));
+    // Summarized: the person reads what it thinks while it does.
+    assert_eq!(
+        adaptive["thinking"],
+        json!({"type": "adaptive", "display": "summarized"})
+    );
     assert_eq!(adaptive["output_config"], json!({"effort": "high"}));
     assert!(adaptive.get("tools").is_none());
     let off = selection("m", vec![Effort::Off, Effort::Low], Effort::Off);

@@ -50,6 +50,9 @@ pub(crate) struct Block {
     pub chain: Option<String>,
     /// How its rows are drawn at another width; `None` for rows that read the same at any.
     pub draw: Option<Draw>,
+    /// Its rows are the first of a block that goes on in the next one printed (a long answer's
+    /// block printed as its parts become final): no blank row between the two.
+    pub goes_on: bool,
 }
 
 impl Block {
@@ -62,6 +65,7 @@ impl Block {
             lines: draw(width),
             chain: None,
             draw: Some(Arc::new(draw)),
+            goes_on: false,
         }
     }
 
@@ -85,6 +89,7 @@ impl Block {
             lines,
             chain: self.chain.clone(),
             draw: self.draw.clone(),
+            goes_on: self.goes_on,
         }
     }
 
@@ -92,6 +97,12 @@ impl Block {
     #[must_use]
     pub(crate) fn chained(self, chain: Option<String>) -> Self {
         Self { chain, ..self }
+    }
+
+    /// The block, the first rows of one that goes on in the next printed when `goes_on`.
+    #[must_use]
+    pub(crate) fn going_on(self, goes_on: bool) -> Self {
+        Self { goes_on, ..self }
     }
 }
 
@@ -101,6 +112,7 @@ impl From<Vec<Line<'static>>> for Block {
             lines,
             chain: None,
             draw: None,
+            goes_on: false,
         }
     }
 }
@@ -228,7 +240,10 @@ impl<W: Write> Screen<W> {
     fn grouped(&mut self, blocks: Vec<Block>) -> Vec<Line<'static>> {
         let mut out = vec![];
         for Block {
-            mut lines, chain, ..
+            mut lines,
+            chain,
+            goes_on,
+            ..
         } in blocks
         {
             let joins = self.gap && chain.is_some() && chain == self.group;
@@ -242,7 +257,7 @@ impl<W: Write> Screen<W> {
             out.extend(lines);
             self.gap = chain.is_some();
             self.group = chain;
-            if !self.gap {
+            if !self.gap && !goes_on {
                 out.push(Line::default());
             }
         }

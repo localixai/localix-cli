@@ -2,6 +2,7 @@
 //! whole: every event's deltas, in order. Streamed, a reply the output limit cut off keeps what
 //! its last call wrote; sent whole, that call comes back with `{}` and its text is lost (B7).
 
+use provider_kit::reading::Said;
 use serde_json::{Map, Value, json};
 
 use crate::chat::THOUGHT;
@@ -26,12 +27,19 @@ pub(crate) fn assembled(body: &str) -> Option<Value> {
     Some(whole.completion())
 }
 
-/// The answer's text an event of the stream carries, as it arrives: its content's delta, never
-/// its reasoning.
-pub(crate) fn text(event: &Value) -> Option<&str> {
-    event
-        .pointer("/choices/0/delta/content")
-        .and_then(Value::as_str)
+/// The text an event of the stream carries, as it arrives: its content's delta, the answer's
+/// words, or its reasoning's, from the first field the host writes it in.
+pub(crate) fn text(event: &Value) -> Option<Said<'_>> {
+    let delta = event.pointer("/choices/0/delta")?;
+    let words = delta["content"].as_str().filter(|text| !text.is_empty());
+    let thought = || {
+        THOUGHT
+            .iter()
+            .find_map(|field| delta[*field].as_str().filter(|text| !text.is_empty()))
+    };
+    words
+        .map(Said::Words)
+        .or_else(|| thought().map(Said::Thought))
 }
 
 /// What the events said so far.

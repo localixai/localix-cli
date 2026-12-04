@@ -23,11 +23,7 @@ impl App {
     pub(super) fn on(&mut self, at: usize, event: Event, now: Instant) -> Option<Action> {
         let width = self.width;
         let event = super::here::event(event, self.files.root());
-        if super::writing::closes(&event) {
-            self.close_writing(at);
-            // Another task, or the session gone: the answer worked is left as it is.
-            self.freeze_for(at, &event);
-        }
+        self.before(at, &event, now);
         let view = &mut self.views.sessions[at];
         let block: Block = match event {
             Event::Header(facts) => {
@@ -61,7 +57,7 @@ impl App {
                 outcome,
             } => self.call_ended(at, &call, &name, &label, &outcome, now),
             Event::Writing(writing) => {
-                self.writing(at, writing);
+                self.writing(at, writing, now);
                 return None;
             }
             Event::Answer(text) if !text.trim().is_empty() => self.said_whole(at, text)?,
@@ -135,6 +131,19 @@ impl App {
             self.push(at, block);
         }
         None
+    }
+
+    /// What `event` ends before it is taken: the answer being written, the answer worked; and
+    /// where a model turn begins, from which what it thinks is timed.
+    fn before(&mut self, at: usize, event: &Event, now: Instant) {
+        if matches!(event, Event::TaskStarted(_) | Event::Result { .. }) {
+            self.views.sessions[at].turn = Some(now);
+        }
+        if super::writing::closes(event) {
+            self.close_writing(at);
+            // Another task, or the session gone: the answer worked is left as it is.
+            self.freeze_for(at, event);
+        }
     }
 
     /// `block` ends the transcript of the session at `at`, and is printed now when it is shown.

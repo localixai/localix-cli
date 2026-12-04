@@ -3,6 +3,7 @@
 //! the output limit cut off keeps what its last call wrote: the call's input stays the text it is
 //! when it does not parse, for the tool that can tell what of it is whole (B7).
 
+use provider_kit::reading::Said;
 use serde_json::{Map, Value, json};
 
 /// The message `body`'s events make, as one sent whole; `None` when it holds no event (it is not
@@ -25,12 +26,21 @@ pub(crate) fn assembled(body: &str) -> Option<Value> {
     Some(whole.message())
 }
 
-/// The answer's text an event of the stream carries, as it arrives: a text block's delta, never
-/// a thinking block's.
-pub(crate) fn text(event: &Value) -> Option<&str> {
+/// The text an event of the stream carries, as it arrives: a text block's delta, the answer's
+/// words, or a thinking block's, the summary of its reasoning (empty where the model's thinking
+/// is not shown, and then nothing).
+pub(crate) fn text(event: &Value) -> Option<Said<'_>> {
     let delta = &event["delta"];
-    let text = event["type"] == "content_block_delta" && delta["type"] == "text_delta";
-    text.then(|| delta["text"].as_str()).flatten()
+    if event["type"] != "content_block_delta" {
+        return None;
+    }
+    match delta["type"].as_str() {
+        Some("text_delta") => delta["text"].as_str().map(Said::Words),
+        Some("thinking_delta") => (delta["thinking"].as_str())
+            .filter(|text| !text.is_empty())
+            .map(Said::Thought),
+        Some(_) | None => None,
+    }
 }
 
 /// What the events said so far.

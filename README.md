@@ -102,6 +102,7 @@ What finished goes into the terminal's own scrollback, so scrolling, selecting a
 | <kbd>@</kbd> | Mentions a file of the project; a dragged file or picture is attached |
 | <kbd>←</kbd> | On an empty prompt, lists the sessions in this project |
 | <kbd>Tab</kbd> | On an empty prompt under an answer with controls, goes into it: <kbd>Tab</kbd> and the arrows walk them, <kbd>Space</kbd> presses, <kbd>Esc</kbd> comes back |
+| <kbd>Ctrl</kbd>+<kbd>O</kbd> | Opens what the model thought, shown folded under `✻ Thinking` and kept as one line, and folds it again |
 | <kbd>Esc</kbd>,&nbsp;<kbd>Ctrl</kbd>+<kbd>C</kbd> | Steps back out of what is open; <kbd>Ctrl</kbd>+<kbd>C</kbd> also stops work |
 
 Every key and command: [Using llx](docs/usage.md#in-a-session).

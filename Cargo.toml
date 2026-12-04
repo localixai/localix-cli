@@ -190,10 +190,10 @@ flowschema = { git = "https://github.com/localixai/flowschema", rev = "2294e937c
 # What reads the Markdown a model writes into the tree the interface draws: the lab's library
 # (ARCHITECTURE.md L7), its Rust crate, taken at a release's tag (`rust-v<version>`). No
 # dependency of its own.
-flowdown = { git = "https://github.com/localixai/flowdown", tag = "rust-v0.3.0" }
+flowdown = { git = "https://github.com/localixai/flowdown", tag = "rust-v0.3.1" }
 # The components an answer holds (Generative Markdown), worked as the lab's npm package works them:
 # their state, expressions and what a press does (L7). From flowdown's repository, at its tag.
-flowdown-widgets = { git = "https://github.com/localixai/flowdown", tag = "rust-v0.3.0" }
+flowdown-widgets = { git = "https://github.com/localixai/flowdown", tag = "rust-v0.3.1" }
 serde_json = "1.0.154"
 # Already in the tree through crossterm: the facade the log is written through.
 log = "0.4"

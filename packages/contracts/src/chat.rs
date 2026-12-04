@@ -196,12 +196,16 @@ pub struct Request<'a> {
     pub words: &'a dyn Words,
 }
 
-/// The reply's words as they arrive, for whoever shows them while the model writes (P1): only
-/// its answer's text, never its reasoning or its calls. A provider that reads its reply whole
-/// says nothing here; the completion stays what the request comes to.
+/// The reply's words as they arrive, for whoever shows them while the model writes (P1): its
+/// answer's text, and the summary of its reasoning where the host gives one in words, never its
+/// calls or a sealed reasoning. A provider that reads its reply whole says nothing here; the
+/// completion stays what the request comes to.
 pub trait Words: Send + Sync {
     /// More of the reply's text, after what came before.
     fn more(&self, text: &str);
+    /// More of what the model says of its reasoning, after what came before: it comes before the
+    /// words of the same reply.
+    fn thought(&self, text: &str);
     /// What came of the reply so far is void: the request is asked again from its start (a
     /// retry, a refresh), and its words come again.
     fn again(&self);
@@ -212,6 +216,7 @@ pub struct Unread;
 
 impl Words for Unread {
     fn more(&self, _text: &str) {}
+    fn thought(&self, _text: &str) {}
     fn again(&self) {}
 }
 

@@ -623,13 +623,13 @@ dependencies = [
 
 [[package]]
 name = "flowdown"
-version = "0.3.0"
-source = "git+https://github.com/localixai/flowdown?tag=rust-v0.3.0#84ae2e620d91237b74a7d861ba31338737b80759"
+version = "0.3.1"
+source = "git+https://github.com/localixai/flowdown?tag=rust-v0.3.1#52e2b792c16e50915c24a5edb9fca35cb4b3d7fb"
 
 [[package]]
 name = "flowdown-widgets"
-version = "0.3.0"
-source = "git+https://github.com/localixai/flowdown?tag=rust-v0.3.0#84ae2e620d91237b74a7d861ba31338737b80759"
+version = "0.3.1"
+source = "git+https://github.com/localixai/flowdown?tag=rust-v0.3.1#52e2b792c16e50915c24a5edb9fca35cb4b3d7fb"
 dependencies = [
  "flowdown",
 ]

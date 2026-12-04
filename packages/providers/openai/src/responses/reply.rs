@@ -2,16 +2,23 @@
 //! reports, asked again when a wait may mend it.
 
 use contracts::chat::{ChatError, Completion, Ending, ToolCall, Usage};
+use provider_kit::reading::Said;
 use provider_kit::sse;
 use serde_json::{Value, json};
 
 use super::offer::custom_call;
 
-/// The answer's text an event of the stream carries, as it arrives: an output text's delta, never
-/// a reasoning summary's.
-pub(super) fn text(event: &Value) -> Option<&str> {
-    let text = event["type"] == "response.output_text.delta";
-    text.then(|| event["delta"].as_str()).flatten()
+/// The text an event of the stream carries, as it arrives: an output text's delta, the answer's
+/// words, or a reasoning summary's, its parts a paragraph each.
+pub(super) fn text(event: &Value) -> Option<Said<'_>> {
+    match event["type"].as_str()? {
+        "response.output_text.delta" => event["delta"].as_str().map(Said::Words),
+        "response.reasoning_summary_text.delta" => event["delta"].as_str().map(Said::Thought),
+        "response.reasoning_summary_part.added" if event["summary_index"].as_u64() > Some(0) => {
+            Some(Said::Thought("\n\n"))
+        }
+        _ => None,
+    }
 }
 
 /// The failure a reply of `host` reports before any of it was written, when a wait may mend it:

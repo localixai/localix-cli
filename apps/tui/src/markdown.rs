@@ -10,6 +10,7 @@ mod fence;
 mod forms;
 mod inline;
 mod math;
+mod settled;
 mod table;
 mod tree;
 
@@ -40,7 +41,7 @@ pub(crate) fn blocks(text: &str, width: usize) -> (Vec<Line<'static>>, Vec<Start
     (drawn.rows, drawn.starts)
 }
 
-pub(crate) use components::{drawn, inlines, part};
+pub(crate) use components::{Drawn, drawn, inlines, part};
 
 struct Renderer<'w> {
     width: usize,
@@ -62,6 +63,7 @@ struct Renderer<'w> {
     /// where the first top-level block that holds one begins.
     widgets: Option<&'w mut crate::widgets::Widgets>,
     held: Option<Start>,
+    parts: settled::Parts,
 }
 
 /// The columns a nested block must leave to write in. A quote in a list in a quote would
@@ -98,6 +100,7 @@ impl Renderer<'_> {
             }
             // A top-level block's first row is where it begins (nested ones are part of it).
             self.opening |= matches!(node.kind(), Kind::Document);
+            self.part();
             match source {
                 Some(at) => self.cited(child, at),
                 None => self.block(child),
@@ -110,7 +113,7 @@ impl Renderer<'_> {
         }
     }
 
-    fn block(&mut self, node: Node<'_>) {
+    fn drawn_block(&mut self, node: Node<'_>) {
         let italic = Style::new().add_modifier(Modifier::ITALIC);
         match node.kind() {
             // A formula alone in its paragraph (`$$ … $$` on one line) is set on rows of its own.
@@ -187,18 +190,6 @@ impl Renderer<'_> {
             | Kind::Color { .. }
             | Kind::FootnoteRef => {}
         }
-    }
-
-    /// A row, after the blank row asked for before it.
-    fn emit(&mut self, row: Line<'static>) {
-        let gap = self.gap.take().filter(|_| !self.rows.is_empty());
-        let parted = gap.is_some();
-        self.rows.extend(gap);
-        if std::mem::take(&mut self.opening) {
-            let row = self.rows.len();
-            self.starts.push(Start { row, parted });
-        }
-        self.rows.push(row);
     }
 
     fn rule(&mut self) {
@@ -327,6 +318,7 @@ impl Renderer<'_> {
             if index > 0 && loose {
                 self.blank();
             }
+            self.part();
             let (mut marker, mut style) = marker(index);
             // A task's box stands where the bullet would, after a number.
             let task = if let Kind::Item(task) = item.kind() {

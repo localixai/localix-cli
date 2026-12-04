@@ -28,6 +28,17 @@ pub(crate) fn code() -> Style {
     Style::new().fg(Color::Cyan)
 }
 
+/// `style` with a mark the terminal never draws (blinking, which `put` does not write): what is
+/// marked is found again in the rows drawn, as the control the keyboard is on.
+pub(crate) fn marked(style: Style) -> Style {
+    style.add_modifier(Modifier::SLOW_BLINK)
+}
+
+/// Whether `style` holds the mark of `marked`.
+pub(crate) fn is_marked(style: Style) -> bool {
+    style.add_modifier.contains(Modifier::SLOW_BLINK)
+}
+
 /// Whether colour goes to a stream: `CLICOLOR_FORCE` wins, then `NO_COLOR` and `TERM=dumb` turn it
 /// off, then a terminal turns it on.
 fn colour(terminal: bool, var: &dyn Fn(&str) -> Option<String>) -> bool {

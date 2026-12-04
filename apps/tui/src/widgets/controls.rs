@@ -13,8 +13,9 @@ use super::{Control, Key, Widgets, draw, parts};
 use crate::style;
 use crate::wrap::wrap;
 
+/// What the keyboard is on: in the focus colour, marked so a tall answer can be shown around it.
 pub(super) fn focus() -> Style {
-    style::code()
+    style::marked(style::code())
 }
 
 fn pressing(key: Key) -> bool {

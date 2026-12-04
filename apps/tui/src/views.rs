@@ -65,6 +65,10 @@ pub(crate) struct SessionView {
     pub tasks: usize,
     /// What only a lane has: the person's entries and what the task reads; `None` for an agent.
     pub lane: Option<Box<LaneState>>,
+    /// When the model's turn running began: the task's start, or the last call's end.
+    pub turn: Option<Instant>,
+    /// What the model says of its reasoning, while it thinks (`thought.rs`).
+    pub thinking: Option<super::thought::Thought>,
     /// The answer the model is writing, while it does (`writing.rs`).
     pub writing: Option<super::answer::Answer>,
     /// The last answer, while the person works the controls it ended with (`answer/worked.rs`).

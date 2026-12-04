@@ -4,6 +4,9 @@ use ratatui::text::Line;
 
 use super::*;
 
+/// The live area of a tall window: every test answer fits in it, but where one says it does not.
+const ROOM: usize = 400;
+
 /// An answer of every kind of block a model writes, a blank line between each.
 const KINDS: &str = "## How a hash map works
 
@@ -104,7 +107,27 @@ fn streamed(
     step: usize,
     width: usize,
 ) -> (Vec<Line<'static>>, Vec<Vec<Line<'static>>>) {
-    let mut answer = Answer::default();
+    streamed_in(text, step, width, ROOM)
+}
+
+/// As `streamed`, with a live area of `room` rows.
+fn streamed_in(
+    text: &str,
+    step: usize,
+    width: usize,
+    room: usize,
+) -> (Vec<Line<'static>>, Vec<Vec<Line<'static>>>) {
+    streamed_as(Answer::default(), text, step, width, room)
+}
+
+/// As `streamed_in`, from `answer`.
+fn streamed_as(
+    mut answer: Answer,
+    text: &str,
+    step: usize,
+    width: usize,
+    room: usize,
+) -> (Vec<Line<'static>>, Vec<Vec<Line<'static>>>) {
     let mut printed = vec![];
     let mut lives = vec![];
     let start = Instant::now();
@@ -113,9 +136,11 @@ fn streamed(
     for piece in chars.chunks(step) {
         answer.more(&piece.iter().collect::<String>());
         now += Duration::from_millis(100);
-        if let Some(block) = answer.frame(width, now, Some(start)) {
+        if let Some(block) = answer.frame(width, room, now, Some(start)) {
             printed.extend(block.lines);
-            printed.push(Line::default());
+            if !block.goes_on {
+                printed.push(Line::default());
+            }
         }
         lives.push(answer.live().to_vec());
     }
@@ -155,7 +180,7 @@ fn every_block_but_the_last_is_printed_while_it_grows() {
     let text = "First paragraph.\n\nSecond paragraph.\n\nThird, still growing";
     let mut answer = Answer::default();
     answer.more(text);
-    let printed = answer.frame(80, Instant::now(), None).unwrap();
+    let printed = answer.frame(80, ROOM, Instant::now(), None).unwrap();
     let rows: Vec<String> = printed.lines.iter().map(ToString::to_string).collect();
     assert_eq!(rows, ["First paragraph.", "", "Second paragraph."]);
     let live: Vec<String> = answer.live().iter().map(ToString::to_string).collect();
@@ -167,15 +192,15 @@ fn it_is_drawn_again_once_a_frame_at_most() {
     let mut answer = Answer::default();
     let now = Instant::now();
     answer.more("One.\n\nTwo");
-    answer.frame(80, now, Some(now));
+    answer.frame(80, ROOM, now, Some(now));
     answer.more(".\n\nThree");
     assert!(
         answer
-            .frame(80, now + Duration::from_millis(10), Some(now))
+            .frame(80, ROOM, now + Duration::from_millis(10), Some(now))
             .is_none()
     );
     assert_eq!(answer.live()[0].to_string(), "Two");
-    let printed = answer.frame(80, now + FRAME, Some(now)).unwrap();
+    let printed = answer.frame(80, ROOM, now + FRAME, Some(now)).unwrap();
     assert_eq!(printed.lines[0].to_string(), "Two.");
 }
 
@@ -184,9 +209,9 @@ fn a_new_width_prints_it_again_from_the_top_at_that_width() {
     let text = "A first paragraph long enough to wrap at a narrow width.\n\nThe second.\n\nThird";
     let mut answer = Answer::default();
     answer.more(text);
-    answer.frame(80, Instant::now(), None);
+    answer.frame(80, ROOM, Instant::now(), None);
     answer.replayed();
-    let again = answer.frame(20, Instant::now(), None).unwrap();
+    let again = answer.frame(20, ROOM, Instant::now(), None).unwrap();
     let (mut rows, starts) = markdown::blocks(text, 20);
     rows.truncate(starts[2].row - 1);
     assert_eq!(again.lines, rows);
@@ -212,11 +237,11 @@ fn an_unfinished_fence_table_or_bold_never_shows_its_markup() {
 fn words_asked_again_start_over_and_say_whether_any_were_printed() {
     let mut answer = Answer::default();
     answer.more("Half");
-    answer.frame(80, Instant::now(), None);
+    answer.frame(80, ROOM, Instant::now(), None);
     assert!(!answer.again(), "nothing printed: the live rows go");
     assert!(answer.live().is_empty());
     answer.more("One.\n\nTwo");
-    answer.frame(80, Instant::now(), None);
+    answer.frame(80, ROOM, Instant::now(), None);
     assert!(answer.again(), "a block printed stays in the scrollback");
 }
 
@@ -226,11 +251,162 @@ fn words_that_come_after_a_frames_first_look_wait_for_the_next_frame() {
     // never in an update of their own.
     let (mut answer, now) = (Answer::default(), Instant::now());
     answer.more("One");
-    answer.frame(80, now, Some(now));
-    answer.frame(80, now + FRAME, Some(now));
+    answer.frame(80, ROOM, now, Some(now));
+    answer.frame(80, ROOM, now + FRAME, Some(now));
     answer.more(" two");
-    answer.frame(80, now + FRAME + Duration::from_millis(30), Some(now));
+    answer.frame(80, ROOM, now + FRAME + Duration::from_millis(30), Some(now));
     assert_eq!(answer.live()[0].to_string(), "One");
-    answer.frame(80, now + FRAME * 2, Some(now));
+    answer.frame(80, ROOM, now + FRAME * 2, Some(now));
     assert_eq!(answer.live()[0].to_string(), "One two");
+}
+
+/// A block taller than the live area: a long program, a long list, a long quote.
+fn tall() -> Vec<String> {
+    let code = (1..=40)
+        .map(|n| format!("let x{n} = {n};\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let list = (1..=30).map(|n| format!("- item {n}, said in a few words\n"));
+    let list = list.collect::<Vec<_>>().concat();
+    let quote = (1..=30).map(|n| format!("> line {n} of a quote\n>\n"));
+    let quote = quote.collect::<Vec<_>>().concat();
+    let numbered = (1..=14)
+        .map(|n| format!("{n}. step {n}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    vec![
+        format!("Before.\n\n```rust\n{code}```\n\nAfter."),
+        format!("A list:\n\n{list}\nAfter."),
+        format!("{quote}\nAfter."),
+        format!("```rust\n{code}```"),
+        format!("Steps:\n\n{numbered}\nAfter."),
+    ]
+}
+
+#[test]
+fn a_block_taller_than_the_live_area_is_printed_as_its_parts_settle() {
+    let room = 8;
+    for text in tall() {
+        for step in [1, 5, 40] {
+            let (printed, lives) = streamed_in(&text, step, 80, room);
+            assert_eq!(printed, whole(&text, 80), "pieces of {step}: {text}");
+            let most = lives.iter().map(Vec::len).max().unwrap_or(0);
+            assert!(most <= room, "{most} live rows, pieces of {step}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_link_named_before_its_label_is_defined_prints_as_a_link() {
+    let text = "See [the guide][g] and [docs] for more.\n\nA second paragraph.\n\n\
+                [g]: https://a.example/guide\n[docs]: https://a.example/docs\n";
+    for step in [1, 4, 30] {
+        let (printed, _) = streamed(text, step, 80);
+        assert_eq!(printed, whole(text, 80), "pieces of {step}");
+    }
+}
+
+#[test]
+fn a_link_never_defined_is_held_no_longer_than_the_live_area_holds() {
+    let lines = (1..=20)
+        .map(|n| format!("Paragraph {n}.\n\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let text = format!("See [the guide][g].\n\n{lines}The end.");
+    let (printed, lives) = streamed_in(&text, 6, 80, 8);
+    assert_eq!(printed, whole(&text, 80));
+    assert!(lives.iter().all(|live| live.len() <= 8));
+}
+
+#[test]
+fn a_tight_list_made_loose_after_it_filled_the_live_area_loses_no_words() {
+    // Its first items were printed tight, before a blank line made the list loose: they stay so,
+    // the rest drawn loose. Every item is printed once, in its order.
+    let items = (1..=14)
+        .map(|n| format!("- item {n}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let text = format!("{items}\n- the last, after a blank\n\nAfter.");
+    let (printed, _) = streamed_in(&text, 3, 80, 8);
+    let words: Vec<String> = (printed.iter().map(ToString::to_string))
+        .filter(|row| !row.is_empty())
+        .collect();
+    let all: Vec<String> = (whole(&text, 80).iter().map(ToString::to_string))
+        .filter(|row| !row.is_empty())
+        .collect();
+    assert_eq!(words, all);
+}
+
+/// An answer with a card whose chart's data is written slowly.
+const CARD: &str = "The plan.\n\n<state pods={12} />\n\n<card>\n<metric label=\"Pods\" value={pods} />\n\
+<chart type=\"bar\" data={[{label: \"a\", value: 3}, {label: \"b\", value: 5}, {label: \"c\", value: 2}]} />\n\
+<slider bind=\"pods\" min=1 max=40 label=\"Pods\" />\n</card>\n\nDone.";
+
+#[test]
+fn shown_at_a_pace_with_its_stand_ins_it_still_ends_as_the_whole_answer_draws() {
+    let mut texts = vec![KINDS.to_owned(), FORMS.to_owned(), CARD.to_owned()];
+    texts.extend(tall());
+    for text in &texts {
+        for step in [2, 9, 60] {
+            let (printed, _) = streamed_as(Answer::paced(), text, step, 80, 12);
+            assert_eq!(printed, whole(text, 80), "pieces of {step}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_line_held_back_a_while_shows_a_stand_in_where_it_will_be_and_a_card_no_empty_frame() {
+    let mut answer = Answer::paced();
+    let start = Instant::now();
+    let mut now = start;
+    let mut frame = |answer: &mut Answer, text: &str, wait: u64| {
+        answer.more(text);
+        for _ in 0..wait {
+            now += FRAME;
+            answer.frame(60, 40, now, Some(start));
+        }
+        answer
+            .live_at(now, Motion::Off)
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+    };
+    let rows = frame(&mut answer, "Plan.\n\n<card>\n", 8);
+    assert!(
+        rows.iter().any(|row| row.starts_with("│ ━")),
+        "a stand-in in the card: {rows:?}"
+    );
+    let rows = frame(
+        &mut answer,
+        "<metric label=\"Pods\" value={4} />\n<chart data={[1, ",
+        1,
+    );
+    assert!(
+        !rows.iter().any(|row| row.contains('▃')),
+        "too soon for one: {rows:?}"
+    );
+    let rows = frame(&mut answer, "2, 3", 6);
+    assert!(
+        rows.iter().any(|row| row.starts_with("│ ▃▅▂")),
+        "the chart's: {rows:?}"
+    );
+    assert!(rows.iter().any(|row| row.contains("Pods")), "{rows:?}");
+}
+
+#[test]
+fn a_row_new_in_view_comes_up_from_dim() {
+    use ratatui::style::Modifier;
+    let mut answer = Answer::paced();
+    let start = Instant::now();
+    answer.more("One word");
+    answer.frame(60, 40, start, Some(start));
+    let dim = |rows: Vec<Line<'static>>| {
+        rows[0]
+            .spans
+            .iter()
+            .all(|span| span.style.add_modifier.contains(Modifier::DIM))
+    };
+    assert!(dim(answer.live_at(start, Motion::On)));
+    assert!(!dim(answer.live_at(start + crate::motion::FADE, Motion::On)));
+    assert!(!dim(answer.live_at(start, Motion::Off)));
 }

@@ -31,6 +31,21 @@ fn a_slider_moved_with_the_arrows_changes_what_the_card_says() {
     assert!(!w.key(Key::Right), "past its end it does not move");
 }
 
+/// A card as a model wrote it: a `let` as an assignment, with a `>` in its expression.
+const ASSIGNED: &str = "<state income={4000} spent={3000} />\n\n<card>\n<let saved = income - spent />\n\
+<let rate = income > 0 ? saved / income * 100 : 0 />\n<metric label=\"Saved\" value={saved} />\n\
+<slider bind=\"spent\" min=0 max=4000 label=\"Spent\" />\n\nRate: {rate}%\n\n\
+<button send=\"plan\">Send it</button>\n</card>\n";
+
+#[test]
+fn a_let_written_as_an_assignment_keeps_the_rest_of_the_card() {
+    let mut w = Widgets::default();
+    let rows = drawn(ASSIGNED, 60, &mut w);
+    assert!(has(&rows, "Rate: 25%"), "{rows:#?}");
+    assert!(has(&rows, "1000") && has(&rows, "Send it"), "{rows:#?}");
+    assert!(w.has_controls());
+}
+
 #[test]
 fn every_row_of_a_card_stays_within_the_width() {
     let mut w = Widgets::default();

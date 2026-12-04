@@ -1179,6 +1179,9 @@ impl contracts::chat::Words for Reading {
     fn more(&self, text: &str) {
         self.0.lock().unwrap().push(format!("words {text}"));
     }
+    fn thought(&self, text: &str) {
+        self.0.lock().unwrap().push(format!("thought {text}"));
+    }
     fn again(&self) {
         self.0.lock().unwrap().push("again".into());
     }

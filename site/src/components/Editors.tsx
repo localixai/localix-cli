@@ -3,7 +3,7 @@ import './Editors.css';
 
 const CLIENTS = [
   ['Zed', 'Add a custom external agent.', 'zed'],
-  ['VS Code', 'Connect through the ACP Client extension.', 'vs-code'],
+  ['VS Code', 'Localix Code for VS Code, or the ACP Client extension.', 'vs-code'],
   ['Any ACP client', 'Configure a stdio agent, or try it with acpx.', 'check-the-connection-without-an-editor'],
 ] as const;
 

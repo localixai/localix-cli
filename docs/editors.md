@@ -44,9 +44,34 @@ agent's entry. ACP v1 works without an experimental feature flag.
 
 ## VS Code
 
-Use the [ACP Client extension](https://marketplace.visualstudio.com/items?itemName=formulahendry.acp-client)
-(`formulahendry.acp-client`). This adds a separate ACP panel; `llx` is not registered as a
-Copilot agent or an MCP server.
+### Localix Code for VS Code
+
+[Localix Code for VS Code](https://github.com/localixai/localix-code/releases) is the lab's own
+chat for VS Code, Cursor and Windsurf. It runs agents through
+[localixd](https://localixd.localix.ai), which it downloads and checks by signature on first use.
+
+1. Take `code-<version>.vsix` from the newest `vscode-v` release and run
+   **Extensions: Install from VSIX…**.
+2. Add `llx` to localixd's agents. Put this entry in `~/.localixd/harnesses.toml` (create the file
+   if it is not there):
+
+   ```toml
+   [[harness]]
+   id = "llx"
+   name = "Localix CLI"
+   argv = ["llx", "acp"]
+   requires = [{ command = "llx" }]
+   ```
+
+   If `llx` is not on the daemon's `PATH`, put its absolute path (`command -v llx`) first in
+   `argv`.
+3. Open the Localix Code view and pick **Localix CLI** in the chat's agent menu.
+
+### ACP Client
+
+The [ACP Client extension](https://marketplace.visualstudio.com/items?itemName=formulahendry.acp-client)
+(`formulahendry.acp-client`) starts `llx acp` itself, without localixd. It adds a separate ACP
+panel; `llx` is not registered as a Copilot agent or an MCP server.
 
 1. Install **ACP Client** from VS Code's Extensions view.
 2. Run **Preferences: Open User Settings (JSON)**. Merge this into your settings:

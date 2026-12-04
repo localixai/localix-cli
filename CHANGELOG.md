@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `/model`'s row of providers, wider than the window, wraps between providers: a provider and
+  its count of models stay on one line.
+
 ## 0.9.0
 
 - **The answer shows as the model writes it.** In a session the words arrive on screen while the

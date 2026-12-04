@@ -267,3 +267,55 @@ fn a_group_with_no_rows_is_its_sections_note() {
         "{shown}"
     );
 }
+
+/// A row of tabs wider than the window wraps between tabs: a provider and its count stay on one
+/// line ("Z.AI" above and "24" below read as two things).
+#[test]
+fn a_tab_never_wraps_between_its_name_and_its_count() {
+    let names = [
+        "OpenAI",
+        "Anthropic",
+        "Google",
+        "OpenRouter",
+        "DeepSeek",
+        "Moonshot AI",
+        "Z.AI",
+    ];
+    let rows: Vec<(String, String)> = names
+        .iter()
+        .map(|name| (format!("{name} model"), String::new()))
+        .collect();
+    let groups = names
+        .iter()
+        .map(|name| Group {
+            name: (*name).into(),
+            rows: 1,
+            section: "Cloud".into(),
+        })
+        .collect();
+    let asked = Asked::ChooseAdjustable {
+        title: "Model".into(),
+        adjustments: vec![Adjustment::default(); rows.len()],
+        options: rows,
+        marked: Some(0),
+        groups,
+    };
+    for width in 40..100 {
+        let mut app = App::new(width, 40, vec![]);
+        app.asked(1, "", asked.clone(), Instant::now());
+        let shown = screen(&mut app);
+        for line in shown.lines() {
+            let line = line.trim();
+            assert!(
+                line.parse::<u32>().is_err(),
+                "a count alone at {width}:\n{shown}"
+            );
+            for name in names {
+                assert!(
+                    !line.ends_with(name),
+                    "{name} without its count at {width}:\n{shown}"
+                );
+            }
+        }
+    }
+}

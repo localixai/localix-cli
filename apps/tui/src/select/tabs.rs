@@ -22,7 +22,7 @@ use ratatui::text::{Line, Span};
 
 use crate::printable::printable;
 use crate::style;
-use crate::wrap::wrap;
+use crate::wrap::{NO_BREAK, wrap};
 
 pub(super) struct Tabs {
     names: Vec<String>,
@@ -120,10 +120,16 @@ impl Tabs {
                 }
             }
             let count = listed.iter().filter(|row| rows.contains(row)).count();
-            let name = printable(name);
+            // One tab is one word to the wrap: a row too narrow breaks between tabs, never
+            // between a provider and its count.
+            let tab = format!("{} {count}", printable(name));
+            let tab: String = tab
+                .chars()
+                .map(|c| if c == ' ' { NO_BREAK } else { c })
+                .collect();
             line.spans.push(match at == self.at {
-                true => Span::styled(format!("[{name} {count}]"), style::bold()),
-                false => Span::styled(format!("{name} {count}"), style::dim()),
+                true => Span::styled(format!("[{tab}]"), style::bold()),
+                false => Span::styled(tab, style::dim()),
             });
         }
         lines.extend(wrap(&line, width, &indent, &indent));

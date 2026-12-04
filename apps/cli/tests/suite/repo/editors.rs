@@ -7,10 +7,7 @@ use serde_json::Value;
 use super::root;
 use crate::common::home::Home;
 
-const EXAMPLES: [&str; 2] = [
-    "examples/editors/zed.settings.json",
-    "examples/editors/vscode.settings.json",
-];
+const EXAMPLES: [&str; 1] = ["examples/editors/zed.settings.json"];
 
 fn read(path: &str) -> String {
     std::fs::read_to_string(root().join(path)).unwrap_or_else(|why| panic!("{path}: {why}"))

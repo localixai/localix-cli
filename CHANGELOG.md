@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0
+
 - **The answer shows as the model writes it.** In a session the words arrive on screen while the
   model is still writing (Anthropic's Messages, OpenAI's Responses with a ChatGPT sign-in or a
   key, OpenRouter and other chat completions, servers on your machine), above the working line,

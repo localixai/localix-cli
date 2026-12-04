@@ -36,12 +36,12 @@
 
 <p align="center">
   <a href="https://cli.localix.ai">
-    <img src="docs/assets/demo.gif" alt="llx at a terminal, every step a real run on Claude Haiku 5.5: the model's thought shows above an answer that streams in with a cluster planner, its slider and switch worked from the keyboard and its button sending the plan back; a model is picked, a failing test is fixed, answers are drawn with steps, tabs, a table and a formula, two agents work in parallel" width="880">
+    <img src="docs/assets/demo.gif" alt="llx at a terminal, every step a real run: /model goes through the providers signed in to (OpenAI, Anthropic, Google, OpenRouter, DeepSeek, Moonshot AI, Z.AI) and picks Claude Haiku 5.5; its thought shows above an answer that streams in with a cluster planner, its slider and switch worked from the keyboard and its button sending the plan back; a failing test is fixed, answers are drawn with steps, tabs, a table and a formula, two agents work in parallel" width="880">
   </a>
 </p>
 
 <p align="center">
-  <sub>Every step a real run on Claude Haiku 5.5: any model · a fix · answers · agents · a decision · a ship check. It plays on <a href="https://cli.localix.ai">cli.localix.ai</a> too, by chapter, where it can be paused and copied from.</sub>
+  <sub>Every step a real run: any provider and model · a fix · answers · agents · a decision · a ship check. It plays on <a href="https://cli.localix.ai">cli.localix.ai</a> too, by chapter, where it can be paused and copied from.</sub>
 </p>
 
 ## Quick start

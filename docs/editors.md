@@ -1,8 +1,9 @@
 # Use llx in your editor
 
 Run the same Localix CLI agent in Zed, VS Code or any client that can start an Agent Client
-Protocol (ACP) agent. The editor launches `llx acp` directly; there is no daemon, port or relay
-to set up.
+Protocol (ACP) agent. Zed and other ACP clients launch `llx acp` directly, with no daemon, port
+or relay to set up; in VS Code, Localix Code starts it through localixd, which it installs
+itself.
 
 ## Before connecting
 
@@ -44,54 +45,27 @@ agent's entry. ACP v1 works without an experimental feature flag.
 
 ## VS Code
 
-### Localix Code for VS Code
-
-[Localix Code for VS Code](https://github.com/localixai/localix-code/releases) is the lab's own
+Use [Localix Code for VS Code](https://github.com/localixai/localix-code/releases), the lab's own
 chat for VS Code, Cursor and Windsurf. It runs agents through
 [localixd](https://localixd.localix.ai), which it downloads and checks by signature on first use.
 
 1. Take `code-<version>.vsix` from the newest `vscode-v` release and run
    **Extensions: Install from VSIX…**.
-2. Add `llx` to localixd's agents. Put this entry in `~/.localixd/harnesses.toml` (create the file
-   if it is not there):
+2. Open the Localix Code view and run **Localix Code: Manage Agents** from the Command Palette
+   (or press its button in the view's title bar).
+3. Under **Add by command**, type `Localix CLI` as the name and `llx acp` as the command, then
+   press **Add** or Return.
 
-   ```toml
-   [[harness]]
-   id = "llx"
-   name = "Localix CLI"
-   argv = ["llx", "acp"]
-   requires = [{ command = "llx" }]
-   ```
+   ![The Agents page of Localix Code for VS Code: under Add by command, the name Localix CLI and the command llx acp](assets/vscode-add-by-command.png)
 
-   If `llx` is not on the daemon's `PATH`, put its absolute path (`command -v llx`) first in
-   `argv`.
-3. Open the Localix Code view and pick **Localix CLI** in the chat's agent menu.
+   If `llx` is not on the daemon's `PATH`, type its absolute path (`command -v llx`) in place of
+   `llx`.
+4. **Localix CLI** joins the agents on this machine. Pick it in the chat's agent menu and send the
+   first prompt.
 
-### ACP Client
+   ![Localix CLI in the list of agents on this machine, with a button to remove it](assets/vscode-agent-added.png)
 
-The [ACP Client extension](https://marketplace.visualstudio.com/items?itemName=formulahendry.acp-client)
-(`formulahendry.acp-client`) starts `llx acp` itself, without localixd. It adds a separate ACP
-panel; `llx` is not registered as a Copilot agent or an MCP server.
-
-1. Install **ACP Client** from VS Code's Extensions view.
-2. Run **Preferences: Open User Settings (JSON)**. Merge this into your settings:
-
-   ```json
-   {
-     "acp.agents": {
-       "Localix CLI": {
-         "command": "/absolute/path/to/llx",
-         "args": ["acp"]
-       }
-     },
-     "acp.autoApprovePermissions": "ask",
-     "acp.logTraffic": false
-   }
-   ```
-
-3. Open the **ACP Client** view in the Activity Bar and select **Localix CLI**, or run
-   **ACP: Connect to Agent** from the Command Palette. Open a folder before sending the first
-   prompt.
+The agent is kept in `~/.localixd/harnesses.toml`, and the trash button takes it out again.
 
 ## Check the connection without an editor
 

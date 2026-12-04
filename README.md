@@ -117,7 +117,7 @@ reasoning level, offers `/init`, `/diff`, `/status`, `/usage` and `/mode`, and s
 llx starts as child sessions. No daemon or editor-specific build is needed.
 
 - **Zed:** add a custom external agent and set its command to the path to `llx`, arguments `acp`.
-- **VS Code:** add `llx` under `acp.agents` in the ACP Client extension.
+- **VS Code:** in Localix Code for VS Code, open Manage Agents and add `llx acp` under Add by command.
 - **Terminal:** test the connection with `npx --yes acpx@0.22.0 --agent 'llx acp' exec 'Summarize this project'`.
 
 [Editor setup and copyable settings](docs/editors.md) · [ACP reference](docs/reference.md#llx-acp)

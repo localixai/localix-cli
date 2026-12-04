@@ -36,7 +36,7 @@
 
 <p align="center">
   <a href="https://cli.localix.ai">
-    <img src="docs/assets/demo.gif" alt="llx at a terminal, every step a real run on Claude Haiku 5.5: an answer streams in with a cluster planner, its slider and switch worked from the keyboard and its button sending the plan back; a model is picked, a failing test is fixed, answers are drawn with steps, tabs, a table and a formula, two agents work in parallel" width="880">
+    <img src="docs/assets/demo.gif" alt="llx at a terminal, every step a real run on Claude Haiku 5.5: the model's thought shows above an answer that streams in with a cluster planner, its slider and switch worked from the keyboard and its button sending the plan back; a model is picked, a failing test is fixed, answers are drawn with steps, tabs, a table and a formula, two agents work in parallel" width="880">
   </a>
 </p>
 

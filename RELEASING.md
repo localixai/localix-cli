@@ -49,7 +49,8 @@ A version with a suffix (`v1.0.0-rc.1`) is published as a prerelease, which `ins
    `ghcr.io/localixai/localix-cli:X.Y.Z-amd64` and `-arm64`; then both joined under `X.Y.Z` (and `latest`,
    but for a prerelease). The package is public, as the repository is (an anonymous `docker pull`
    works).
-6. **major**, for a version without a suffix: the major tag (`v0` for `0.x.y`) moves to the
+6. **npm**, for a version without a suffix (`npm.yml`, below).
+7. **major**, for a version without a suffix: the major tag (`v0` for `0.x.y`) moves to the
    released commit, so `uses: localixai/localix-cli@v0` follows the releases. It starts no workflow. The
    workflow's token cannot move it onto a commit whose `.github/workflows` differ from `main`'s
    (when `main` gained a workflow change after the tag); the job then fails with the two `git`
@@ -64,6 +65,25 @@ A version with a suffix (`v1.0.0-rc.1`) is published as a prerelease, which `ins
 `localix-cli-<target>.tar.gz`, with `llx` at their top, or both break. After a release that changes the
 archives, their targets or the image, try each once (`mise`, `cargo binstall`, the image) on a
 clean machine.
+
+## npm
+
+`.github/workflows/npm.yml` publishes `@localix-ai/llx`, a Node launcher (`npm/llx/`), and four
+platform packages `@localix-ai/llx-<os>-<arch>` (`npm/platform/`), each holding the executable of
+the release's archive for it. It downloads the archives from the GitHub release, checks with
+`gh attestation verify` that this repository's release workflow built them, then
+`scripts/npm-pack` checks them against `SHA256SUMS` and packs, and `scripts/npm-smoke` installs
+the tarballs with no registry and runs them on macOS and Linux. The platform packages are
+published before the launcher, with provenance, with the organisation secret `NPM_TOKEN`; a
+package npm has at that version already is skipped, so a failed run can run again. For a version
+released before the workflow existed, or to run again:
+
+```bash
+gh workflow run npm.yml --ref main -f version=X.Y.Z -f publish=true
+```
+
+Locally, with the release's archives and `SHA256SUMS` in a folder:
+`scripts/npm-pack X.Y.Z <folder> <out>` and `scripts/npm-smoke X.Y.Z <out>`.
 
 ## The GitHub Marketplace
 

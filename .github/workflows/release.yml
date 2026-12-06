@@ -2,8 +2,8 @@ name: release
 
 # A pushed tag vX.Y.Z (RELEASING.md) tests the tagged commit, builds the archives on each platform
 # and publishes them as the GitHub release vX.Y.Z, with the CHANGELOG section as its notes; then
-# the image of the release, and the action's major tag moved to it. A tag with a suffix
-# (v1.0.0-rc.1) becomes a prerelease, so `releases/latest` (install.sh) skips it.
+# the npm packages (npm.yml), the image of the release, and the action's major tag moved to it. A
+# tag with a suffix (v1.0.0-rc.1) becomes a prerelease, so `releases/latest` (install.sh) skips it.
 on:
   push:
     tags: ["v*.*.*"]
@@ -176,6 +176,23 @@ jobs:
           # shellcheck disable=SC2086 # prerelease is one flag or nothing
           gh release create "$GITHUB_REF_NAME" dist/* \
             --verify-tag --title "llx $VERSION" --notes-file notes.md $prerelease
+
+  # The npm packages of the release, `npx @localix-ai/llx` (npm.yml), from the archives just
+  # published; a prerelease is not published to npm.
+  npm:
+    name: npm
+    needs: [check, publish]
+    if: ${{ !contains(needs.check.outputs.version, '-') }}
+    permissions:
+      contents: read
+      attestations: read
+      id-token: write
+    uses: ./.github/workflows/npm.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+      publish: true
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   # The image of the release, ghcr.io/<owner>/<repository>:<version> (scripts/image/Dockerfile): each
   # architecture built on its own runner from the archive the release ships, checked, pushed under

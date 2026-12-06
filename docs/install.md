@@ -5,6 +5,7 @@ version see the [README](../README.md#quick-start).
 
 - [The install script](#the-install-script)
 - [Updating](#updating)
+- [npm](#npm)
 - [Other ways](#other-ways)
 - [Signing in](#signing-in)
 
@@ -33,6 +34,22 @@ If you installed with the script, run `llx --update` from a shell outside the se
 It checks the downloaded archive before replacing the binary. If you used a custom
 `LLX_INSTALL_DIR`, set it again for the update. On versions without `--update`, run the
 install script again. If you installed with a package manager, update through that tool.
+
+## npm
+
+With Node 18 or later, the same release runs from npm:
+
+```bash
+npx @localix-ai/llx --version
+npm i -g @localix-ai/llx
+```
+
+The package `@localix-ai/llx` puts `llx` on your `PATH` and runs the release's own executable,
+which npm installs from the one platform package that fits (`@localix-ai/llx-<os>-<arch>`, macOS
+or Linux with glibc, arm64 or x64); no install script runs. Leaving out optional dependencies
+(`--omit=optional`) leaves the executable out too. Update it with
+`npm i -g @localix-ai/llx@latest`: `llx --update` updates only a binary the install script put in
+place.
 
 ## Other ways
 

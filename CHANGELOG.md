@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **llx on npm.** `npx @localix-ai/llx` or `npm i -g @localix-ai/llx` runs the release's own
+  executable on macOS and Linux (glibc), arm64 or x64, from a platform package npm picks; no
+  install script runs. Each release publishes them, with provenance, after the GitHub release.
 - `/model`'s row of providers, wider than the window, wraps between providers: a provider and
   its count of models stay on one line.
 

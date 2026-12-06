@@ -1,0 +1,111 @@
+#!/bin/sh
+# Builds the npm packages of one release from its archives (RELEASING.md, "npm"):
+#
+#   scripts/npm-pack <version> <release-dir> [<out-dir>]
+#
+# <release-dir> holds what the GitHub release vX.Y.Z ships: `SHA256SUMS` and the four
+# `localix-cli-<target>.tar.gz` of macOS and Linux on arm64 and x86_64. Every archive is checked
+# against SHA256SUMS before anything is packed; a mismatch packs nothing (where each archive was
+# built is checked by the workflow, `gh attestation verify`). Then four platform packages
+# `@localix-ai/llx-<os>-<arch>` (npm/platform/: the archive's executable as it is, with `os`,
+# `cpu` and, on Linux, `libc`) and the package `@localix-ai/llx` (npm/llx/: the launcher, with the
+# four as optional dependencies of the same version) are packed into <out-dir> (default
+# <release-dir>/npm), platform packages first. No package has an install script.
+# Needs tar, npm and sha256sum or shasum. Exit 0: five tarballs; 1: refused.
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+# Node's name of each system, then the release's target for it.
+systems="darwin-arm64:aarch64-apple-darwin darwin-x64:x86_64-apple-darwin
+linux-arm64:aarch64-unknown-linux-gnu linux-x64:x86_64-unknown-linux-gnu"
+
+fail() {
+  echo "npm-pack: $*" >&2
+  exit 1
+}
+
+[ $# -ge 2 ] && [ $# -le 3 ] || fail "usage: scripts/npm-pack <version> <release-dir> [<out-dir>]"
+version=$1
+case "$version" in
+  '' | *[!0-9.]* | .* | *. | *..*) fail "$version is not a version" ;;
+esac
+[ "$(printf '%s' "$version" | tr -cd . | wc -c | tr -d ' ')" = 2 ] || fail "$version is not a version"
+release=$(cd "$2" && pwd) || fail "no folder $2"
+out=${3:-$release/npm}
+for tool in tar npm; do
+  command -v "$tool" >/dev/null 2>&1 || fail "$tool is needed"
+done
+[ -f "$release/SHA256SUMS" ] || fail "no SHA256SUMS in $release"
+
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
+
+# The SHA-256 SHA256SUMS gives a name, or nothing (install.sh reads it the same way).
+listed() { awk -v name="$1" 'NF == 2 && $2 == name { print $1 }' "$release/SHA256SUMS"; }
+
+# An archive of the release as it was published, or a refusal.
+verified() {
+  [ -f "$release/$1" ] || fail "no $1 in $release"
+  expected=$(listed "$1")
+  [ -n "$expected" ] || fail "SHA256SUMS does not list $1"
+  [ "$(sha256 "$release/$1")" = "$expected" ] || fail "$1 is not the file SHA256SUMS lists"
+}
+
+for pair in $systems; do
+  verified "localix-cli-${pair#*:}.tar.gz"
+done
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT INT TERM
+
+# A package folder from its template: the placeholders filled in, nothing of them left. A Linux
+# executable is built against glibc, so its package says so (`libc`) and npm leaves it out on musl.
+from_template() {
+  template=$1 stage=$2 os=$3 cpu=$4
+  case "$os" in
+    linux) libc='\
+  "libc": [\
+    "glibc"\
+  ],' ;;
+    *) libc= ;;
+  esac
+  mkdir -p "$stage"
+  for file in package.json README.md; do
+    sed -e "s/@VERSION@/$version/g" -e "s/@OS@/$os/g" -e "s/@CPU@/$cpu/g" -e "s/@LIBC@/$libc/" \
+      "$root/npm/$template/$file" >"$stage/$file"
+    ! grep -q '@VERSION@\|@OS@\|@CPU@\|@LIBC@' "$stage/$file" ||
+      fail "$template/$file keeps a placeholder"
+  done
+  cp "$root/LICENSE" "$stage/LICENSE"
+}
+
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+for pair in $systems; do
+  system=${pair%%:*}
+  stage="$work/$system"
+  from_template platform "$stage" "${system%-*}" "${system#*-}"
+  mkdir -p "$stage/bin"
+  tar -xzf "$release/localix-cli-${pair#*:}.tar.gz" -C "$stage/bin" llx ||
+    fail "could not unpack llx from localix-cli-${pair#*:}.tar.gz"
+  chmod 755 "$stage/bin/llx"
+  (cd "$stage" && npm pack --ignore-scripts --silent --pack-destination "$out" >/dev/null) ||
+    fail "npm pack failed for $system"
+done
+from_template llx "$work/llx" "" ""
+mkdir -p "$work/llx/bin"
+cp "$root/npm/llx/bin/llx.js" "$work/llx/bin/llx.js"
+chmod 755 "$work/llx/bin/llx.js"
+(cd "$work/llx" && npm pack --ignore-scripts --silent --pack-destination "$out" >/dev/null) ||
+  fail "npm pack failed for the launcher"
+
+for pair in $systems; do
+  [ -f "$out/localix-ai-llx-${pair%%:*}-$version.tgz" ] || fail "no tarball for ${pair%%:*}"
+done
+[ -f "$out/localix-ai-llx-$version.tgz" ] || fail "no tarball for @localix-ai/llx"
+ls -l "$out"/*.tgz

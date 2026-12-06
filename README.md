@@ -66,7 +66,7 @@ llx
 the median test fails, fix it
 ```
 
-`/login` takes a ChatGPT sign-in, OpenRouter or a key for any of 200+ providers; a model on your own machine (Ollama, LM Studio) needs none. `llx doctor` says what is missing. Other ways to install: [Installing llx](docs/install.md).
+`/login` takes a ChatGPT sign-in, OpenRouter or a key for any of 200+ providers; a model on your own machine (Ollama, LM Studio) needs none. `llx doctor` says what is missing. With Node, `npx @localix-ai/llx` or `npm i -g @localix-ai/llx` runs the same release; other ways to install: [Installing llx](docs/install.md).
 
 Installed with the script? Run `llx --update` to install the latest stable release. A session
 only [notifies you](docs/install.md#updating) when one is available.

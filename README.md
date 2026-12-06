@@ -46,11 +46,28 @@
 
 ## Quick start
 
-**1. Install** on macOS or Linux:
+**1. Install** on macOS or Linux, either way:
+
+With the install script, into `~/.local/bin`, checked against the release's `SHA256SUMS`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/localixai/localix-cli/main/scripts/install.sh | sh
+curl -fsSL https://llx.sh/install | sh
 ```
+
+With npm (Node 18 or later), the same release's executable:
+
+```bash
+npm i -g @localix-ai/llx
+```
+
+To try it without installing: `npx @localix-ai/llx`.
+
+| Installed with | Update with |
+| :-- | :-- |
+| the install script | `llx --update` |
+| npm | `npm i -g @localix-ai/llx@latest` |
+
+More ways (mise, cargo-binstall, cargo, a Docker image): [Installing llx](docs/install.md).
 
 **2. Run it in your project:**
 
@@ -66,10 +83,7 @@ llx
 the median test fails, fix it
 ```
 
-`/login` takes a ChatGPT sign-in, OpenRouter or a key for any of 200+ providers; a model on your own machine (Ollama, LM Studio) needs none. `llx doctor` says what is missing. With Node, `npx @localix-ai/llx` or `npm i -g @localix-ai/llx` runs the same release; other ways to install: [Installing llx](docs/install.md).
-
-Installed with the script? Run `llx --update` to install the latest stable release. A session
-only [notifies you](docs/install.md#updating) when one is available.
+`/login` takes a ChatGPT sign-in, OpenRouter or a key for any of 200+ providers; a model on your own machine (Ollama, LM Studio) needs none. `llx doctor` says what is missing. A session [tells you](docs/install.md#updating) when a newer release is out.
 
 ## Why llx
 

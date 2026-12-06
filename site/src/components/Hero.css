@@ -29,7 +29,7 @@ h1 {
   line-height: 1.55;
   text-wrap: pretty;
 }
-.hero-copy .install {
+.hero-copy .install-box {
   margin-top: clamp(1.5rem, 3vw, 2.25rem);
 }
 .hero-under {

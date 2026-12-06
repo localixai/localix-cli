@@ -1,12 +1,16 @@
-/* The install block, as tokendoctor's: a hairline frame in the hero's one-action measure. */
-.install {
-  display: flex;
-  align-items: stretch;
+/* The install block, as tokendoctor's: a hairline frame in the hero's one-action measure. With
+ * several ways in, their tabs are the frame's own top row, so a tab and its command read as one. */
+.install-box {
   width: fit-content;
   max-width: 100%;
+  margin-top: clamp(1.75rem, 2.6vw, 3rem);
   border: 1px solid var(--line-strong);
   border-radius: 9px;
   background: var(--card);
+}
+.install {
+  display: flex;
+  align-items: stretch;
 }
 .install code {
   display: flex;
@@ -23,8 +27,15 @@
 .install code::-webkit-scrollbar {
   display: none;
 }
+.install code {
+  display: grid;
+}
 .install-line {
+  grid-area: 1 / 1;
   white-space: nowrap;
+}
+.install-line.away {
+  visibility: hidden;
 }
 .install-copy {
   display: inline-flex;
@@ -49,37 +60,48 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+.install-tabs + .install .install-copy {
+  border-radius: 0 0 8px 0;
+}
 .install-copy:hover {
-  background: var(--card);
+  background: var(--raised);
   color: var(--white);
 }
 
-/* The ways in, as tabs over the block. */
-.install-box {
-  margin-top: clamp(1.75rem, 2.6vw, 3rem);
-}
+/* The ways in: a row of tabs across the top of the frame, the chosen one underlined. */
 .install-tabs {
   display: flex;
-  gap: 0.25rem;
-  margin-bottom: 0.5rem;
+  padding-inline: 0.45rem;
+  border-bottom: 1px solid var(--line-strong);
 }
 .install-tabs button {
-  min-height: 2.25rem;
-  padding: 0.35rem 0.8rem;
+  position: relative;
+  min-height: 2.5rem;
+  padding: 0 0.65rem;
   border: 0;
-  border-radius: 7px;
   background: transparent;
   color: var(--muted);
   font: 500 0.8125rem/1 var(--text);
   cursor: pointer;
-  transition: color 160ms ease, background-color 160ms ease;
+  transition: color 160ms ease;
+}
+.install-tabs button::after {
+  content: '';
+  position: absolute;
+  inset: auto 0.65rem -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background-color 160ms ease;
 }
 .install-tabs button:hover {
-  color: var(--white);
+  color: var(--soft);
 }
 .install-tabs button.on {
-  background: var(--card);
   color: var(--white);
+}
+.install-tabs button.on::after {
+  background: var(--white);
 }
 
 /* A phone: the command whole beside its Copy at 390px, rather than its last word under the button. */

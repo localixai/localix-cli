@@ -48,11 +48,19 @@ export function InstallCommand({ tabs }: { tabs: readonly (readonly [string, str
         </div>
       )}
       <div className="install">
+        {/* Every way's line in one grid cell, the others hidden: the frame keeps the longest
+            one's width, so switching tabs never moves it. */}
         <code>
-          <span className="install-line">
-            <span className="tk-prompt" aria-hidden="true">$ </span>
-            <Tokens line={shellLine(command, false)} />
-          </span>
+          {tabs.map(([name, line], at) => (
+            <span
+              key={name}
+              className={at === shown ? 'install-line' : 'install-line away'}
+              aria-hidden={at !== shown}
+            >
+              <span className="tk-prompt" aria-hidden="true">$ </span>
+              <Tokens line={shellLine(line, false)} />
+            </span>
+          ))}
         </code>
         <button type="button" className="install-copy" onClick={copy} aria-label="Copy the install command">
           {copied ? <Check /> : <Copy />}

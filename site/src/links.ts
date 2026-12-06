@@ -13,7 +13,10 @@ export const EXAMPLES_DOCS = `${DOCS}/examples`;
 /** How another agent calls llx from its shell. */
 export const AGENTS_DOCS = `${DOCS}/agents`;
 /** The install: one tab per way in (a tab row shows only with several). */
-export const INSTALL = [['llx', 'curl -fsSL https://llx.sh/install | sh']] as const;
+export const INSTALL = [
+  ['curl', 'curl -fsSL https://llx.sh/install | sh'],
+  ['npm', 'npm i -g @localix-ai/llx'],
+] as const;
 
 /** Usage statistics: Google Analytics 4, loaded only after a visitor's yes on a small card
  *  (src/analytics/). `ga4` is the web stream's measurement id (`G-…`; a malformed one fails the

@@ -10,7 +10,7 @@
 
 ## Install
 
-- `curl -fsSL https://llx.sh/install | sh` (macOS, Linux x86_64 and arm64, checked against `SHA256SUMS`; into `~/.local/bin`, or `LLX_INSTALL_DIR`). Or build it: `cargo install --locked --git https://github.com/localixai/localix-cli localix-cli`.
+- `curl -fsSL https://llx.sh/install | sh` (macOS, Linux x86_64 and arm64, checked against `SHA256SUMS`; into `~/.local/bin`, or `LLX_INSTALL_DIR`). With Node 18 or later: `npx @localix-ai/llx` or `npm i -g @localix-ai/llx`, the same release's executable. Or build it: `cargo install --locked --git https://github.com/localixai/localix-cli localix-cli`.
 - Sign in with `/login` in a session (`llx`), or set the provider's key (for example `OPENROUTER_API_KEY`).
 
 ## Use

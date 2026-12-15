@@ -61,7 +61,7 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
   (`queue`) and the provider kit on nothing; providers on `contracts` and the kit. What was a
   primitive and grew into a library of the lab is taken from its repository at a pinned
   revision, never kept as a workspace crate: flowschema (P8), flowdown, the Markdown a model
-  writes read into a tree (L7), and flowdown-widgets, what the components in it come to (L7). A tool knows nothing of the
+  writes read into a tree (L7), flowdown-widgets, what the components in it come to (L7), and flowapi with its Rust target, which make the MCP types from the specification's own `schema.json` at build time, a build dependency of `tools` alone (owner, 2026-12-15, CLI-020): the binary holds the types, not their generator. A tool knows nothing of the
   agent, the models or the other tools; a provider nothing of tools or other providers.
 - **L4** _checked_: only apps compose packages. Nothing depends on an app, but the binary on the
   server and the interface; the server and the interface depend on no app in any section (the
@@ -239,8 +239,13 @@ command is cut.
   changes, deletes or moves. No other tool reads or writes a file for it; a capability is a
   command, or a program the shell has. In an ACP lane, `bash` can also call the editor's
   local stdio MCP programs: the adapter uses the same command gate, sandbox and process cleanup.
-  Only the main lane can reach these servers; the agent core and other commands know no MCP.
-  A plugin's servers (G4) are reached the same way, through the same action, gate and cleanup.
+  The editor's servers may also be reached over Streamable HTTP (MCP 2025-11-25; owner,
+  2026-12-15, CLI-019): llx itself is then on the network, so each listing and each call of their
+  tools asks the gate as an effect beyond any sandbox (B6), and the exchange goes out through a
+  port (`contracts`' `web`) the app implements on the provider kit's client (A7), on named workers
+  the pool owns and joins (R2, R8). Only the main lane can reach these servers; the agent core and
+  other commands know no MCP. A plugin's servers (G4) are reached the same way, through the same
+  action, gate and cleanup.
 - **B2**: what the shell offers is the app's context to say, found on the process's `PATH`
   without running anything: the runtimes a script can be written in
   (`python3`, `node`, `bun`), named only when present. How to change a file well is the tools'
@@ -262,8 +267,14 @@ command is cut.
   (B6).
 - **B6**: a command or a patch that must reach beyond its sandbox says so in its `Effect`
   (`Needs::Open`): the model asks for it (`escalate` on `bash` and a monitor), a patch does for a
-  path inside `.git`. The gate asks the person for it, as for any effect no rule settles; a
-  read-only mode refuses it. A confined command that fails as a sandbox refuses (a write outside
+  path inside `.git`, and every listing or call of an editor's HTTP MCP server does (B1), which
+  only an allow lets through. The gate asks the person for it, as for any effect no rule settles;
+  a read-only mode refuses it. An effect's subject says how a rule reads it (`Subject`): a
+  command part by part, as the shell splits it; a path, or an HTTP MCP server's whole address
+  (its query too) with the operation, as one text never split. What the person reads, and the
+  model, holds no secret of the server's: the address's query folded to `?…`, its header and
+  query values and its session's id taken out of the arguments, and a rule on an address with a
+  query never quoted, in the rules the model reads or in a refusal. A confined command that fails as a sandbox refuses (a write outside
   the workspace, the network) says so in its report, so the model can ask again with `escalate`;
   the model's word never widens the sandbox, it only decides whether the person is asked.
 - **B4**: a changed file is the gate's to allow, as any command is (A1): the summary is the whole

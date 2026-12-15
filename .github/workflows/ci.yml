@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, next]
   pull_request:
   workflow_dispatch:
 
@@ -21,8 +21,9 @@ on:
 # same ones the git hooks, Claude Code's Stop hook and `scripts/check --all` run, so CI and a
 # laptop cannot drift. `scripts/check --list` names them.
 #
-# A new push to a pull request supersedes its running checks; on main every commit keeps its own
-# run, so a red commit is never hidden by the one after it.
+# A new push to a pull request supersedes its running checks; on main and next (the branch the work
+# goes to before main) every commit keeps its own run, so a red commit is never hidden by the one
+# after it.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

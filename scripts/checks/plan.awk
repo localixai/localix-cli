@@ -5,6 +5,8 @@
 #   Cargo.toml, Cargo.lock, clippy.toml, rust-toolchain.toml at the root -> the same, workspace-wide
 #   any manifest, the lock, the toolchain -> the release binary's size (not in fast)
 #   anything                -> the repository's rules (suite::repo), unless the tests run them
+#   packages/tools (or what it depends on), conformance/, apps/server/examples/, the root's
+#   manifests -> the MCP client against the official conformance suite (not in fast)
 #   site/, docs/, examples/README.md -> the site's build (not in fast)
 #   action.yml, action/     -> action/test.sh
 #   scripts/check, scripts/checks/ -> the checks' own tests
@@ -51,6 +53,7 @@ $1 == "" { next }
     note("root", path)
   }
   if (path ~ /(^|\/)Cargo\.(toml|lock)$/ || path == "rust-toolchain.toml") note("deps", path)
+  if (path ~ /^(conformance|apps\/server\/examples)\// || path == "scripts/checks/mcp.sh") note("mcp", path)
   if (path ~ /^(site|docs)\// || path == "examples/README.md") note("site", path)
   if (path == "action.yml" || path ~ /^action\//) note("action", path)
   if (path == "scripts/check" || path ~ /^scripts\/checks\//) note("plan", path)
@@ -146,6 +149,9 @@ function changes(    c, i, j, m, d, grow, whole, rust, s, reason) {
     emit("repo", "", "the repository's rules (suite::repo) read every tracked file")
   if (coverage) emit("coverage", "", "asked for (--coverage)")
   if (mode == "changed" && seen("deps")) emit("size", "", why("deps") ": the release binary stays under 5 MiB")
+  if (mode == "changed" && (seen("mcp") || whole || ("tools" in affected)))
+    emit("mcp", "", (seen("mcp") ? why("mcp") : whole ? why("root") : "packages/tools changed") \
+      ": the MCP client against the official conformance suite")
   if (mode == "changed" && seen("site")) emit("site", "", why("site") ": the site's types and build")
   if (seen("action")) emit("action", "", why("action") ": the action's script tests")
   if (seen("plan")) emit("check-test", "", why("plan") ": the checks' own tests")

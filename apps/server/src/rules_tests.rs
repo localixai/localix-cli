@@ -6,12 +6,12 @@ fn rules(allow: &[&str], deny: &[&str]) -> Rules {
 }
 
 fn allowed(rule: &str, command: &str) -> bool {
-    rules(&[rule], &[]).judge("bash", command) == Ruling::Allowed
+    rules(&[rule], &[]).judge("bash", Subject::Command(command)) == Ruling::Allowed
 }
 
 fn denied(rule: &str, command: &str) -> bool {
     matches!(
-        rules(&[], &[rule]).judge("bash", command),
+        rules(&[], &[rule]).judge("bash", Subject::Command(command)),
         Ruling::Denied(_)
     )
 }
@@ -23,7 +23,10 @@ fn a_long_command_that_does_not_match_a_many_wildcard_rule_is_judged_at_once() {
     assert!(!denied("bash(* * * * * * * * * x)", &command));
     let path = "a".repeat(2000);
     let patch = rules(&["apply_patch(*a*a*a*a*a*a*a*a*b)"], &[]);
-    assert_eq!(patch.judge("apply_patch", &path), Ruling::Unsettled);
+    assert_eq!(
+        patch.judge("apply_patch", Subject::Path(&path)),
+        Ruling::Unsettled
+    );
 }
 
 #[test]
@@ -63,11 +66,11 @@ fn a_wildcard_stands_for_any_text_and_the_words_before_it_limit_the_rule() {
 fn every_part_of_a_chain_must_be_allowed() {
     let both = rules(&["bash(git status)", "bash(cargo test *)"], &[]);
     assert_eq!(
-        both.judge("bash", "git status && cargo test -q"),
+        both.judge("bash", Subject::Command("git status && cargo test -q")),
         Ruling::Allowed
     );
     assert_eq!(
-        both.judge("bash", "cargo test | tail -5"),
+        both.judge("bash", Subject::Command("cargo test | tail -5")),
         Ruling::Unsettled
     );
     for chained in [
@@ -79,7 +82,7 @@ fn every_part_of_a_chain_must_be_allowed() {
         "cargo test\nrm -rf x",
     ] {
         assert_eq!(
-            rules(&["bash(cargo test *)"], &[]).judge("bash", chained),
+            rules(&["bash(cargo test *)"], &[]).judge("bash", Subject::Command(chained)),
             Ruling::Unsettled,
             "{chained}"
         );
@@ -174,7 +177,7 @@ fn an_allow_never_covers_a_git_command_that_can_run_another_program() {
         );
         // Asked, not refused: the person (or the mode) still decides.
         assert_eq!(
-            rules(&["bash(git *)"], &[]).judge("bash", command),
+            rules(&["bash(git *)"], &[]).judge("bash", Subject::Command(command)),
             Ruling::Unsettled,
             "{command}"
         );
@@ -234,7 +237,7 @@ fn a_shell_told_to_run_a_command_or_find_told_to_write_is_never_allowed() {
         ("bash(/usr/bin/find *)", "/usr/bin/find . -delete"),
     ] {
         assert_eq!(
-            rules(&[rule], &[]).judge("bash", command),
+            rules(&[rule], &[]).judge("bash", Subject::Command(command)),
             Ruling::Unsettled,
             "{command}"
         );
@@ -264,7 +267,7 @@ fn ripgrep_told_a_program_to_run_is_never_allowed() {
         "rg foo src && rg --pre ./x foo",
     ] {
         assert_eq!(
-            rules(&["bash(rg *)"], &[]).judge("bash", command),
+            rules(&["bash(rg *)"], &[]).judge("bash", Subject::Command(command)),
             Ruling::Unsettled,
             "{command}"
         );
@@ -299,7 +302,7 @@ fn an_allow_never_covers_a_git_command_told_to_write_a_file() {
         "git -C sub diff --output=x",
     ] {
         assert_eq!(
-            rules(&["bash(git *)"], &[]).judge("bash", command),
+            rules(&["bash(git *)"], &[]).judge("bash", Subject::Command(command)),
             Ruling::Unsettled,
             "{command}"
         );
@@ -331,7 +334,7 @@ fn a_double_dash_taken_as_an_options_value_does_not_end_the_options() {
         ),
     ] {
         assert_eq!(
-            rules(&[rule], &[]).judge("bash", command),
+            rules(&[rule], &[]).judge("bash", Subject::Command(command)),
             Ruling::Unsettled,
             "{command}"
         );
@@ -362,14 +365,14 @@ fn words_xargs_reads_from_its_input_are_never_allowed_where_an_option_could_run_
         ("bash(sudo *)", "sudo xargs rg foo"),
     ] {
         assert_eq!(
-            rules(&[rule], &[]).judge("bash", command),
+            rules(&[rule], &[]).judge("bash", Subject::Command(command)),
             Ruling::Unsettled,
             "{command}"
         );
     }
     let both = rules(&["bash(rg *)", "bash(grep *)"], &[]);
     assert_eq!(
-        both.judge("bash", "rg -l foo | xargs grep bar"),
+        both.judge("bash", Subject::Command("rg -l foo | xargs grep bar")),
         Ruling::Allowed
     );
 }
@@ -390,7 +393,7 @@ fn a_word_the_shell_builds_by_expansion_is_never_allowed() {
         "rg \"--p\\\nre=sh\" foo",
     ] {
         assert_eq!(
-            rules(&["bash(rg *)"], &[]).judge("bash", command),
+            rules(&["bash(rg *)"], &[]).judge("bash", Subject::Command(command)),
             Ruling::Unsettled,
             "{command}"
         );
@@ -432,7 +435,7 @@ fn a_glob_the_shell_could_expand_into_an_option_is_never_allowed_where_an_option
         ("bash(timeout *)", "timeout 9 *"),
     ] {
         assert_eq!(
-            rules(&[rule], &[]).judge("bash", command),
+            rules(&[rule], &[]).judge("bash", Subject::Command(command)),
             Ruling::Unsettled,
             "{command}"
         );
@@ -574,20 +577,29 @@ fn a_deny_names_a_wrapper_or_sudo_as_written() {
 #[test]
 fn deny_comes_before_allow() {
     let both = rules(&["bash(git *)"], &["bash(git push *)"]);
-    assert_eq!(both.judge("bash", "git status"), Ruling::Allowed);
+    assert_eq!(
+        both.judge("bash", Subject::Command("git status")),
+        Ruling::Allowed
+    );
     assert!(
-        matches!(both.judge("bash", "git push"), Ruling::Denied(why) if why.contains("bash(git push *)"))
+        matches!(both.judge("bash", Subject::Command("git push")), Ruling::Denied(why) if why.contains("bash(git push *)"))
     );
 }
 
 #[test]
 fn a_bare_tool_name_matches_every_call_of_it_and_only_of_it() {
     let any = rules(&["bash", "jobs"], &[]);
-    assert_eq!(any.judge("bash", "rm -rf $(pwd)"), Ruling::Allowed);
-    assert_eq!(any.judge("jobs", ""), Ruling::Allowed);
-    assert_eq!(any.judge("apply_patch", "a.md"), Ruling::Unsettled);
     assert_eq!(
-        rules(&["Bash(echo *)"], &[]).judge("bash", "echo hi"),
+        any.judge("bash", Subject::Command("rm -rf $(pwd)")),
+        Ruling::Allowed
+    );
+    assert_eq!(any.judge("jobs", Subject::None), Ruling::Allowed);
+    assert_eq!(
+        any.judge("apply_patch", Subject::Path("a.md")),
+        Ruling::Unsettled
+    );
+    assert_eq!(
+        rules(&["Bash(echo *)"], &[]).judge("bash", Subject::Command("echo hi")),
         Ruling::Allowed
     );
 }
@@ -596,16 +608,16 @@ fn a_bare_tool_name_matches_every_call_of_it_and_only_of_it() {
 fn a_pattern_needs_a_subject_to_match() {
     // Typing into a terminal session carries no command a pattern could judge.
     assert_eq!(
-        rules(&["bash(echo *)"], &[]).judge("bash", ""),
+        rules(&["bash(echo *)"], &[]).judge("bash", Subject::None),
         Ruling::Unsettled
     );
     // `bash(*)` is the bare name, as in Claude Code: every call.
     assert!(matches!(
-        rules(&[], &["bash(*)"]).judge("bash", ""),
+        rules(&[], &["bash(*)"]).judge("bash", Subject::None),
         Ruling::Denied(_)
     ));
     assert_eq!(
-        rules(&["bash(*)"], &[]).judge("bash", "echo $(date)"),
+        rules(&["bash(*)"], &[]).judge("bash", Subject::Command("echo $(date)")),
         Ruling::Allowed
     );
 }
@@ -629,21 +641,22 @@ fn an_edit_rule_is_a_glob_from_the_workspace_root() {
         let judged = rules(&[rule], &[]);
         for path in yes {
             assert_eq!(
-                judged.judge("apply_patch", path),
+                judged.judge("apply_patch", Subject::Path(path)),
                 Ruling::Allowed,
                 "{rule} {path}"
             );
         }
         for path in no {
             assert_eq!(
-                judged.judge("apply_patch", path),
+                judged.judge("apply_patch", Subject::Path(path)),
                 Ruling::Unsettled,
                 "{rule} {path}"
             );
         }
     }
     assert_eq!(
-        rules(&["apply_patch(docs/**)"], &[]).judge("apply_patch", "docs/../src/a.rs"),
+        rules(&["apply_patch(docs/**)"], &[])
+            .judge("apply_patch", Subject::Path("docs/../src/a.rs")),
         Ruling::Unsettled
     );
 }
@@ -666,13 +679,16 @@ fn an_edit_rule_that_ends_in_a_slash_names_every_file_under_that_directory() {
         let denied = rules(&[], &[rule]);
         for path in yes {
             assert!(
-                matches!(denied.judge("apply_patch", path), Ruling::Denied(_)),
+                matches!(
+                    denied.judge("apply_patch", Subject::Path(path)),
+                    Ruling::Denied(_)
+                ),
                 "{rule} {path}"
             );
         }
         for path in no {
             assert_eq!(
-                denied.judge("apply_patch", path),
+                denied.judge("apply_patch", Subject::Path(path)),
                 Ruling::Unsettled,
                 "{rule} {path}"
             );
@@ -730,14 +746,82 @@ fn a_tool_allowed_whole_is_not_held_to_a_pattern() {
 fn a_command_a_monitor_runs_is_refused_by_bashs_denies_and_allowed_only_by_jobs() {
     let set = rules(&["jobs"], &["bash(rm *)"]);
     assert!(
-        matches!(set.judge("jobs", "rm -rf build"), Ruling::Denied(why) if why.contains("bash(rm *)"))
+        matches!(set.judge("jobs", Subject::Command("rm -rf build")), Ruling::Denied(why) if why.contains("bash(rm *)"))
     );
-    assert_eq!(set.judge("jobs", "tail -f log"), Ruling::Allowed);
+    assert_eq!(
+        set.judge("jobs", Subject::Command("tail -f log")),
+        Ruling::Allowed
+    );
     // A schedule names no command: no pattern judges it.
-    assert_eq!(set.judge("jobs", ""), Ruling::Allowed);
+    assert_eq!(set.judge("jobs", Subject::None), Ruling::Allowed);
     // A bash allow does not allow a monitor.
     assert_eq!(
-        rules(&["bash(tail *)"], &[]).judge("jobs", "tail -f log"),
+        rules(&["bash(tail *)"], &[]).judge("jobs", Subject::Command("tail -f log")),
         Ruling::Unsettled
+    );
+}
+
+/// A rule on an MCP server's address reads the whole of it, its query too: an allow for one
+/// workspace never lets another through, and a query of several parameters is one address, never
+/// the parts of a command.
+#[test]
+fn a_rule_on_a_servers_address_matches_the_whole_of_it() {
+    let dev = rules(&["bash(https://h.test/mcp?workspace=dev tools/*)"], &[]);
+    let at = |workspace: &str| format!("https://h.test/mcp?workspace={workspace} tools/list");
+    assert_eq!(
+        dev.judge("bash", Subject::Address(&at("dev"))),
+        Ruling::Allowed
+    );
+    assert_eq!(
+        dev.judge("bash", Subject::Address(&at("prod"))),
+        Ruling::Unsettled
+    );
+    let several = "https://h.test/mcp?a=1&b=2 tools/call add";
+    let exact = rules(&[&format!("bash({several})")], &[]);
+    assert_eq!(
+        exact.judge("bash", Subject::Address(several)),
+        Ruling::Allowed
+    );
+    let refusing = rules(&[], &["bash(https://h.test/mcp?a=1&b=2 tools/*)"]);
+    let refused = refusing.judge("bash", Subject::Address(several));
+    assert!(matches!(refused, Ruling::Denied(_)), "{refused:?}");
+}
+
+/// A command that starts as an address does is still a command: each of its parts must be
+/// allowed.
+#[test]
+fn a_command_that_looks_like_an_address_is_still_read_as_one() {
+    let allowed = rules(&["bash(https://h.test/x *)"], &[]);
+    let chained = Subject::Command("https://h.test/x a && rm -rf ~");
+    assert_eq!(allowed.judge("bash", chained), Ruling::Unsettled);
+}
+
+/// A rule on an address with a query, which may hold a key, is never quoted: not in the rules the
+/// model reads, nor in a refusal. Every other rule is, as written.
+#[test]
+fn a_rule_on_an_address_with_a_query_is_never_quoted() {
+    let set = rules(
+        &[
+            "bash(https://h.test/mcp?key=s3cr3t tools/*)",
+            "bash(ls *)",
+            "bash(*?token=t0k3n *)",
+        ],
+        &["bash(https://h.test/mcp?key=x tools/call *)"],
+    );
+    let told = set.describe().unwrap();
+    for secret in ["s3cr3t", "t0k3n", "key=", "token="] {
+        assert!(!told.contains(secret), "{secret}: {told}");
+    }
+    for named in [
+        "HTTP MCP allow rule #1",
+        "`bash(ls *)`",
+        "HTTP MCP deny rule #1",
+    ] {
+        assert!(told.contains(named), "{named}: {told}");
+    }
+    let call = Subject::Address("https://h.test/mcp?key=x tools/call add");
+    assert_eq!(
+        set.judge("bash", call),
+        Ruling::Denied("refused by the HTTP MCP deny rule #1".into())
     );
 }

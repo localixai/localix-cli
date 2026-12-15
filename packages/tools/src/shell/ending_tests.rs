@@ -1,0 +1,29 @@
+use std::time::{Duration, Instant};
+
+use super::*;
+use crate::shell::{kill, led};
+
+const SOON: Duration = Duration::from_secs(5);
+
+#[test]
+fn an_exit_is_seen_and_the_child_left_for_kill_to_reap() {
+    let mut child = led("true").spawn().unwrap();
+    assert!(exits_by(&child, Instant::now() + SOON));
+    // Still unreaped: seen again, its pid naming it until `kill` reaps it.
+    assert!(exits_by(&child, Instant::now()));
+    kill(&mut child);
+    assert!(child.try_wait().unwrap().is_some(), "kill reaps it");
+}
+
+#[test]
+fn a_running_child_is_not_seen_to_exit_until_sigterm_ends_it() {
+    let mut child = led("sleep").arg("30").spawn().unwrap();
+    assert!(!exits_by(
+        &child,
+        Instant::now() + Duration::from_millis(100)
+    ));
+    terminate(&child);
+    assert!(exits_by(&child, Instant::now() + SOON));
+    kill(&mut child);
+    assert!(child.try_wait().unwrap().is_some(), "kill reaps it");
+}

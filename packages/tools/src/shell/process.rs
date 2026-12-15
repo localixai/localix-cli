@@ -313,19 +313,11 @@ pub fn kill(child: &mut Child) -> bool {
 }
 
 /// Whether `child` exited within [`KILL_WAIT`] of being killed.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a child's exit has no event in std: it is looked at every 10 ms, for at most KILL_WAIT"
-)]
 fn reaped(child: &mut Child) -> bool {
     let deadline = Instant::now() + KILL_WAIT;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => return true,
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
-            _ => return false,
-        }
-    }
+    super::ending::watched(deadline, || {
+        child.try_wait().ok().map(|status| status.is_some())
+    })
 }
 
 /// Read `pipe` to its end on a thread named `name`, giving `take` each piece as it comes; the

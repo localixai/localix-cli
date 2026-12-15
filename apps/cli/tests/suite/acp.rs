@@ -4,6 +4,8 @@
 mod auth;
 #[path = "acp/mcp.rs"]
 mod mcp;
+#[path = "acp/mcp_http.rs"]
+mod mcp_http;
 #[path = "acp/providers.rs"]
 mod providers;
 #[path = "acp/settings.rs"]

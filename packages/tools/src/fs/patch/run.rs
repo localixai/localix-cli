@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use contracts::gate::{Effect, Gate, Needs, Verdict};
+use contracts::gate::{Effect, Gate, Needs, Subject, Verdict};
 use contracts::tool::{ToolError, ToolOutput};
 
 use super::disk::{self, File, load};
@@ -64,7 +64,7 @@ fn carry_out(workspace: &Workspace, gate: &dyn Gate, patch: &str) -> Result<Tool
         };
         let effect = Effect {
             tool: NAME,
-            subject: &step.subject,
+            subject: Subject::Path(&step.subject),
             summary: &step.summary,
             needs,
         };

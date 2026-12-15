@@ -93,12 +93,14 @@ The client and agent negotiate v1 or v2 automatically.
 ## Local MCP tools
 
 If the client forwards a local stdio MCP server, `llx` connects to it on the first prompt and
-can list and call its tools. Configure the server in the client, not in `llx`. When testing a
+can list and call its tools. A remote one (Streamable HTTP) is connected at its first use, and
+each use asks for network access as a command that needs it does: allowed in `bypass`, refused
+in `plan`, asked otherwise. Configure the server in the client, not in `llx`. When testing a
 local server, ask “List your connected MCP servers and show each one's tools.” The child runs
 under [the session's normal mode and command rules](modes.md). For example, a server that needs
 network access does not get it from the default sandbox just because it came from an editor.
 Connection settings are not carried across sessions. See the [ACP reference](reference.md#llx-acp)
-for the stdio format and limits.
+for the stdio and HTTP formats and limits.
 
 ## If it does not connect
 
@@ -106,5 +108,5 @@ for the stdio format and limits.
 - **Sign-in required:** pick a sign-in the editor offers, or run `llx` and `/login` on the machine
   that runs the editor's agent process.
 - **Old agent or settings:** start a new thread after changing the command or arguments.
-- **Unsupported MCP transport:** remove any HTTP or SSE MCP servers from the servers forwarded
-  to this agent. They can still be used by the editor separately.
+- **Unsupported MCP transport:** remove any SSE MCP servers (the transport MCP replaced with
+  Streamable HTTP) from the servers forwarded to this agent. The editor can still use them.

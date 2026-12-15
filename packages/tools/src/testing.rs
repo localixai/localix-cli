@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use contracts::gate::{Effect, Gate, Needs, Verdict};
+use contracts::gate::{Effect, Gate, Needs, Subject, Verdict};
 
 /// A directory for one test, removed when the test ends: tests run in parallel, so each gets its
 /// own, and no crate is needed for it.
@@ -65,6 +65,8 @@ pub(crate) fn stray() -> (std::os::fd::OwnedFd, String) {
 /// sandbox), and gives `answer` to each.
 pub(crate) struct Recorder {
     pub asked: Mutex<Vec<String>>,
+    /// Each effect's subject, what a rule is matched against.
+    pub subjects: Mutex<Vec<String>>,
     pub answer: Verdict,
 }
 
@@ -78,6 +80,7 @@ impl Recorder {
     pub(crate) fn answering(answer: Verdict) -> Self {
         Self {
             asked: Mutex::default(),
+            subjects: Mutex::default(),
             answer,
         }
     }
@@ -97,6 +100,11 @@ impl Gate for Recorder {
             .lock()
             .unwrap()
             .push(format!("{}: {}{open}", effect.tool, effect.summary));
+        let subject = match effect.subject {
+            Subject::None => "",
+            Subject::Command(text) | Subject::Path(text) | Subject::Address(text) => text,
+        };
+        (self.subjects.lock().unwrap()).push(subject.to_owned());
         self.answer.clone()
     }
 }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::mode::Reach;
+use contracts::gate::Subject;
 
 #[test]
 fn the_persons_modes_follow_the_built_in_ones_and_may_replace_one() {
@@ -9,7 +10,8 @@ fn the_persons_modes_follow_the_built_in_ones_and_may_replace_one() {
     assert_eq!(modes.names(), "default, plan, bypass, look, review");
     let plan = modes.named("plan").unwrap();
     assert_eq!(
-        plan.rules().judge("bash", "cargo test -q"),
+        plan.rules()
+            .judge("bash", Subject::Command("cargo test -q")),
         crate::rules::Ruling::Allowed
     );
     assert_eq!(modes.named("review").unwrap().hint(), "Review.");

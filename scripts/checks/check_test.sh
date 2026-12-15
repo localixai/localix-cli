@@ -44,6 +44,7 @@ core="-p agent -p anthropic -p contracts -p local -p localix-cli -p models -p op
 expect "a core crate: it and every dependent, tested" "" "fmt
 clippy $core
 test $core
+mcp
 secrets" packages/contracts/src/tool.rs
 
 expect "fast: fmt, clippy on the crate changed, the repository's rules" --fast "fmt
@@ -81,6 +82,7 @@ expect "the lock: the whole workspace, and the binary's size" "" "fmt
 clippy --workspace
 test --workspace
 size
+mcp
 secrets" Cargo.lock
 
 expect "clippy.toml: the whole workspace, no size" --fast "fmt
@@ -92,6 +94,7 @@ expect "a crate's manifest: its crates, and the size" "" "fmt
 clippy -p localix-cli -p server -p tools
 test -p localix-cli -p server -p tools
 size
+mcp
 secrets" packages/tools/Cargo.toml
 
 expect "a doc: the rules, the site, the links" "" "repo
@@ -158,6 +161,7 @@ secrets" .claude-plugin/marketplace.json
 expect "a file gone: its crate, and the links that may name it" "" "fmt
 clippy -p localix-cli -p server -p tools
 test -p localix-cli -p server -p tools
+mcp
 mdlinks
 secrets" packages/tools/src/no-such-file.rs
 
@@ -167,6 +171,7 @@ expect "every check: the workspace, the rules inside its tests" --all "fmt
 clippy --workspace
 test --workspace
 size
+mcp
 site
 action
 check-test
@@ -176,6 +181,19 @@ examples
 skill
 mdlinks
 secrets"
+
+expect "the MCP suite's list: the client against the official conformance suite" "" "repo
+mcp
+secrets" conformance/mcp/2025-11-25.failing
+
+expect "fast: no conformance suite" --fast "repo
+secrets" conformance/mcp/2025-11-25.failing
+
+expect "the suite's client, an example of the server's" "" "fmt
+clippy -p localix-cli -p server
+test -p localix-cli -p server
+mcp
+secrets" apps/server/examples/mcp_conformance.rs
 
 expect "coverage only when asked" "--fast --coverage" "repo
 coverage
@@ -339,6 +357,146 @@ if fetched=$(
 else
   fail "tools: fetching an archive whose member is named as the tool"
   printf '%s\n' "$fetched" | sed 's/^/    /'
+fi
+rm -rf "$sample"
+
+# The MCP conformance judge, on a sample of the suite's output under target/: a scenario passes
+# only when the client ended with 0 and the suite made a check of the scenario's own that passed
+# and none that failed or warned; a broken stand fails whatever the list says; the list only
+# shrinks. First the hole it closes: the suite, run as a whole set, takes a client that ended with
+# an error before any check for one that passed.
+sample=target/llx-check/mcp-sample
+# `mcp_run SCENARIO END CHECKS`: the suite's folder for SCENARIO with CHECKS (a check each, as
+# `id=STATUS`; `!` for a checks.json that does not parse), and how the client ended as client.sh
+# writes it (`-` for no record).
+mcp_run() {
+  mcp_dir="$sample/runs/$1-2026-12-15T18-07-40-638Z"
+  mkdir -p "$mcp_dir" "$(dirname "$sample/exits/$1")"
+  printf 'said before it ended\nmcp-conformance: boom\n' >"$mcp_dir/stderr.txt"
+  if [ "$2" != - ]; then printf '%s\n' "$2" >"$sample/exits/$1"; fi
+  if [ "$3" = '!' ]; then
+    echo '[{"id":' >"$mcp_dir/checks.json"
+    return
+  fi
+  printf '%s\n' "$3" | tr ' ' '\n' | awk -F= '$0 != "" {
+      printf "%s{\"id\":\"%s\",\"status\":\"%s\"}", (n++ ? "," : "["), $1, $2 }
+    END { print (n ? "]" : "[]") }' >"$mcp_dir/checks.json"
+}
+# `mcp_expect NAME STATUS WANT SCORED FAILING`: the judge on the sample ends with STATUS and
+# prints WANT, the scored scenarios and the list given a line each.
+mcp_expect() {
+  printf '%s\n' "$4" | tr ' ' '\n' >"$sample/scored"
+  { echo '# a comment'; printf '%s\n' "$5" | tr ' ' '\n'; } >"$sample/failing"
+  mcp_got=$(sh scripts/checks/mcp.sh judge "$sample/scored" "$sample/failing" "$sample/runs" \
+    "$sample/exits" 2>&1)
+  mcp_status=$?
+  mcp_got=$(printf '%s\n' "$mcp_got" | sed "s|$sample/||g")
+  if [ "$mcp_status" = "$2" ] && [ "$mcp_got" = "$3" ]; then
+    pass "mcp: $1"
+  else
+    fail "mcp: $1 (ended with $mcp_status)"
+    printf '  expected:\n%s\n  got:\n%s\n' "$3" "$mcp_got" | sed 's/^/    /'
+  fi
+}
+rm -rf "$sample"
+mcp_run ok 0 "a=SUCCESS b=INFO wire-schema-valid=SUCCESS"
+mcp_run auth/deep 0 "a=SUCCESS"
+mcp_run silent 1 ""
+mcp_run quiet 0 ""
+mcp_run late timeout "a=SUCCESS"
+mcp_run warned 0 "a=SUCCESS w=WARNING"
+mcp_run schema 0 "a=SUCCESS wire-schema-valid=FAILURE wire-schema-valid=FAILURE"
+mcp_run unchecked 0 "a=INFO"
+# Every message valid, and nothing of the scenario done: wire-schema-valid alone proves nothing.
+mcp_run idle 0 "wire-schema-valid=SUCCESS a=INFO b=SKIPPED"
+mcp_run unrecorded - "a=SUCCESS"
+mcp_run garbled 0 '!'
+# A name that starts with another's: `dpop` was never run, `dpop-nonce` was.
+mcp_run dpop-nonce 0 "a=SUCCESS"
+mcp_expect "a failing scenario listed, the rest passing" 0 "pass       ok
+pass       auth/deep
+listed     silent: it ended with 1: mcp-conformance: boom
+2 of 3 scored scenarios pass, 1 fail as failing lists" "ok auth/deep silent" "silent"
+mcp_expect "each way a client fails unlisted is a regression" 1 "REGRESSION silent: it ended with 1: mcp-conformance: boom
+REGRESSION quiet: no check was made
+REGRESSION late: it did not end in its time
+REGRESSION warned: checks failed: w
+REGRESSION schema: checks failed: wire-schema-valid
+REGRESSION unchecked: no check of the scenario passed
+REGRESSION idle: no check of the scenario passed
+0 of 7 scored scenarios pass, 0 fail as failing lists" \
+  "silent quiet late warned schema unchecked idle" ""
+mcp_expect "a broken stand fails though the list names it" 1 "BROKEN     unrecorded: the suite ran no client, or its end was not recorded
+BROKEN     garbled: its checks.json does not parse
+BROKEN     dpop: the suite did not run it
+0 of 3 scored scenarios pass, 0 fail as failing lists" \
+  "unrecorded garbled dpop" "unrecorded garbled dpop"
+mcp_expect "a listed scenario that passes, or one no set scores, fails the list" 1 "FIXED      ok passes: take its line out of failing
+UNKNOWN    gone, in failing, is no scored scenario
+1 of 1 scored scenarios pass, 0 fail as failing lists" "ok" "ok gone"
+rm -rf "$sample"
+
+# How client.sh records a client's end: its status, `timeout` past its time (the client asked to
+# stop, then killed when it will not), `stopped` when the suite stops client.sh first.
+sample=target/llx-check/mcp-client-sample
+rm -rf "$sample"
+mkdir -p "$sample"
+printf '#!/bin/sh\nexit 3\n' >"$sample/fails"
+printf '#!/bin/sh\nexec sleep 30\n' >"$sample/hangs"
+printf '#!/bin/sh\ntrap "" TERM\nwhile :; do sleep 1; done\n' >"$sample/deaf"
+chmod +x "$sample/fails" "$sample/hangs" "$sample/deaf"
+# `mcp_client NAME CLIENT WANT`: client.sh runs CLIENT for the scenario NAME, past a time of 1 s,
+# and records WANT within 6 s.
+mcp_client() {
+  mcp_start=$(date +%s)
+  LLX_MCP_EXITS=$sample/exits LLX_MCP_TIMEOUT=1 MCP_CONFORMANCE_SCENARIO=auth/$1 \
+    sh conformance/mcp/client.sh "$sample/$2" http://127.0.0.1:9 >/dev/null 2>&1
+  mcp_took=$(($(date +%s) - mcp_start))
+  mcp_got=$(cat "$sample/exits/auth/$1" 2>/dev/null)
+  if [ "$mcp_got" = "$3" ] && [ "$mcp_took" -le 6 ]; then
+    pass "mcp client.sh: $1 recorded as $3"
+  else
+    fail "mcp client.sh: $1 recorded as '$mcp_got' in ${mcp_took}s, not $3"
+  fi
+}
+mcp_client failing fails 3
+mcp_client hanging hangs timeout
+mcp_client deaf deaf timeout
+LLX_MCP_EXITS=$sample/exits LLX_MCP_TIMEOUT=20 MCP_CONFORMANCE_SCENARIO=stopped \
+  sh conformance/mcp/client.sh "$sample/hangs" http://127.0.0.1:9 >/dev/null 2>&1 &
+mcp_pid=$!
+until [ -n "$(pgrep -P "$mcp_pid")" ]; do sleep 0.1; done
+kill -TERM "$mcp_pid"
+wait "$mcp_pid"
+if [ "$(cat "$sample/exits/stopped" 2>/dev/null)" = stopped ]; then
+  pass "mcp client.sh: a client the suite stops is recorded as stopped"
+else
+  fail "mcp client.sh: a client the suite stops is not recorded as stopped"
+fi
+rm -rf "$sample"
+
+# The list only shrinks: a line its copy at the branch's base did not have fails, removals pass.
+sample=target/llx-check/mcp-git-sample
+rm -rf "$sample"
+mkdir -p "$sample/conformance/mcp"
+mcp_git() { git -C "$sample" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@" >/dev/null 2>&1; }
+mcp_git init -q -b main
+printf '# kept\na\nb\n' >"$sample/conformance/mcp/r.failing"
+mcp_git add -A
+mcp_git commit -q -m base
+mcp_git checkout -q -b work
+printf '# kept\nb\n' >"$sample/conformance/mcp/r.failing"
+if sh scripts/checks/mcp.sh shrinks "$sample/conformance/mcp/r.failing" >/dev/null; then
+  pass "mcp: a list with a line taken out passes"
+else
+  fail "mcp: a list with a line taken out fails"
+fi
+printf '# kept\nb\nc\n' >"$sample/conformance/mcp/r.failing"
+mcp_got=$(sh scripts/checks/mcp.sh shrinks "$sample/conformance/mcp/r.failing")
+if [ $? = 1 ] && [ "$mcp_got" = "ADDED      c: conformance/mcp/r.failing at the base did not list it; the list only shrinks" ]; then
+  pass "mcp: a line the base's list did not have fails"
+else
+  fail "mcp: a line added to the list: $mcp_got"
 fi
 rm -rf "$sample"
 

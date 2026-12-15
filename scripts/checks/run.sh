@@ -24,6 +24,7 @@ describe() {
     test) echo "cargo test" ;;
     coverage) echo "scripts/coverage.sh: line coverage, at least 90% (needs cargo-llvm-cov)" ;;
     size) echo "the release build: llx fails above 5 MiB, warns above 4 MB" ;;
+    mcp) echo "scripts/checks/mcp.sh: the MCP client against the official conformance suite (skipped without node_modules)" ;;
     site) echo "npm run build in site/: types, build, prerender (skipped without node_modules)" ;;
     action) echo "action/test.sh: the GitHub Action's script on a stub llx" ;;
     check-test) echo "scripts/checks/check_test.sh: the plan's examples, the link and skill checkers'" ;;
@@ -81,6 +82,15 @@ check_size() {
       echo "::warning title=binary size::the release binary is $size_bytes B, past the $SIZE_GOAL B (4 MB) goal"
     fi
   fi
+}
+
+# The suite is the pinned one conformance/mcp/package-lock.json names, installed there.
+check_mcp() {
+  if [ ! -d conformance/mcp/node_modules ]; then
+    echo "conformance/mcp/node_modules is absent: run \`npm ci\` in conformance/mcp to check the MCP client"
+    return "$SKIPPED"
+  fi
+  sh scripts/checks/mcp.sh
 }
 
 # `npm run build` type-checks first (tsc --noEmit), then builds and prerenders.

@@ -6,55 +6,85 @@ use std::time::Instant;
 use serde_json::{Value, json};
 
 use super::config::Server;
-use super::process::Peer;
+use super::failure::Failure;
+use super::peer::Peer;
+use super::spec::{self, Ask};
 
 pub(super) fn list(
     peer: &mut Peer,
     deadline: Instant,
     stopped: &dyn Fn() -> bool,
-) -> Result<Value, &'static str> {
+) -> Result<Value, Failure> {
     let mut cursor = None;
     let mut all = Vec::new();
     let mut size = 0;
     for _ in 0..16 {
-        let params = cursor.map_or_else(|| json!({}), |cursor| json!({"cursor":cursor}));
-        let mut page = peer.request("tools/list", &params, deadline, stopped)?;
-        let items = page["tools"]
-            .as_array_mut()
-            .ok_or("invalid MCP tool list")?;
+        let ask = Ask::ListTools { cursor };
+        let mut page = peer.request(ask, deadline, stopped)?;
+        let (mut items, next) =
+            spec::page(&mut page).ok_or(Failure::Broken("invalid MCP tool list"))?;
         size += items
             .iter()
             .map(|item| item.to_string().len())
             .sum::<usize>();
         if size > 1024 * 1024 {
-            return Err("MCP tool list is too large");
+            return Err(Failure::Broken("MCP tool list is too large"));
         }
-        all.append(items);
-        cursor = page["nextCursor"].as_str().map(str::to_owned);
+        all.append(&mut items);
+        cursor = next;
         if cursor.is_none() {
             return Ok(json!({"tools":all}));
         }
     }
-    Err("MCP tool list has too many pages")
+    Err(Failure::Broken("MCP tool list has too many pages"))
 }
 
-/// `value` with the values of `server`'s environment taken out wherever they appear.
-pub(super) fn redact(value: &mut Value, server: &Server) {
+/// What a server's answers must never show back: what it was given ([`Server::secrets`]) and
+/// the id of its session, which only the transport needs; the longest first, so that one inside
+/// another is taken out with it.
+pub(super) struct Secrets(Vec<String>);
+
+impl Secrets {
+    pub(super) fn of(server: &Server, peer: Option<&Peer>) -> Self {
+        let mut all: Vec<String> = (server.secrets().into_iter())
+            .chain(peer.and_then(Peer::session))
+            .filter(|secret| !secret.is_empty())
+            .collect();
+        all.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+        all.dedup();
+        Self(all)
+    }
+}
+
+/// `value` with `secrets` taken out wherever they appear: inside a text, or as a number written
+/// the same.
+pub(super) fn redact(value: &mut Value, secrets: &Secrets) {
     let clean = |text: &mut String| {
-        for var in &server.env {
-            if !var.value.is_empty() && text.contains(&var.value) {
-                *text = text.replace(&var.value, "[REDACTED]");
+        for secret in &secrets.0 {
+            if text.contains(secret.as_str()) {
+                *text = text.replace(secret.as_str(), "[REDACTED]");
             }
         }
     };
     match value {
+        Value::Number(n) if secrets.0.iter().any(|secret| *secret == n.to_string()) => {
+            *value = Value::from("[REDACTED]");
+        }
         Value::String(s) => clean(s),
-        Value::Array(items) => items.iter_mut().for_each(|item| redact(item, server)),
+        Value::Array(items) => items.iter_mut().for_each(|item| redact(item, secrets)),
         Value::Object(map) => {
             for (mut key, mut item) in std::mem::take(map) {
                 clean(&mut key);
-                redact(&mut item, server);
-                map.insert(key, item);
+                redact(&mut item, secrets);
+                // Names a secret made alike all stay, the later numbered: none replaces another.
+                let mut named = key.clone();
+                for count in 2.. {
+                    if !map.contains_key(&named) {
+                        break;
+                    }
+                    named = format!("{key} ({count})");
+                }
+                map.insert(named, item);
             }
         }
         Value::Null | Value::Bool(_) | Value::Number(_) => {}

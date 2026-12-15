@@ -74,10 +74,10 @@ impl std::fmt::Display for HttpError {
 impl std::error::Error for HttpError {}
 
 /// Why a request is not sent once its deadline has passed.
-const OUT_OF_TIME: &str = "the time limit ran out before the request";
+pub(crate) const OUT_OF_TIME: &str = "the time limit ran out before the request";
 
 /// The longest body read: a long streamed reply is a few megabytes at most.
-const BODY_LIMIT: u64 = 64 << 20;
+pub(crate) const BODY_LIMIT: u64 = 64 << 20;
 
 /// An agent on the OS's own TLS and trust store (Security.framework on macOS, OpenSSL on Linux): no
 /// bundled TLS stack or root certificates in the binary, and corporate roots work. Statuses are
@@ -100,8 +100,8 @@ fn agent(app: App, timeout: Duration) -> ureq::Agent {
 
 /// [`Http`] over the network: one agent, its connections kept alive across requests.
 pub struct Web {
-    agent: ureq::Agent,
-    timeout: Duration,
+    pub(crate) agent: ureq::Agent,
+    pub(crate) timeout: Duration,
     /// The longest silence a streamed answer may keep before it is given up; `None`: no limit.
     idle: Option<Duration>,
 }
@@ -221,7 +221,7 @@ fn read(
 
 /// Whether a failed send left the request unsent: it failed before a byte went out (no such host,
 /// refused, a failed handshake, a connect that timed out), else it may have been acted on.
-fn sent_or_not(error: &ureq::Error) -> HttpError {
+pub(crate) fn sent_or_not(error: &ureq::Error) -> HttpError {
     use std::io::ErrorKind::{
         AddrNotAvailable, ConnectionRefused, HostUnreachable, NetworkUnreachable,
     };

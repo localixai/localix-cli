@@ -3,7 +3,7 @@ use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use contracts::chat::{Chat, ChatError, Completion, Message, Request};
-use contracts::gate::{Effect, Gate, Verdict};
+use contracts::gate::{Effect, Gate, Subject, Verdict};
 use contracts::history::History;
 use contracts::tool::ToolSpec;
 use serde_json::json;
@@ -644,7 +644,7 @@ fn an_agents_effects_name_it() {
     };
     labeled.check(Effect {
         tool: "bash",
-        subject: "",
+        subject: Subject::None,
         summary: "cargo test",
         needs: contracts::gate::Needs::Sandbox,
     });

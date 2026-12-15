@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::Scope;
 use std::time::{Duration, Instant};
 
-use contracts::gate::{Effect, Needs};
+use contracts::gate::{Effect, Needs, Subject};
 use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
 use serde_json::Value;
 
@@ -48,7 +48,11 @@ impl<'scope, 'env> JobsTool<'scope, 'env> {
     ) -> Result<tools::shell::Scope, ToolError> {
         let effect = Effect {
             tool: spec::NAME,
-            subject: command,
+            subject: if command.is_empty() {
+                Subject::None
+            } else {
+                Subject::Command(command)
+            },
             summary,
             needs,
         };

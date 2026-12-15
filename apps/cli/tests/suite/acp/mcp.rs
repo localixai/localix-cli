@@ -104,7 +104,12 @@ fn loading_without_mcp_removes_the_previous_server_and_deny_rules_take_precedenc
     assert_eq!(agent.response(5)["result"]["stopReason"], "end_turn");
     agent.finish();
     let requests = model.requests();
-    assert!(requests[1].to_string().contains("MCP command was refused"));
+    // The rule that refused it is what the model reads.
+    assert!(
+        (requests[1].to_string()).contains("refused by the rule `bash(sh *)`"),
+        "{}",
+        requests[1]
+    );
     assert!(requests[3].to_string().contains(r#"\"servers\":[]"#));
 }
 
@@ -116,6 +121,7 @@ fn invalid_mcp_transports_duplicates_and_environment_are_rejected_without_echoin
     agent.initialize(2);
     let peer = json!({"type":"stdio","name":"same","command":"/bin/sh","args":[],"env":[]});
     let invalid = [
+        json!([{"type":"sse","name":"peer","url":"http://127.0.0.1","headers":[]}]),
         json!([{"type":"http","name":"peer","url":"http://127.0.0.1"}]),
         json!([peer.clone(), peer]),
         json!([{"name":"peer","command":"/bin/sh"}]),

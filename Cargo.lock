@@ -622,6 +622,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "flowapi"
+version = "0.5.0"
+source = "git+https://github.com/localixai/flowapi?tag=v0.5.0#0c6b6fa580469d56df982f16529075f72eb02144"
+
+[[package]]
+name = "flowapi-rust"
+version = "0.5.0"
+source = "git+https://github.com/localixai/flowapi?tag=v0.5.0#0c6b6fa580469d56df982f16529075f72eb02144"
+dependencies = [
+ "flowapi",
+]
+
+[[package]]
 name = "flowdown"
 version = "0.3.1"
 source = "git+https://github.com/localixai/flowdown?tag=rust-v0.3.1#52e2b792c16e50915c24a5edb9fca35cb4b3d7fb"
@@ -2353,9 +2366,12 @@ version = "0.9.0"
 dependencies = [
  "base64 0.23.1",
  "contracts",
+ "flowapi",
+ "flowapi-rust",
  "libc",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
 ]
 
 [[package]]

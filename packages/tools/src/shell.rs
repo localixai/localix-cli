@@ -6,6 +6,7 @@
 
 mod background;
 mod bash;
+mod ending;
 mod inherit;
 mod leaders;
 mod output;
@@ -17,6 +18,7 @@ mod sweep;
 
 pub use background::{Adopted, Background};
 pub use bash::BashTool;
+pub(crate) use ending::{exits_by, terminate};
 pub use leaders::{Tracked, kill_all, track};
 pub(crate) use process::scoped_writing;
 pub use process::{Quiet, SHELL, kill, led, scoped, shell};

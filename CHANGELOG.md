@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **MCP servers over HTTP.** An editor's remote MCP servers (Streamable HTTP, MCP 2025-11-25)
+  now work in `llx acp`, beside local ones: their tools are listed and called through `bash`'s
+  `mcp` action, with the headers the editor gave. Each use asks for network access as a command
+  that needs it does (allowed in `bypass`, refused in `plan`, asked otherwise), showing the
+  server's address with its query folded to `?…`; a rule must match the whole address. A refusal
+  tells the model why, and the time a server has to start begins once you answered. An address
+  with credentials in it is refused. Answers sent as an event stream are read as they come, a
+  stream that breaks is resumed from its last event, a call you stop is cancelled only once the
+  server has it, and a session the server ended is opened again at the next use. Neither the model
+  nor you read the headers' values (a token apart from its scheme too), the query's values or the
+  session's id. llx advertises it
+  (`mcpCapabilities.http` in v1, `session.mcp.http` in v2). The official MCP conformance suite now
+  runs in CI against llx's client.
+- **MCP: a server's own error reaches the model, and calls are cancelled.** When a server answers
+  a call with an error, the model now reads its code and message (with the server's `env` values
+  taken out, a number equal to one too) instead of "MCP server rejected the request", and the
+  server keeps running. A call you stop, or one with no answer in 30 s, is cancelled with
+  `notifications/cancelled` as the MCP specification says; one stopped before it went out is
+  never sent. After a timeout the server gets a ping: if it answers within 2 s it stays, with
+  whatever it holds (an open browser, a login); if not, the next call starts it again. A server's
+  own ping is answered between calls too. When a session ends, each server's input is closed and
+  it gets 2 s to exit, then SIGTERM and 2 s more, and only then is it killed. Several servers end
+  at the same time.
 - **llx on npm.** `npx @localix-ai/llx` or `npm i -g @localix-ai/llx` runs the release's own
   executable on macOS and Linux (glibc), arm64 or x64, from a platform package npm picks; no
   install script runs. Each release publishes them, with provenance, after the GitHub release.

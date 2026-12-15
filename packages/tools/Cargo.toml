@@ -18,5 +18,14 @@ serde_json.workspace = true
 # sandboxes' system calls, the listing of processes and descriptors.
 libc.workspace = true
 
+# MCP's types, made from `mcp/<revision>/schema.json` at build time (build.rs): the binary holds the
+# types, not their generator.
+[build-dependencies]
+flowapi.workspace = true
+flowapi-rust.workspace = true
+
+[dev-dependencies]
+sha2.workspace = true
+
 [lints]
 workspace = true

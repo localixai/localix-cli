@@ -1,0 +1,18 @@
+# The client scenarios the suite's 2025-11-25 requirement set scores that llx's MCP client fails
+# today (scripts/checks/mcp.sh). The list only shrinks: a scenario's line goes when it passes,
+# and none comes back to let a change through.
+elicitation-sep1034-client-defaults
+auth/metadata-default
+auth/metadata-var1
+auth/metadata-var2
+auth/metadata-var3
+auth/basic-cimd
+auth/scope-from-www-authenticate
+auth/scope-from-scopes-supported
+auth/scope-omitted-when-undefined
+auth/scope-step-up
+auth/scope-retry-limit
+auth/token-endpoint-auth-basic
+auth/token-endpoint-auth-post
+auth/token-endpoint-auth-none
+auth/pre-registration

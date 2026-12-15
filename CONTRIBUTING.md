@@ -19,8 +19,9 @@ For a larger change, open an issue first to agree on the shape.
 
 The toolchain is the latest stable Rust (`rust-toolchain.toml` installs it with rustfmt and
 clippy); the code also builds on the workspace's `rust-version` (1.89). Run `scripts/setup` once
-per clone for the git hooks. Two checks need more than the toolchain: the site's build needs
-`npm ci` in `site/` (it is skipped without it), and the coverage needs `cargo install
+per clone for the git hooks. Three checks need more than the toolchain: the site's build needs
+`npm ci` in `site/`, the MCP conformance suite `npm ci` in `conformance/mcp/` (each is skipped
+without it), and the coverage needs `cargo install
 cargo-llvm-cov cargo-nextest`.
 
 ## Checks

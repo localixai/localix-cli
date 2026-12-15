@@ -15,6 +15,8 @@
 //! - [`inbox`]: what reaches a run between its turns (the person's words, background work done).
 //! - [`shape`]: the shape a run's result must have (`--schema`, ARCHITECTURE.md P8): the schema
 //!   the model is told, and every way data does not match it.
+//! - [`web`]: one HTTP exchange a tool makes (an editor's MCP server), read in parts as it
+//!   arrives; the app carries it on its own client.
 
 pub mod advice;
 pub mod catalog;
@@ -27,3 +29,4 @@ pub mod model;
 pub mod person;
 pub mod shape;
 pub mod tool;
+pub mod web;

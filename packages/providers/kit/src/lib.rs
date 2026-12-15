@@ -6,6 +6,7 @@
 
 pub mod cache;
 pub mod cut;
+pub mod exchange;
 pub mod failure;
 pub mod http;
 pub mod loopback;

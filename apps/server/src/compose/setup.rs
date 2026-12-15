@@ -63,6 +63,8 @@ pub(crate) struct Shared {
     pub asking: std::sync::Mutex<()>,
     pub drawing: Option<Drawing>,
     pub plugins: &'static Plugins,
+    /// How the lanes' MCP servers over HTTP are reached: one client, its connections kept.
+    pub web: std::sync::Arc<dyn contracts::web::Web>,
 }
 
 /// What one lane is built from beside what it shares: it starts in the shared mode and choice.
@@ -97,6 +99,7 @@ impl Setup {
             asking: Default::default(),
             drawing: self.drawing,
             plugins: self.plugins,
+            web: std::sync::Arc::new(crate::web::Mcp::new()),
         };
         let seat = Seat {
             context: self.context,

@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use contracts::gate::{Effect, Gate, Open, Verdict};
+use contracts::gate::{Effect, Gate, Open, Subject, Verdict};
 use contracts::tool::{Tool, ToolError, ToolOutput};
 use serde_json::Value;
 
@@ -39,12 +39,22 @@ fn read(dir: &Scratch, name: &str) -> String {
     fs::read_to_string(dir.path().join(name)).unwrap()
 }
 
+/// The file a patch's question names: a patch's subject is always one.
+fn path(subject: Subject<'_>) -> &str {
+    match subject {
+        Subject::Path(path) => path,
+        other @ (Subject::None | Subject::Command(_) | Subject::Address(_)) => {
+            panic!("a patch asked about {other:?}")
+        }
+    }
+}
+
 /// Refuses the file it is told to, allows the rest.
 struct Refusing(&'static str);
 
 impl Gate for Refusing {
     fn check(&self, effect: Effect) -> Verdict {
-        if effect.subject == self.0 {
+        if effect.subject == Subject::Path(self.0) {
             Verdict::Deny("no".into())
         } else {
             Verdict::Allow
@@ -153,7 +163,7 @@ fn the_subject_of_each_question_is_the_file() {
     struct Subjects(Mutex<Vec<String>>);
     impl Gate for Subjects {
         fn check(&self, effect: Effect) -> Verdict {
-            self.0.lock().unwrap().push(effect.subject.into());
+            self.0.lock().unwrap().push(path(effect.subject).into());
             Verdict::Allow
         }
     }
@@ -559,7 +569,8 @@ struct Questions(Mutex<Vec<String>>);
 
 impl Gate for Questions {
     fn check(&self, effect: Effect) -> Verdict {
-        (self.0.lock().unwrap()).push(format!("{}: {}", effect.subject, effect.summary));
+        let subject = path(effect.subject);
+        (self.0.lock().unwrap()).push(format!("{subject}: {}", effect.summary));
         Verdict::Allow
     }
 }

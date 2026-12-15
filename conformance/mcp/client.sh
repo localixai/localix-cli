@@ -1,0 +1,48 @@
+#!/bin/sh
+# The command the suite runs for a scenario (`exec sh client.sh CLIENT`, the suite adding the
+# server's URL last): llx's conformance client, and how it ended written to
+# $LLX_MCP_EXITS/<scenario>, where scripts/checks/mcp.sh reads it: its exit status, `timeout`
+# when it outlived $LLX_MCP_TIMEOUT seconds (25 by default, under the suite's own 30), or
+# `stopped` when the suite stopped it first. The suite, running a whole requirement set, never
+# reads a client's status (and takes one a signal ended for 0), so a client that failed before
+# any check counts there as passing; this file is how the check knows.
+set -u
+client=$1
+shift
+out=${LLX_MCP_EXITS:?}/${MCP_CONFORMANCE_SCENARIO:?}
+mkdir -p "$(dirname "$out")"
+fired=$out.fired
+"$client" "$@" &
+pid=$!
+# Past its time the client is asked to stop, then killed. The watchdog holds none of the
+# client's output (the suite waits for every holder of it to close before it judges), and looks
+# each second, so it ends within one of the client.
+(
+  waited=0
+  while [ "$waited" -lt "${LLX_MCP_TIMEOUT:-25}" ]; do
+    kill -0 "$pid" 2>/dev/null || exit 0
+    sleep 1
+    waited=$((waited + 1))
+  done
+  : >"$fired"
+  kill -TERM "$pid" 2>/dev/null
+  sleep 2
+  kill -KILL "$pid" 2>/dev/null
+) </dev/null >/dev/null 2>&1 &
+watchdog=$!
+ended=
+# The suite stops a client past its own time by stopping this script: stop the client with it.
+trap 'ended=stopped; kill -TERM "$pid" 2>/dev/null' TERM INT HUP
+status=0
+wait "$pid" || status=$?
+# A trapped signal ends the first wait early: wait again for the client's own end.
+if kill -0 "$pid" 2>/dev/null; then
+  wait "$pid" || status=$?
+fi
+kill "$watchdog" 2>/dev/null
+if [ -e "$fired" ]; then
+  ended=timeout
+  rm -f "$fired"
+fi
+printf '%s\n' "${ended:-$status}" >"$out"
+exit "$status"

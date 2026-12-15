@@ -139,10 +139,11 @@ the same saved history.
 ACP lists sessions started through `llx acp`. Clients that advertise form elicitation can answer
 the agent's `ask` tool. Idle schedules, extra workspace roots and session deletion are not exposed.
 
-### stdio MCP servers
+### MCP servers
 
-Pass local subprocesses in `mcpServers` on `session/new`, `session/load` (v1), or
-`session/resume`. Use unique server names and separate arguments and environment entries.
+Pass the session's MCP servers in `mcpServers` on `session/new`, `session/load` (v1), or
+`session/resume`: local subprocesses (stdio) and remote endpoints (Streamable HTTP, MCP
+2025-11-25). Use unique server names and separate arguments and environment entries.
 For example, an editor could send this entry for a locally installed server:
 
 ```json
@@ -156,7 +157,7 @@ For example, an editor could send this entry for a locally installed server:
 ```
 
 Omit `"type": "stdio"` for the v1 request format. v2 advertises `session.mcp.stdio`.
-HTTP, SSE and MCP over ACP are not supported. The servers are started on the first prompt,
+The servers are started on the first prompt,
 in the session directory, under the existing `bash` gate and sandbox. The agent can list
 and call MCP tools; it does not advertise MCP resources, prompts, sampling or elicitation
 as an MCP client. Provider keys are not inherited. Pass any required server configuration
@@ -164,5 +165,40 @@ through the client's `env`, not command-line arguments.
 
 Server settings are not saved with session history. Reopening takes the complete new
 `mcpServers` list; an omitted or empty list removes previous client-provided servers. Close
-the session to stop its processes. A server that cannot connect or answer does not shut
-down `llx`; its error is available through the MCP tool action.
+the session to stop its processes: each server's input is closed and it gets 2 s to exit, then
+SIGTERM and 2 s more, then it is killed with everything it started. A server that cannot
+connect or answer does not shut down `llx`; its error is available through the MCP tool action.
+An error the server answers with reaches the model with its code and message, the values of its
+`env` taken out, and the server keeps running. A call that is stopped, or gets no answer in
+30 s, is cancelled with `notifications/cancelled`; after a timeout, a server that does not
+answer a ping within 2 s is started again at the next call.
+
+A remote server is an entry of type `http` with its address and the headers to send on every
+request (an empty list, or `null`, for none):
+
+```json
+{
+  "type": "http",
+  "name": "window",
+  "url": "http://127.0.0.1:4100/mcp",
+  "headers": [{ "name": "Authorization", "value": "Bearer …" }]
+}
+```
+
+v1 advertises `mcpCapabilities.http`, v2 `session.mcp.http`. The address must be `http` or
+`https`, its host a name or an IPv6 address in brackets, with a port from 1 to 65535 if any, no
+credentials in it (`user:password@`), no fragment, and only visible ASCII; the headers may not
+replace the ones MCP's transport sets itself (`Accept`, `Content-Type`, `MCP-Protocol-Version`,
+`MCP-Session-Id`, `Last-Event-ID`, and HTTP's own). llx connects at the first use, never before.
+Each listing and each call is asked of the gate as network access, the whole address and the
+operation as what a rule matches (for example `bash(http://127.0.0.1:4100/mcp tools/call *)`;
+an address with a query needs a rule that names it), and the call's arguments in what the person
+reads, the address's query folded to `?…`: the default mode asks, `plan` refuses, `bypass` allows;
+a refusal's reason is what the model reads. The server then has 6 s to start. Neither the model
+nor the person reads the headers' values, a credential apart from its scheme (the token of
+`Bearer <token>`) too, the values of the address's query or the session's id. A redirect is not
+followed. An answer may come as JSON or as an event stream; a stream that closes
+before the answer is resumed from its last event after the wait it asked for. A call you stop is
+cancelled once the server has it, and not at all if it never reached it. A session the
+server ended (404) is opened again at the next call; closing the session deletes it on the
+server. The old HTTP+SSE transport (`sse`) and MCP over ACP are not supported.

@@ -11,6 +11,10 @@ mod path;
 mod words;
 mod wrappers;
 
+use contracts::gate::Subject;
+
+use self::glob::Wild;
+
 /// The tools a rule can name, and whether a pattern can narrow it: a command's text for `bash`,
 /// a path for `apply_patch`. The others are named whole.
 const TOOLS: [(&str, bool); 3] = [("bash", true), ("apply_patch", true), ("jobs", false)];
@@ -62,15 +66,15 @@ impl Rules {
         }
     }
 
-    /// What the rules say of `tool` acting on `subject` (its command, or its path; empty when
-    /// the call has none a pattern could judge). Deny first, then allow. A command `jobs` runs
+    /// What the rules say of `tool` acting on `subject`, read by its kind: a command part by
+    /// part, a path or a server's address whole. Deny first, then allow. A command `jobs` runs
     /// (a monitor's) is a command: `bash`'s denies refuse it too, as they would at the shell.
-    pub(crate) fn judge(&self, tool: &str, subject: &str) -> Ruling {
-        let runs_a_command = tool == "jobs" && !subject.is_empty();
-        let mut deny = (self.deny.iter())
-            .filter(|rule| rule.tool == tool || (runs_a_command && rule.tool == "bash"));
-        if let Some(rule) = deny.find(|rule| denies(rule, subject)) {
-            return Ruling::Denied(format!("refused by the rule `{}`", rule.text));
+    pub(crate) fn judge(&self, tool: &str, subject: Subject<'_>) -> Ruling {
+        let runs_a_command = tool == "jobs" && matches!(subject, Subject::Command(_));
+        let mut deny = (self.deny.iter().enumerate())
+            .filter(|(_, rule)| rule.tool == tool || (runs_a_command && rule.tool == "bash"));
+        if let Some((at, rule)) = deny.find(|(_, rule)| denies(rule, subject)) {
+            return Ruling::Denied(format!("refused by {}", rule.named("deny", at)));
         }
         match allows(&self.allow, tool, subject) {
             true => Ruling::Allowed,
@@ -91,20 +95,19 @@ impl Rules {
         if self.allow.is_empty() && self.deny.is_empty() {
             return None;
         }
-        let list = |rules: Vec<&Rule>| {
-            rules
-                .iter()
-                .map(|rule| format!("`{}`", rule.text))
+        let list = |rules: Vec<(usize, &Rule)>, kind: &str| {
+            (rules.iter())
+                .map(|(at, rule)| rule.shown(kind, *at))
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        let (whole, patterned): (Vec<&Rule>, Vec<&Rule>) =
-            self.allow.iter().partition(|rule| rule.pattern.is_none());
+        let (whole, patterned): (Vec<_>, Vec<_>) =
+            (self.allow.iter().enumerate()).partition(|(_, rule)| rule.pattern.is_none());
         let mut said = vec![];
         if !whole.is_empty() {
             said.push(format!(
                 "Allowed without asking, whatever they do: {}.",
-                list(whole)
+                list(whole, "allow")
             ));
         }
         if !patterned.is_empty() {
@@ -112,52 +115,84 @@ impl Rules {
                 "Allowed without asking: {}. A command is allowed only when every part of it \
                  (split at `&&`, `||`, `;`, `|`) matches one, with no `$(…)`, backticks or \
                  redirect to a file.",
-                list(patterned)
+                list(patterned, "allow")
             ));
         }
         if !self.deny.is_empty() {
             said.push(format!(
                 "Always refused: {}.",
-                list(self.deny.iter().collect())
+                list(self.deny.iter().enumerate().collect(), "deny")
             ));
         }
         Some(said.join(" "))
     }
 }
 
-fn denies(rule: &Rule, subject: &str) -> bool {
-    match (&rule.pattern, rule.tool) {
-        (None, _) => true,
-        (Some(_), _) if subject.is_empty() => false,
-        (Some(pattern), "apply_patch") => path::matches(pattern, subject),
-        (Some(pattern), _) => command::every(subject)
-            .iter()
-            .any(|part| command::matches(pattern, part)),
+impl Rule {
+    /// Whether it names a server's address with a query, which may hold a key: its text is then
+    /// never shown, to the model or in a refusal.
+    /// A pattern that could match such an address counts too: one that names a scheme, or opens
+    /// with a wildcard, and holds a `?`.
+    fn keyed(&self) -> bool {
+        self.pattern.as_deref().is_some_and(|pattern| {
+            (pattern.contains("://") || pattern.starts_with('*')) && pattern.contains('?')
+        })
+    }
+
+    /// How the model reads it in a list: its text, or, keyed, its place among the `kind` rules.
+    fn shown(&self, kind: &str, at: usize) -> String {
+        match self.keyed() {
+            true => format!("HTTP MCP {kind} rule #{}", at + 1),
+            false => format!("`{}`", self.text),
+        }
+    }
+
+    /// How a refusal names it.
+    fn named(&self, kind: &str, at: usize) -> String {
+        match self.keyed() {
+            true => format!("the {}", self.shown(kind, at)),
+            false => format!("the rule {}", self.shown(kind, at)),
+        }
     }
 }
 
-fn allows(rules: &[Rule], tool: &str, subject: &str) -> bool {
+/// Whether `pattern` names `subject`: a command when one of its parts matches, a path or a
+/// server's address when the whole of it does; with nothing to judge, none.
+fn names(pattern: &str, subject: Subject<'_>) -> bool {
+    match subject {
+        Subject::None | Subject::Command("") | Subject::Path("") | Subject::Address("") => false,
+        Subject::Command(line) => {
+            (command::every(line).iter()).any(|part| command::matches(pattern, part))
+        }
+        Subject::Path(path) => path::matches(pattern, path),
+        Subject::Address(address) => {
+            glob::matches(pattern.as_bytes(), address.as_bytes(), Wild::Star)
+        }
+    }
+}
+
+fn denies(rule: &Rule, subject: Subject<'_>) -> bool {
+    (rule.pattern.as_deref()).is_none_or(|pattern| names(pattern, subject))
+}
+
+/// Whether `tool` acting on `subject` is allowed: by a rule on the whole tool, or by its patterns;
+/// a command only when each of its parts is, by any of them, and none hides another.
+fn allows(rules: &[Rule], tool: &str, subject: Subject<'_>) -> bool {
     let ours = rules.iter().filter(|rule| rule.tool == tool);
     if ours.clone().any(|rule| rule.pattern.is_none()) {
         return true;
     }
     let patterns: Vec<&str> = ours.filter_map(|rule| rule.pattern.as_deref()).collect();
-    if patterns.is_empty() || subject.is_empty() {
-        return false;
+    match subject {
+        Subject::Command(line) if !line.is_empty() && !patterns.is_empty() => command::sure(line)
+            .is_some_and(|parts| {
+                (parts.iter())
+                    .all(|part| (patterns.iter()).any(|pattern| command::matches(pattern, part)))
+            }),
+        Subject::None | Subject::Command(_) | Subject::Path(_) | Subject::Address(_) => {
+            (patterns.iter()).any(|pattern| names(pattern, subject))
+        }
     }
-    if tool == "apply_patch" {
-        return patterns
-            .iter()
-            .any(|pattern| path::matches(pattern, subject));
-    }
-    let Some(parts) = command::sure(subject) else {
-        return false;
-    };
-    parts.iter().all(|part| {
-        patterns
-            .iter()
-            .any(|pattern| command::matches(pattern, part))
-    })
 }
 
 /// `tool` or `tool(pattern)`; the tool's name in any case, `tool(*)` the same as `tool`.

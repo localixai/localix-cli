@@ -22,24 +22,131 @@ fn v1_may_leave_the_transport_out_and_v2_must_say_stdio() {
     assert_eq!(one(untyped.clone(), false).unwrap(), 1);
     assert_eq!(
         one(untyped, true),
-        Err("only stdio MCP servers are supported")
+        Err("only stdio and HTTP MCP servers are supported")
     );
     assert_eq!(one(stdio("a"), true).unwrap(), 1);
     assert_eq!(one(stdio("a"), false).unwrap(), 1);
 }
 
+fn http(address: &str, headers: &Value) -> Value {
+    json!({"type":"http","name":"window","url":address,"headers":headers})
+}
+
 #[test]
-fn remote_transports_are_refused_on_both_versions() {
+fn http_servers_are_taken_on_both_versions_with_their_headers() {
     for explicit in [false, true] {
-        for kind in ["http", "sse", "stdio2"] {
+        let bearer = json!([{"name":"Authorization","value":"Bearer t0k3n"}]);
+        assert_eq!(
+            one(http("http://127.0.0.1:4100/mcp", &bearer), explicit),
+            Ok(1)
+        );
+        for address in [
+            "HTTPS://example.invalid/mcp",
+            "http://[::1]:4100/mcp",
+            "https://mcp.example.invalid:8443/v1/mcp?key=v&x=1",
+        ] {
+            assert_eq!(one(http(address, &json!([])), explicit), Ok(1), "{address}");
+        }
+        // ACP requires the list of headers, and reads null as an empty one.
+        let bare = json!({"type":"http","name":"w","url":"https://example.invalid/mcp"});
+        assert_eq!(one(bare, explicit), Err("invalid MCP server"));
+        assert_eq!(
+            one(http("https://example.invalid/", &Value::Null), explicit),
+            Ok(1)
+        );
+    }
+}
+
+#[test]
+fn other_transports_are_refused_on_both_versions() {
+    for explicit in [false, true] {
+        for kind in ["sse", "stdio2", "HTTP"] {
             let server =
                 json!({"type":kind,"name":"a","url":"https://example.invalid","headers":[]});
             assert_eq!(
                 one(server, explicit),
-                Err("only stdio MCP servers are supported")
+                Err("only stdio and HTTP MCP servers are supported")
             );
         }
     }
+}
+
+#[test]
+fn an_http_servers_address_is_an_http_one() {
+    for address in [
+        "",
+        "ftp://example.invalid/mcp",
+        "file:///etc/passwd",
+        "http://",
+        "https:///mcp",
+        "example.invalid/mcp",
+        "http://example.invalid/m cp",
+        "http://example.invalid/\u{7f}",
+        // Credentials in the address would show wherever the address does; a fragment is never
+        // sent.
+        "http://user:pass@example.invalid/mcp",
+        "https://t0k3n@example.invalid/mcp",
+        "https://example.invalid/mcp#part",
+        // An authority a client would read otherwise than the one shown.
+        "https://:443/mcp",
+        "http://example.invalid:/mcp",
+        "http://example.invalid:99999/mcp",
+        "http://example.invalid:0/mcp",
+        "http://[::1/mcp",
+        "http://[not-an-address]/mcp",
+        "http://exa%6dple.invalid/mcp",
+        &format!("https://example.invalid/{}", "a".repeat(2048)),
+    ] {
+        assert_eq!(
+            one(http(address, &json!([])), true),
+            Err("invalid MCP server address"),
+            "{address:?}"
+        );
+    }
+}
+
+#[test]
+fn headers_are_valid_unique_and_never_the_protocols_own() {
+    let refused = Err("MCP headers must be valid, unique and not the protocol's own");
+    let header = |name: &str, value: &str| json!([{"name":name,"value":value}]);
+    for headers in [
+        header("", "x"),
+        header("Bad Name", "x"),
+        header("Bad:Name", "x"),
+        header("X-Key", "a\r\nInjected: yes"),
+        header("X-Key", "nul\u{0}"),
+        json!([{"name":"X-Key","value":"a"},{"name":"x-key","value":"b"}]),
+    ] {
+        assert_eq!(
+            one(http("https://example.invalid/", &headers), true),
+            refused,
+            "{headers}"
+        );
+    }
+    for own in [
+        "Accept",
+        "content-type",
+        "MCP-Protocol-Version",
+        "mcp-session-id",
+        "Last-Event-ID",
+        "Host",
+        "Content-Length",
+        "Transfer-Encoding",
+        "Connection",
+    ] {
+        assert_eq!(
+            one(http("https://example.invalid/", &header(own, "x")), true),
+            refused,
+            "{own}"
+        );
+    }
+    let many: Vec<Value> = (0..33)
+        .map(|n| json!({"name":format!("X-{n}"),"value":"v"}))
+        .collect();
+    assert_eq!(
+        one(http("https://example.invalid/", &json!(many)), true),
+        refused
+    );
 }
 
 #[test]
@@ -105,7 +212,7 @@ fn the_configuration_is_bounded_in_count_and_size() {
     let seventeen: Vec<Value> = (0..17).map(|n| stdio(&format!("s{n}"))).collect();
     assert_eq!(
         many(seventeen, true),
-        Err("at most 16 stdio MCP servers can be configured")
+        Err("at most 16 MCP servers can be configured")
     );
     let long = "x".repeat(200 * 1024);
     let big = |name: &str| json!({"type":"stdio","name":name,"command":"/bin/sh","args":[long]});

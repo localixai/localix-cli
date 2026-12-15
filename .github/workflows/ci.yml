@@ -37,18 +37,21 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  # One job, so the dependencies compile once: format, lint, then the tests. Linux only: a macOS runner
-  # costs ten times as much, and the release workflow tests both. Coverage and the MSRV are
-  # checked by hand (`scripts/check --all --coverage`, `cargo +1.89 check`, RELEASING.md); the
-  # binary's size by the size job.
+  # One job, so the dependencies compile once: format, lint, the tests, then the MCP client against
+  # the official conformance suite (its client is an example the tests already built). Linux only:
+  # a macOS runner costs ten times as much, and the release workflow tests both. Coverage and the
+  # MSRV are checked by hand (`scripts/check --all --coverage`, `cargo +1.89 check`, RELEASING.md);
+  # the binary's size by the size job.
   check:
     name: check
     runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON('["self-hosted", "llx"]') }}
     timeout-minutes: 30
     steps:
+      # The whole history: the MCP suite's lists are compared with their copies at the base.
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # the stable branch, 2026-10-01
         with:
           toolchain: stable
@@ -58,6 +61,15 @@ jobs:
       - run: scripts/check --only fmt
       - run: scripts/check --only clippy
       - run: scripts/check --only test
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: conformance/mcp
+      # The base the lists may only shrink from: the pull request's, or what the push moved from.
+      - run: scripts/check --only mcp
+        env:
+          LLX_CHECK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
 
   # The release binary (ARCHITECTURE.md, Budgets): it fails above 5 MiB and warns above 4 MB
   # (AGENTS.md's goal).

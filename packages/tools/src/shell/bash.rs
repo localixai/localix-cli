@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use contracts::gate::{Effect, Gate, Needs};
+use contracts::gate::{Effect, Gate, Needs, Subject};
 use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -109,7 +109,7 @@ impl Tool for BashTool<'_> {
             self.gate,
             Effect {
                 tool: NAME,
-                subject: command,
+                subject: Subject::Command(command),
                 summary: &effect,
                 needs,
             },

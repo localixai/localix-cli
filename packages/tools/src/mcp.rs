@@ -1,21 +1,33 @@
-//! Session-scoped MCP tools, exposed as a `bash` action on the same gate and process sandbox.
+//! Session-scoped MCP tools, exposed as a `bash` action on the same gate: stdio servers in the
+//! process sandbox, Streamable HTTP ones through the app's web port.
 
 mod config;
+mod failure;
+#[cfg(test)]
+mod fakes;
+mod http;
+mod launch;
+mod peer;
 mod process;
 mod reply;
+mod spec;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use contracts::gate::{Effect, Gate, Needs};
+use contracts::gate::Gate;
 use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
+use contracts::web::Web;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 pub use self::config::{Server, parse};
-use self::process::Peer;
-use self::reply::{list, redact};
-use crate::shell::{self, Scope};
+use self::failure::Failure;
+use self::launch::Use;
+use self::peer::Peer;
+use self::reply::{Secrets, list, redact};
+use self::spec::Ask;
+use crate::shell::Scope;
 use crate::workspace::Workspace;
 
 const STARTUP: Duration = Duration::from_secs(6);
@@ -25,9 +37,30 @@ const REQUEST: Duration = Duration::from_secs(30);
 pub struct Pool(Mutex<Vec<Entry>>);
 
 struct Entry {
-    server: Server,
+    /// Shared with a [`Lent`] use, which finds its entry again by it.
+    server: Arc<Server>,
+    state: State,
+    failed: Option<String>,
+}
+
+/// Where an entry's server is.
+enum State {
+    /// Not running: it starts at its next use.
+    Idle,
+    /// Running in the scope it was started in.
+    Running(Scope, Peer),
+    /// Lent out for a use, its peer with it: no other use gets it until it is given back (R7).
+    Lent,
+}
+
+/// A server lent out of the pool for one use, its peer with it: no lock of the pool is held while
+/// a server starts or is waited on (R6). Dropped, it goes back, with `failed` when its start
+/// failed for good; a server the configuration no longer has is ended instead.
+struct Lent<'p> {
+    pool: &'p Pool,
+    server: Arc<Server>,
     peer: Option<(Scope, Peer)>,
-    failed: Option<&'static str>,
+    failed: Option<String>,
 }
 
 impl Pool {
@@ -46,37 +79,107 @@ impl Pool {
     /// A different configuration replaces the old peers, the plugins' kept. Never persist a
     /// client environment.
     pub fn replace(&self, servers: Vec<Server>, busy: bool) -> Result<(), &'static str> {
-        let mut entries = if busy {
-            self.0
-                .try_lock()
-                .map_err(|_busy| "cannot reconfigure MCP during a prompt")?
-        } else {
-            crate::lock(&self.0)
-        };
+        let mut entries = crate::lock(&self.0);
         let editors = |entry: &&Entry| entry.server.plugin.is_none();
-        if entries
-            .iter()
-            .filter(editors)
-            .map(|entry| &entry.server)
-            .eq(&servers)
-        {
+        let same = entries.iter().filter(editors).map(|entry| &*entry.server);
+        if same.eq(&servers) {
             return Ok(());
         }
         if busy {
             return Err("cannot reconfigure MCP during a prompt");
         }
-        entries.retain(|entry| entry.server.plugin.is_some());
-        entries.splice(0..0, servers.into_iter().map(Entry::new));
+        let (kept, ended): (Vec<_>, Vec<_>) = std::mem::take(&mut *entries)
+            .into_iter()
+            .partition(|entry| entry.server.plugin.is_some());
+        *entries = servers.into_iter().map(Entry::new).chain(kept).collect();
+        drop(entries);
+        end(ended);
         Ok(())
     }
+
+    /// `name`'s server for one use, or why it cannot be used.
+    fn lend(&self, name: &str) -> Result<Lent<'_>, ToolError> {
+        let mut entries = crate::lock(&self.0);
+        let entry = entries
+            .iter_mut()
+            .find(|entry| entry.server.name == name)
+            .ok_or_else(|| failed("no such MCP server in this session"))?;
+        if let Some(why) = &entry.failed {
+            return Err(failed(why));
+        }
+        let peer = match std::mem::replace(&mut entry.state, State::Lent) {
+            State::Idle => None,
+            State::Running(scope, peer) => Some((scope, peer)),
+            State::Lent => return Err(failed("MCP server is busy with another call")),
+        };
+        let server = Arc::clone(&entry.server);
+        Ok(Lent {
+            pool: self,
+            server,
+            peer,
+            failed: None,
+        })
+    }
+}
+
+impl Drop for Lent<'_> {
+    fn drop(&mut self) {
+        // A use that panicked (W8) leaves its peer in a state no one knows: it ends, here, before
+        // the lock is taken.
+        let peer = self.peer.take().filter(|_| !std::thread::panicking());
+        let mut entries = crate::lock(&self.pool.0);
+        let home = (entries.iter_mut()).find(|entry| Arc::ptr_eq(&entry.server, &self.server));
+        if let Some(entry) = home {
+            entry.state = match peer {
+                Some((scope, peer)) => State::Running(scope, peer),
+                None => State::Idle,
+            };
+            entry.failed = self.failed.take();
+            return;
+        }
+        drop(entries);
+        drop(peer);
+    }
+}
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        // No other reference is left: the entries are taken without a lock held while they end.
+        let entries = self.0.get_mut().unwrap_or_else(PoisonError::into_inner);
+        end(std::mem::take(entries));
+    }
+}
+
+/// The entries' servers ended side by side, each by its [`Peer`]'s bounded shutdown, so a session
+/// with several waits for the slowest alone.
+fn end(entries: Vec<Entry>) {
+    std::thread::scope(|scope| {
+        for entry in entries {
+            let peer = match entry.state {
+                State::Running(_, peer) => peer,
+                State::Idle | State::Lent => continue,
+            };
+            let ending = std::thread::Builder::new().name("llx-mcp-end".into());
+            // A thread refused, the closure is dropped and the peer in it ends here, in turn.
+            let _ = ending.spawn_scoped(scope, move || drop(peer));
+        }
+    });
 }
 
 impl Entry {
     fn new(server: Server) -> Self {
         Self {
-            server,
-            peer: None,
+            server: Arc::new(server),
+            state: State::Idle,
             failed: None,
+        }
+    }
+
+    /// Whether its server runs, or is in use.
+    fn connected(&self) -> bool {
+        match self.state {
+            State::Running(..) | State::Lent => true,
+            State::Idle => false,
         }
     }
 }
@@ -86,6 +189,8 @@ pub struct Bash<'a> {
     pub pool: &'a Pool,
     pub workspace: &'a Workspace,
     pub gate: &'a dyn Gate,
+    /// How an HTTP server's messages go out: the app's client (A7).
+    pub web: &'a Arc<dyn Web>,
     pub hidden: &'a (dyn Fn() -> Vec<String> + Sync),
     pub stopped: &'a (dyn Fn() -> bool + Sync),
 }
@@ -99,153 +204,87 @@ struct Action {
 }
 
 impl Bash<'_> {
-    /// Start the configured local servers before the first model request. An unavailable server
-    /// does not prevent the rest of the session from running.
-    pub fn prepare(&self) {
-        let mut entries = crate::lock(&self.pool.0);
-        let deadline = Instant::now() + STARTUP;
-        for entry in &mut *entries {
-            if (self.stopped)() || Instant::now() >= deadline {
-                break;
-            }
-            // A plugin's server waits for its first use: most sessions never need most of them.
-            if entry.peer.is_none() && entry.failed.is_none() && entry.server.plugin.is_none() {
-                // A refused launch is not retried without an explicit configuration change.
-                if let Err(why) = self.connect(entry, None, deadline)
-                    && !(self.stopped)()
-                {
-                    entry.failed = Some(why);
-                }
-            }
-        }
-    }
-
-    fn connect(
-        &self,
-        entry: &mut Entry,
-        tool: Option<&str>,
-        deadline: Instant,
-    ) -> Result<(), &'static str> {
-        if (self.stopped)() {
-            return Err("MCP request cancelled");
-        }
-        let command = process::argv(&entry.server);
-        let action = tool.map_or_else(
-            || "connect to MCP".to_owned(),
-            |tool| format!("call MCP tool {tool} via"),
-        );
-        let vars = entry
-            .server
-            .env
-            .iter()
-            .map(|var| var.name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let environment = if vars.is_empty() {
-            String::new()
-        } else {
-            format!(" (env names: {vars})")
-        };
-        let place =
-            (entry.server.plugin.as_ref()).map_or_else(|| self.workspace.root(), |p| &p.cwd);
-        let summary = format!(
-            "{action} {}: {command}{environment} (in {})",
-            entry.server.name,
-            place.display()
-        );
-        let scope = shell::permit(
-            self.gate,
-            Effect {
-                tool: "bash",
-                subject: &command,
-                summary: &summary,
-                needs: Needs::Sandbox,
-            },
-        )
-        .map_err(|_private| "MCP command was refused by the current mode")?;
-        // A plugin's server is the plugin's own program, as its hooks are (G4, G6): the person
-        // installed it, so the workspace's sandbox would keep nothing from it. A read-only mode
-        // still keeps it reading (its data folder aside), and the gate still answers each call.
-        let scope = match (&entry.server.plugin, scope) {
-            (Some(_), Scope::Workspace) => Scope::Open,
-            (Some(_) | None, Scope::Open) => Scope::Open,
-            (Some(_) | None, Scope::ReadOnly) => Scope::ReadOnly,
-            (None, Scope::Workspace) => Scope::Workspace,
-        };
-        if entry
-            .peer
-            .as_ref()
-            .is_some_and(|(running, _)| *running == scope)
-        {
-            return Ok(());
-        }
-        entry.peer.take();
-        let peer = Peer::start(
-            &entry.server,
-            self.workspace,
-            &(self.hidden)(),
-            scope,
-            deadline,
-            self.stopped,
-        )?;
-        entry.peer = Some((scope, peer));
-        Ok(())
-    }
-
     fn run(&self, action: Action) -> Result<ToolOutput, ToolError> {
-        let mut entries = crate::lock(&self.pool.0);
         let Some(name) = action.server else {
             if action.tool.is_some() || action.arguments.is_some() {
                 return Err(failed("select an MCP server first"));
             }
-            let servers: Vec<_> = entries.iter().map(|entry| json!({
-                "name":entry.server.name,"connected":entry.peer.is_some(),"error":entry.failed,
-            })).collect();
+            let entries = crate::lock(&self.pool.0);
+            let servers: Vec<_> = entries
+                .iter()
+                .map(|entry| {
+                    json!({
+                        "name":entry.server.name,"connected":entry.connected(),"error":entry.failed,
+                    })
+                })
+                .collect();
             return Ok(ToolOutput::from(json!({"servers":servers}).to_string()));
         };
-        let entry = entries
-            .iter_mut()
-            .find(|entry| entry.server.name == name)
-            .ok_or_else(|| failed("no such MCP server in this session"))?;
-        if let Some(why) = entry.failed {
-            return Err(failed(why));
-        }
         if action.tool.is_none() && action.arguments.is_some() {
             return Err(failed("arguments require an MCP tool name"));
         }
-        self.connect(entry, action.tool.as_deref(), Instant::now() + STARTUP)
-            .map_err(failed)?;
-        let (_, peer) = entry
-            .peer
-            .as_mut()
-            .ok_or_else(|| failed("MCP server not connected"))?;
-        if !peer.tools {
-            return Err(failed("MCP server does not expose tools"));
+        // The name is in the one line the person judges: nothing in it may break that line.
+        if (action.tool.as_deref())
+            .is_some_and(|tool| tool.is_empty() || tool.contains(char::is_control))
+        {
+            return Err(failed("invalid MCP tool name"));
         }
-        let deadline = Instant::now() + REQUEST;
-        let result = match action.tool {
-            Some(tool) => peer.request(
-                "tools/call",
-                &json!({
-                    "name":tool,"arguments":action.arguments.unwrap_or_default()
-                }),
-                deadline,
-                self.stopped,
-            ),
-            None => list(peer, deadline, self.stopped),
-        };
-        let mut result = match result {
-            Ok(result) => result,
-            Err(why) => {
-                entry.peer.take();
-                return Err(failed(why));
+        let mut lent = self.pool.lend(&name)?;
+        let answer = self.ask(&mut lent, action.tool, action.arguments);
+        let secrets = Secrets::of(&lent.server, lent.peer.as_ref().map(|(_, peer)| peer));
+        let answer = match answer {
+            // Read before the values of its environment are taken out, which may touch its keys.
+            Ok((mut result, failed)) => {
+                redact(&mut result, &secrets);
+                Ok((result, failed))
+            }
+            Err(failure) => {
+                // An error answer, a stop, a refusal or a late request the server was told of keep
+                // it.
+                if let Failure::Broken(_) = failure {
+                    lent.peer = None;
+                }
+                Err(ToolError::Failed(failure.told(&secrets)))
             }
         };
-        redact(&mut result, &entry.server);
-        if result["isError"] == true {
+        drop(lent);
+        let (result, failed) = answer?;
+        if failed {
             return Err(ToolError::Failed(result.to_string()));
         }
         Ok(ToolOutput::from(result.to_string()))
+    }
+
+    /// One use of a lent server: started if it must be, then its tools listed or one called; with
+    /// it, whether the call failed.
+    fn ask(
+        &self,
+        lent: &mut Lent<'_>,
+        tool: Option<String>,
+        arguments: Option<serde_json::Map<String, Value>>,
+    ) -> Result<(Value, bool), Failure> {
+        let arguments = arguments.unwrap_or_default();
+        let using = tool
+            .as_deref()
+            .map_or(Use::List, |tool| Use::Call(tool, &arguments));
+        self.connect(lent, Some(using), STARTUP)?;
+        let Some((_, peer)) = lent.peer.as_mut() else {
+            return Err(Failure::Broken("MCP server not connected"));
+        };
+        if !peer.tools {
+            return Err(Failure::Abandoned("MCP server does not expose tools"));
+        }
+        let deadline = Instant::now() + REQUEST;
+        match tool {
+            Some(name) => {
+                let ask = Ask::CallTool { name, arguments };
+                let result = peer.request(ask, deadline, self.stopped)?;
+                let invalid = Failure::Broken("invalid MCP tool result");
+                let failed = spec::is_error(&result).ok_or(invalid)?;
+                Ok((result, failed))
+            }
+            None => list(peer, deadline, self.stopped).map(|tools| (tools, false)),
+        }
     }
 }
 

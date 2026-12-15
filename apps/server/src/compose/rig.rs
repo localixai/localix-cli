@@ -80,6 +80,25 @@ pub(crate) struct Rig<'a> {
     pub mcp: Option<&'a tools::mcp::Bash<'a>>,
 }
 
+/// The `bash` tool's MCP action over `pool`'s servers, beside the lane's `shell`, on the lane's
+/// gate, the session's workspace and its client for servers over HTTP.
+fn bridge<'t>(
+    base: &'t Base,
+    pool: &'t tools::mcp::Pool,
+    shell: &'t dyn Tool,
+    hidden: &'t (dyn Fn() -> Vec<String> + Sync),
+) -> tools::mcp::Bash<'t> {
+    tools::mcp::Bash {
+        shell,
+        pool,
+        workspace: &base.shared.workspace,
+        gate: base.gate,
+        web: &base.shared.web,
+        hidden,
+        stopped: base.stopped,
+    }
+}
+
 /// The agent built from `base` and `lane` with `seat`'s session, and `work` run with it. The
 /// agents' threads end with the session at the latest: each task waits for its own. The guard
 /// ends the jobs and stops the agents even when the session unwinds from a panic, or the scope
@@ -143,14 +162,8 @@ pub(super) fn drive(
         };
         lane.tools.with_jobs(&shells, |own| {
             let hidden = || lock(lane.hidden).clone();
-            let bridge = (mcp.as_deref().zip(own.first())).map(|(pool, shell)| tools::mcp::Bash {
-                shell: *shell,
-                pool,
-                workspace: &shared.workspace,
-                gate: base.gate,
-                hidden: &hidden,
-                stopped: base.stopped,
-            });
+            let bridge = (mcp.as_deref().zip(own.first()))
+                .map(|(pool, shell)| bridge(base, pool, *shell, &hidden));
             let tools = toolset(own, bridge.as_ref(), base, lane, [&agents, &jobs_tool]);
             let agent = Agent {
                 chat: &recording,

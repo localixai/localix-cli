@@ -59,6 +59,7 @@ impl Client {
                 "agentCapabilities":{
                     "loadSession":true,
                     "promptCapabilities":{"image":true,"embeddedContext":true},
+                    "mcpCapabilities":{"http":true},
                     "sessionCapabilities":{"list":{},"resume":{},"close":{}},
                     "auth":{"logout":{}}
                 },
@@ -67,7 +68,7 @@ impl Client {
             Version::V2 => json!({
                 "protocolVersion":2,
                 "info":agent,
-                "capabilities":{"session":{"prompt":{"image":{},"embeddedContext":{}},"mcp":{"stdio":{}}},
+                "capabilities":{"session":{"prompt":{"image":{},"embeddedContext":{}},"mcp":{"stdio":{},"http":{}}},
                     "auth":{"status":{}},"providers":{}},
                 "authMethods":methods
             }),

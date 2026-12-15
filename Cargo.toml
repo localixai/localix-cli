@@ -195,6 +195,11 @@ flowdown = { git = "https://github.com/localixai/flowdown", tag = "rust-v0.3.1" 
 # their state, expressions and what a press does (L7). From flowdown's repository, at its tag.
 flowdown-widgets = { git = "https://github.com/localixai/flowdown", tag = "rust-v0.3.1" }
 serde_json = "1.0.154"
+# What makes the MCP types from the specification's own `schema.json` (`packages/tools/build.rs`):
+# the lab's library and its Rust target, at a release's tag, used at build time only. No
+# dependency of their own.
+flowapi = { git = "https://github.com/localixai/flowapi", tag = "v0.5.0" }
+flowapi-rust = { git = "https://github.com/localixai/flowapi", tag = "v0.5.0" }
 # Already in the tree through crossterm: the facade the log is written through.
 log = "0.4"
 # Already in the tree through ureq's gzip: the built-in model catalog, kept deflated.

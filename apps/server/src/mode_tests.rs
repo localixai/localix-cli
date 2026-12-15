@@ -2,6 +2,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
+use contracts::gate::Subject;
+
 use crate::gate::{Asker, TerminalGate};
 use crate::modes::{Modes, built};
 use crate::testing::Typed;
@@ -31,7 +33,7 @@ fn ruled(name: &str, rules: &Rules) -> Mode {
 fn effect(tool: &str) -> Effect<'_> {
     Effect {
         tool,
-        subject: "",
+        subject: Subject::None,
         summary: "the summary",
         needs: Needs::Sandbox,
     }
@@ -40,7 +42,7 @@ fn effect(tool: &str) -> Effect<'_> {
 fn command(line: &str) -> Effect<'_> {
     Effect {
         tool: "bash",
-        subject: line,
+        subject: Subject::Command(line),
         summary: line,
         needs: Needs::Sandbox,
     }
@@ -282,4 +284,26 @@ fn a_switch_and_the_list_tell_the_person_each_mode_in_one_short_line() {
          * plan        Read-only\n  \
          bypass      Everything runs without asking (-y)\n"
     );
+}
+
+/// An editor's MCP server over HTTP, through the mode as it is: a rule on its whole address lets
+/// its uses through unasked, the same server with another query is asked as any effect beyond the
+/// sandbox, and with no one to ask refused.
+#[test]
+fn a_rule_on_an_mcp_servers_address_settles_its_uses_through_the_mode() {
+    let allow = ["bash(https://h.test/mcp?team=a&x=1 tools/*)".into()];
+    let rules = Rules::new(&allow, &[]).unwrap();
+    let mode = ModeCell::new(ruled("default", &rules));
+    let waited = |_: Duration| {};
+    let gate = asking(&mode, None, &waited);
+    let using = |address| Effect {
+        tool: "bash",
+        subject: Subject::Address(address),
+        summary: "list the MCP tools of window",
+        needs: Needs::Open,
+    };
+    let ours = using("https://h.test/mcp?team=a&x=1 tools/list");
+    assert_eq!(gate.check(ours), Verdict::Allow);
+    let theirs = using("https://h.test/mcp?team=b&x=1 tools/list");
+    assert_eq!(denied(gate.check(theirs)), NO_ONE);
 }

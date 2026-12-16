@@ -265,3 +265,64 @@ fn a_check_that_closes_its_output_still_ends_at_its_limit_and_its_stop() {
     assert_eq!(waited.ended, Ended::Stopped);
     assert!(begun.elapsed() < Duration::from_secs(5));
 }
+
+/// A check that has exited, seen only once its limit has passed, is told with all it printed:
+/// the loop holds here (`stopped` is asked first in each turn) until the check wrote its lines and
+/// its mark, then for an interval more, so its lines are all waiting when its exit is seen.
+#[test]
+fn a_check_seen_ended_after_its_limit_is_told_with_all_it_printed() {
+    let scratch = crate::testing::Scratch::new();
+    let workspace = Workspace::new(scratch.path()).unwrap();
+    let mark = scratch.path().join("printed");
+    let watch = Watch {
+        command: "printf '1\\n2\\n3\\n'; : > printed",
+        scope: Scope::Open,
+        workspace: &workspace,
+        hidden: &[],
+        every: Duration::from_millis(300),
+        deadline: Instant::now() + Duration::from_secs(10),
+    };
+    let held = std::sync::Once::new();
+    let stopped = || {
+        held.call_once(|| {
+            assert!(written(&mark), "the check never wrote its mark");
+            // The limit runs from just before this first turn: an interval from now is past it.
+            past(Instant::now() + watch.every);
+        });
+        false
+    };
+    let Ran::Done(check, code) = run(&watch, &stopped) else {
+        panic!("the check did not run to its end");
+    };
+    assert_eq!(
+        (code, check.output.as_str()),
+        (Some(0), "1\n2\n3"),
+        "{}",
+        check.how
+    );
+}
+
+/// Whether `file` exists within ten seconds.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test looks again until it is so, for a bounded time: there is no event to wait on"
+)]
+fn written(file: &std::path::Path) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !file.exists() {
+        if Instant::now() > deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+/// Wait until `at` has passed.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test holds the monitor's loop past its check's limit"
+)]
+fn past(at: Instant) {
+    std::thread::sleep(at.saturating_duration_since(Instant::now()));
+}

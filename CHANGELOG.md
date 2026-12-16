@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A monitor's check keeps all it printed.** A check whose exit was noticed only once its
+  interval had passed lost the lines it wrote that were not read yet; all of them are now
+  told with its exit.
+
 ## 0.10.0
 
 - **MCP servers over HTTP.** An editor's remote MCP servers (Streamable HTTP, MCP 2025-11-25)

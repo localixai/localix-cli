@@ -219,13 +219,14 @@ fn run(watch: &Watch<'_>, stopped: &dyn Fn() -> bool) -> Ran {
             exited = Some((Instant::now(), status.code()));
         }
         // Its lines are in once its output closed, or a moment after it exited (what it left in
-        // the background may hold the output open, as after a `bash` command).
+        // the background may hold the output open, as after a `bash` command), even when its exit
+        // is seen past its limit: the lines it wrote before are still to be read.
         if let Some((at, code)) = exited
-            && (closed || at.elapsed() >= DRAIN || Instant::now() >= limit)
+            && (closed || at.elapsed() >= DRAIN)
         {
             break (said(code), code);
         }
-        if Instant::now() >= limit {
+        if exited.is_none() && Instant::now() >= limit {
             tools::shell::kill(&mut child);
             let seconds = started.elapsed().as_secs();
             break (format!("Timed out after: {seconds} seconds (killed)"), None);

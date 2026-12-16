@@ -5,8 +5,11 @@
 //! machine as on a laptop.
 
 use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
+use crate::common::eventually;
 use crate::common::home::{Home, detach, feed};
 use crate::common::model::{Model, Reply};
 
@@ -54,10 +57,15 @@ fn refreshed(catalog: &str) -> Home {
     home
 }
 
-/// `command` run to its end with no terminal (a session of its own), `stdin` piped in: its exit
-/// code, its stdout and stderr, and the most memory it held, in bytes. `wait4` reaps the child, for
-/// the usage `Child::wait` does not give.
-fn measured(mut command: Command, stdin: &str) -> (Option<i32>, String, String, u64) {
+/// `command` run to its end with no terminal (a session of its own), `stdin` piped in, `model`
+/// holding its first answer until `gate` exists: its exit code, its stdout and stderr, and the
+/// most memory it held, in bytes. `wait4` reaps the child, for the usage `Child::wait` does not
+/// give.
+fn measured(
+    mut command: Command,
+    stdin: &str,
+    (model, gate): (&Model, &Path),
+) -> (Option<i32>, String, String, u64) {
     detach(&mut command);
     let mut child = command
         .stdin(Stdio::piped())
@@ -67,6 +75,13 @@ fn measured(mut command: Command, stdin: &str) -> (Option<i32>, String, String, 
         .unwrap();
     feed(&mut child, stdin);
     let pid = libc::pid_t::try_from(child.id()).unwrap();
+    // What a catalog costs is paid before the model is first asked: the run waits there, alive,
+    // for as long as the test needs to read it.
+    let asked = eventually(Duration::from_secs(60), Duration::from_millis(5), || {
+        (!model.requests().is_empty()).then_some(())
+    });
+    let held = asked.and_then(|()| own_peak(pid));
+    std::fs::write(gate, "").unwrap();
     let mut status = 0;
     // SAFETY: rusage is plain data that wait4 fills; zeroed is a valid value of it.
     let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
@@ -75,10 +90,33 @@ fn measured(mut command: Command, stdin: &str) -> (Option<i32>, String, String, 
     assert_eq!(waited, pid);
     let (stdout, stderr) = (read(child.stdout.take()), read(child.stderr.take()));
     let code = libc::WIFEXITED(status).then(|| libc::WEXITSTATUS(status));
-    // macOS counts the peak in bytes, Linux in kilobytes.
-    let unit = if cfg!(target_os = "macos") { 1 } else { 1024 };
-    let peak = u64::try_from(usage.ru_maxrss).unwrap() * unit;
+    let peak = if cfg!(target_os = "linux") {
+        held.unwrap_or_else(|| panic!("the run's own peak was not read: {stdout}{stderr}"))
+    } else {
+        // macOS counts the child's own peak, in bytes.
+        u64::try_from(usage.ru_maxrss).unwrap()
+    };
     (code, stdout, stderr, peak)
+}
+
+/// The peak a live process has reached, in bytes, on Linux: `VmHWM`, which belongs to the address
+/// space its exec made. Its `ru_maxrss` is no measure: it starts at what its parent, this whole
+/// test binary, held when it spawned (the kernel keeps the high-water mark of the address space
+/// an exec replaces).
+#[cfg(target_os = "linux")]
+fn own_peak(pid: libc::pid_t) -> Option<u64> {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let line = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmHWM:"))?;
+    let kilobytes: u64 = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
+    Some(kilobytes * 1024)
+}
+
+/// On macOS a child's `ru_maxrss` is its own, read once it ended.
+#[cfg(not(target_os = "linux"))]
+fn own_peak(_: libc::pid_t) -> Option<u64> {
+    None
 }
 
 /// What a pipe of the child said, once it ended.
@@ -89,6 +127,11 @@ fn read(pipe: Option<impl Read>) -> String {
 }
 
 const MB: u64 = 1 << 20;
+
+/// The file whose making lets the model answer a run in `home`.
+fn gate(home: &Home) -> PathBuf {
+    home.path().join("answer")
+}
 
 /// The extra memory `run` takes in a home with a 4 MB refreshed catalog over one without.
 fn cost(run: impl Fn(&Home) -> (Option<i32>, String, String, u64)) -> (u64, u64) {
@@ -104,8 +147,11 @@ fn cost(run: impl Fn(&Home) -> (Option<i32>, String, String, u64)) -> (u64, u64)
 #[test]
 fn decide_never_reads_the_model_catalog() {
     let run = |home: &Home| {
-        let model = Model::start(vec![Reply::Decided("yes".into(), vec![])]);
-        measured(home.with_model(&model, &["decide", "Is it?"]), "x\n")
+        let gate = gate(home);
+        let decided = Reply::Decided("yes".into(), vec![]);
+        let model = Model::start(vec![Reply::After(gate.clone(), Box::new(decided))]);
+        let command = home.with_model(&model, &["decide", "Is it?"]);
+        measured(command, "x\n", (&model, &gate))
     };
     let (base, extra) = cost(run);
     // Reading the file alone would take its 4 MB: decide needs OpenRouter's key, no catalog.
@@ -119,10 +165,14 @@ fn decide_never_reads_the_model_catalog() {
 #[test]
 fn exec_decodes_only_the_provider_it_thinks_with() {
     let run = |home: &Home| {
-        let model = Model::start(vec![Reply::done("Done.")]);
+        let gate = gate(home);
+        let model = Model::start(vec![Reply::After(
+            gate.clone(),
+            Box::new(Reply::done("Done.")),
+        )]);
         let mut command = home.with_model(&model, &["exec", "hi"]);
         command.current_dir(home.path());
-        let (code, stdout, stderr, peak) = measured(command, "");
+        let (code, stdout, stderr, peak) = measured(command, "", (&model, &gate));
         assert_eq!(stdout, "Done.\n", "{stderr}");
         (code, stdout, stderr, peak)
     };

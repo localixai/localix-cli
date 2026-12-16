@@ -215,6 +215,18 @@ fn take(script: &mut VecDeque<Reply>, text: &str) -> Option<Reply> {
     })
 }
 
+/// Whether the script's next reply is a decision: one held back until a file exists is one too.
+fn decides_next(script: &VecDeque<Reply>) -> bool {
+    let next = script.front().map(|reply| {
+        if let Reply::After(_, held) = reply {
+            &**held
+        } else {
+            reply
+        }
+    });
+    matches!(next, Some(Reply::Decided(..)))
+}
+
 fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
     let Some((line, headers, body)) = read(&stream) else {
         return;
@@ -251,7 +263,7 @@ fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
     if request.get("questions").is_some() {
         let mut held = shared.lock().unwrap();
         held.advised.push(request.clone());
-        if !matches!(held.script.front(), Some(Reply::Decided(..))) {
+        if !decides_next(&held.script) {
             drop(held);
             let none = json!({"model": request["model"], "answers": {}, "usage": {"cost": 0.0}});
             return respond(stream, 200, &none);

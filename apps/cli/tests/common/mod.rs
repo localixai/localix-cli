@@ -1,12 +1,13 @@
 //! What the suites share: a home of their own and the binary run in it (`home`), a scripted model
 //! behind a local server (`model`), and, for the flows at a terminal, a pseudo-terminal read as a
-//! screen (`term`).
+//! screen (`term`); a Streamable HTTP MCP server (`window`).
 
 use std::time::{Duration, Instant};
 
 pub(crate) mod home;
 pub(crate) mod model;
 pub(crate) mod term;
+pub(crate) mod window;
 
 /// What `found` gives once it gives something, looked at again every `every` for `timeout`, and
 /// once more at its end; `None` if it never did.

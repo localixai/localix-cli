@@ -4,7 +4,7 @@
 
 use super::{Client, prompt, root};
 use crate::common::home::Home;
-use crate::common::model::{Model, Reply};
+use crate::common::model::{LOCAL_MODEL, Model, Reply};
 use serde_json::{Value, json};
 
 /// The option `id` of `options`, whichever key the version names it by.
@@ -157,6 +157,31 @@ fn the_model_and_its_level_apply_from_the_next_task_and_bad_values_are_refused()
     }
     agent.close(&session);
     agent.finish();
+}
+
+#[test]
+fn a_host_the_settings_name_is_offered_with_the_models_it_runs() {
+    // ACP's config options (acp-tck ACP-CONFIG-001, ACP-SCHEMA-001): a select's current value is
+    // one of its options, and v2's schema wants a select to offer some. A host the settings name
+    // is a provider of its own, as /model shows it, so its models are the model option's.
+    let home = Home::new();
+    let model = Model::start(vec![]);
+    home.with_host(&model);
+    let current = format!("box/{LOCAL_MODEL}");
+    for version in [1, 2] {
+        let mut agent = Client::spawn(home.llx(&["acp", "--no-advice", "--provider", "box"]));
+        agent.initialize(version);
+        let (session, created) = create(&mut agent, &home);
+        let models = option(&created["configOptions"], "model");
+        assert_eq!(
+            models["currentValue"],
+            json!(current),
+            "v{version}: {models}"
+        );
+        assert!(values(models).contains(&current), "v{version}: {models}");
+        agent.close(&session);
+        agent.finish();
+    }
 }
 
 #[test]

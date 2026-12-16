@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Plugins' remote MCP servers.** A plugin's `streamable-http` server in `mcp.json` is now
+  reached as Agent Plugins §7.2.1 says, beside its stdio ones: at its address with its fixed
+  headers, nothing in them expanded, llx's own MCP headers winning over one of the same name.
+  Each use asks for network access, as an editor's remote server does. An entry whose address is
+  plain HTTP to a host other than `localhost` or a loopback IP, carries user information or a
+  fragment, or whose headers are not valid HTTP fields or name one twice, is skipped and reported;
+  a legacy `sse` server is skipped as before.
+- **ACP: a model from a host your settings name is offered.** A session on a host under `hosts`
+  or `local` in `settings.json` offered an empty list of models in its `model` option, whose
+  current value was then none of its choices (v2's schema refuses such an option); the hosts that
+  answer are now listed beside the catalog's providers, as `/model` shows them.
+
 - **MCP servers over HTTP.** An editor's remote MCP servers (Streamable HTTP, MCP 2025-11-25)
   now work in `llx acp`, beside local ones: their tools are listed and called through `bash`'s
   `mcp` action, with the headers the editor gave. Each use asks for network access as a command

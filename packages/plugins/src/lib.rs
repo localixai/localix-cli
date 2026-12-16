@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 pub use check::{Check, Definition, HANDLER, HOOKS, MANIFEST, MCP, SERVER};
 pub use hooks::{Event, Handler};
-pub use mcp::Server;
+pub use mcp::{Server, Transport};
 pub use place::Program;
 pub use skills::Skill;
 

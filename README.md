@@ -155,9 +155,12 @@ llx exec --plugin-dir ./lint-policy "Fix the failing test"
 - **Skills** add no tool: the model is told each one's name, description and where its
   `SKILL.md` is, and reads it with `bash` when a task matches. Each is also a command:
   `/summarize the March report` in a session or an editor asks for that skill by name.
-- **MCP servers** (stdio) are reached through `bash`'s `mcp` action, in a session, `exec` and
-  `llx acp` alike; each starts at its first use, in its plugin's folder, with its `env` and
-  `PLUGIN_ROOT` and `PLUGIN_DATA` set. When two plugins name a server alike, the later one's is
+- **MCP servers**, local (`stdio`) and remote (`streamable-http`), are reached through `bash`'s
+  `mcp` action, in a session, `exec` and `llx acp` alike. A local one starts at its first use, in
+  its plugin's folder, with its `env` and `PLUGIN_ROOT` and `PLUGIN_DATA` set. A remote one gets
+  its fixed `headers` as written (llx's own MCP headers win over one of the same name), and each
+  use asks for network access as an editor's server does; its address must be HTTPS unless it is
+  `localhost` or a loopback IP. The legacy HTTP+SSE transport (`sse`) is skipped. When two plugins name a server alike, the later one's is
   `<plugin>:<name>`. A server's error reaches the model as the server wrote it; a call you stop
   is cancelled on the server, and a session's end gives each server time to exit.
 - **Hooks** run as the specification defines them: `SessionStart`, `UserPromptSubmit` (a `deny`

@@ -71,6 +71,35 @@ impl Server {
         }
     }
 
+    /// The Streamable HTTP server `name` of a plugin (Agent Plugins §7.2.1): its `address` and
+    /// fixed `headers` as the plugin wrote them, the plugin's package having checked them. A
+    /// header llx sets itself takes precedence over one of the same name, which is left out.
+    /// `Err` when llx cannot reach the address as it is written.
+    pub fn remote(
+        name: &str,
+        address: &str,
+        headers: Vec<(String, String)>,
+    ) -> Result<Self, &'static str> {
+        if !reachable(address) {
+            return Err("an address llx cannot reach as it is written");
+        }
+        let headers: Vec<Variable> = (headers.into_iter())
+            .filter(|(name, _)| !OWN.contains(&name.to_ascii_lowercase().as_str()))
+            .map(|(name, value)| Variable { name, value })
+            .collect();
+        if !fit(&headers) {
+            return Err("headers llx cannot send");
+        }
+        Ok(Self {
+            name: name.into(),
+            transport: Transport::Http {
+                address: address.into(),
+                headers,
+            },
+            plugin: None,
+        })
+    }
+
     /// The values the server was given that the model must never read back: its environment's,
     /// or its headers' (of one that is a scheme and a credential, `Authorization`'s, the
     /// credential alone too) and its address's query's, any of which may be a key.
@@ -286,19 +315,8 @@ fn http(value: Value) -> Result<Server, &'static str> {
         return Err("invalid MCP server address");
     }
     let headers = headers.unwrap_or_default();
-    let mut seen = BTreeSet::new();
-    let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
-    if headers.len() > 32
-        || headers.iter().any(|header| {
-            let lower = header.name.to_ascii_lowercase();
-            header.name.is_empty()
-                || !header.name.chars().all(token)
-                || header.value.len() > 8 * 1024
-                || header.value.chars().any(|c| c.is_control() && c != '\t')
-                || OWN.contains(&lower.as_str())
-                || !seen.insert(lower)
-        })
-    {
+    let own = (headers.iter()).any(|h| OWN.contains(&h.name.to_ascii_lowercase().as_str()));
+    if own || !fit(&headers) {
         return Err("MCP headers must be valid, unique and not the protocol's own");
     }
     let transport = Transport::Http {
@@ -310,6 +328,21 @@ fn http(value: Value) -> Result<Server, &'static str> {
         transport,
         plugin: None,
     })
+}
+
+/// Whether `headers` are ones llx sends: at most 32, each a token named once (whatever its case)
+/// with a value of at most 8 KiB and no control character but a tab.
+fn fit(headers: &[Variable]) -> bool {
+    let mut seen = BTreeSet::new();
+    let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
+    headers.len() <= 32
+        && headers.iter().all(|header| {
+            !header.name.is_empty()
+                && header.name.chars().all(token)
+                && header.value.len() <= 8 * 1024
+                && !(header.value.chars()).any(|c| c.is_control() && c != '\t')
+                && seen.insert(header.name.to_ascii_lowercase())
+        })
 }
 
 #[cfg(test)]

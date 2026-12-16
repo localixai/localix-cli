@@ -111,16 +111,26 @@ impl Settings {
         ])
     }
 
-    /// Each signed-in provider's models, a group each, the current one first.
+    /// Each signed-in provider's models, a group each, the current one first: the catalog's, then
+    /// the hosts that answer (as /model lists them), and the current provider whichever it is, so
+    /// the current value is always one of the options.
     fn models(&self, version: Version) -> Value {
         let key = match version {
             Version::V1 => "group",
             Version::V2 => "groupId",
         };
         let current = &self.choice;
-        let providers = (Provider::all().into_iter())
-            .filter(|p| *p == current.provider || p.signed_in().is_some());
-        let groups: Vec<Value> = providers
+        let mut providers: Vec<Provider> = vec![];
+        for provider in (Provider::all().into_iter())
+            .filter(|p| *p == current.provider || p.signed_in().is_some())
+            .chain(Provider::local(None))
+            .chain([current.provider.clone()])
+        {
+            if !providers.contains(&provider) {
+                providers.push(provider);
+            }
+        }
+        let groups: Vec<Value> = (providers.into_iter())
             .map(|provider| {
                 let mut models = provider.models();
                 if provider == current.provider && !models.iter().any(|m| m.id == current.model()) {

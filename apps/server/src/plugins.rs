@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use ::plugins::answer::Answer;
 use ::plugins::input::Common;
-use ::plugins::{Event, Plugin};
+use ::plugins::{Event, Plugin, Transport};
 use serde_json::Value;
 
 /// The plugins of the run.
@@ -131,13 +131,7 @@ impl Plugins {
         let mut named = std::collections::HashSet::new();
         let servers: Vec<tools::mcp::Server> = (self.list.iter())
             .flat_map(|plugin| plugin.servers.iter().map(move |server| (plugin, server)))
-            .map(|(plugin, server)| {
-                let command = match &server.program {
-                    ::plugins::Program::Bare(name) => PathBuf::from(name),
-                    ::plugins::Program::At(path) => path.clone(),
-                };
-                let places = [server.cwd.as_path(), &plugin.root, &plugin.data];
-                let (args, env) = (server.args.clone(), server.env.clone());
+            .filter_map(|(plugin, server)| {
                 // A name an earlier plugin's server took is told apart by its plugin's.
                 let name = (1..)
                     .map(|nth| match nth {
@@ -147,7 +141,7 @@ impl Plugins {
                     })
                     .find(|name| named.insert(name.clone()))
                     .unwrap_or_else(|| server.key.clone());
-                tools::mcp::Server::plugin(&name, &command, args, env, places)
+                reached(plugin, &name, &server.transport)
             })
             .collect();
         (!servers.is_empty()).then(|| tools::mcp::Pool::of_plugins(servers))
@@ -253,6 +247,42 @@ fn tagged(contexts: &[String]) -> String {
 }
 
 /// The plugins of the settings and of `dirs`, read and checked; each problem logged.
+/// The MCP client's server for a plugin's server reached by `transport`, named `name` (G4): a
+/// stdio one runs in its folder with the plugin's two folders; a remote one is gated at each use,
+/// as an editor's is (B6). One the client cannot take is logged and left out: the plugin's
+/// package checked its address and headers, so none is expected.
+fn reached(plugin: &Plugin, name: &str, transport: &Transport) -> Option<tools::mcp::Server> {
+    match transport {
+        Transport::Stdio {
+            program,
+            args,
+            env,
+            cwd,
+        } => {
+            let command = match program {
+                ::plugins::Program::Bare(name) => PathBuf::from(name),
+                ::plugins::Program::At(path) => path.clone(),
+            };
+            let places = [cwd.as_path(), &plugin.root, &plugin.data];
+            let server =
+                tools::mcp::Server::plugin(name, &command, args.clone(), env.clone(), places);
+            Some(server)
+        }
+        Transport::Http { url, headers } => {
+            match tools::mcp::Server::remote(name, url, headers.clone()) {
+                Ok(server) => Some(server),
+                Err(why) => {
+                    log::warn!(
+                        "the MCP server {name} of plugin {} is left out: {why}",
+                        plugin.name
+                    );
+                    None
+                }
+            }
+        }
+    }
+}
+
 fn load(dirs: &[PathBuf]) -> Plugins {
     let settings = crate::choice::settings_path();
     let mut all = settings.as_deref().map(from_settings).unwrap_or_default();

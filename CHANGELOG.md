@@ -2,64 +2,6 @@
 
 ## Unreleased
 
-- **Plugins load as Agent Plugins 1.1.0 asks, at its latest text (2026-12-14).**
-  - A folder under `skills/` that links outside the plugin is reported and never read.
-  - A hook handler that prints more than 64 MiB has failed: no decision is read from what was
-    kept of its output.
-  - A manifest rejected for a violation still reports its unknown fields.
-  - A plugin whose data folder cannot be made keeps its skills; its servers and hooks, which
-    need the folder, are not loaded, and that is said.
-
-- **ACP, as the specification says.**
-  - `session/set_config_option` refuses a value whose `type` is not its option's (v2's `"id"`
-    for a select, none in v1) with `-32602` and changes nothing; before, an unknown `type` was
-    taken. A model or level is the session's only once its worker took it, so a change that
-    fails leaves the options as they were.
-  - A mode a task switched to (`/mode plan`) is told before the task ends (v2: before its `idle`
-    update; v1: before the prompt's response), not after it.
-  - v2's `auth/login` with the `terminal` method answers `-32602`: the client runs that sign-in
-    itself, never through `auth/login`.
-  - A browser sign-in (`auth/login`, v1's `authenticate`) the client cancels with
-    `$/cancel_request` answers `-32800` at once and signs nothing in, even if the browser comes
-    back later.
-  - An editor's HTTP MCP server may leave out `headers` in v2, and a header the MCP transport
-    defines (`Accept`, `Mcp-Session-Id`…) no longer refuses the server: llx sends its own.
-
-- **Hooks take what you send to a running task.** A message typed while a task works reaches it
-  at its next step; a plugin's `UserPromptSubmit` now runs for it first, as for any prompt (Agent
-  Plugins §7.3.5): its context goes with it, and a denied one never reaches the model (you are
-  told why). And when a hook denied a session's first prompt, what `SessionStart` added was lost;
-  it now goes with the first prompt that is taken (§7.3.4).
-
-- **Hooks see a cut-off patch as it is applied.** When your model's reply is cut off at its output
-  limit inside a patch, llx applies the files before the one the cut fell in. A plugin's
-  `PreToolUse` and `PostToolUse` were shown the whole cut patch, then llx applied a shorter one,
-  so a hook's `allow` covered a call that never ran (Agent Plugins §7.3.6). The shorter patch is
-  now a call of its own, shown to the hooks and the gate as it runs; a cut command, of which
-  nothing runs, reaches no hook.
-
-- **Plugin hooks see MCP calls as MCP calls.** `PreToolUse` and `PostToolUse` now carry the `mcp`
-  tool profile (Agent Plugins §7.3.6–7) for every call of an MCP tool: its name and arguments as
-  `tools/call` sends them (`{}` when there are none), and after it the `CallToolResult` the model
-  was given, `isError` included and the server's secrets already taken out. Listing servers or
-  tools has no profile.
-- **A short value is no longer cut out of every word.** A server's header or environment value
-  under 4 characters (a one-letter tenant, say) was taken out of every text of its answers,
-  field names too, so the model read `con[REDACTED]en[REDACTED]`; such a value is now taken out
-  only where it stands whole.
-
-- **Plugins' remote MCP servers.** A plugin's `streamable-http` server in `mcp.json` is now
-  reached as Agent Plugins §7.2.1 says, beside its stdio ones: at its address with its fixed
-  headers, nothing in them expanded, llx's own MCP headers winning over one of the same name.
-  Each use asks for network access, as an editor's remote server does. An entry whose address is
-  plain HTTP to a host other than `localhost` or a loopback IP, carries user information or a
-  fragment, or whose headers are not valid HTTP fields or name one twice, is skipped and reported;
-  a legacy `sse` server is skipped as before.
-- **ACP: a model from a host your settings name is offered.** A session on a host under `hosts`
-  or `local` in `settings.json` offered an empty list of models in its `model` option, whose
-  current value was then none of its choices (v2's schema refuses such an option); the hosts that
-  answer are now listed beside the catalog's providers, as `/model` shows them.
-
 - **MCP servers over HTTP.** An editor's remote MCP servers (Streamable HTTP, MCP 2025-11-25)
   now work in `llx acp`, beside local ones: their tools are listed and called through `bash`'s
   `mcp` action, with the headers the editor gave. Each use asks for network access as a command
@@ -73,6 +15,13 @@
   session's id. llx advertises it
   (`mcpCapabilities.http` in v1, `session.mcp.http` in v2). The official MCP conformance suite now
   runs in CI against llx's client.
+- **Plugins' remote MCP servers.** A plugin's `streamable-http` server in `mcp.json` is now
+  reached as Agent Plugins §7.2.1 says, beside its stdio ones: at its address with its fixed
+  headers, nothing in them expanded, llx's own MCP headers winning over one of the same name.
+  Each use asks for network access, as an editor's remote server does. An entry whose address is
+  plain HTTP to a host other than `localhost` or a loopback IP, carries user information or a
+  fragment, or whose headers are not valid HTTP fields or name one twice, is skipped and reported;
+  a legacy `sse` server is skipped as before.
 - **MCP: a server's own error reaches the model, and calls are cancelled.** When a server answers
   a call with an error, the model now reads its code and message (with the server's `env` values
   taken out, a number equal to one too) instead of "MCP server rejected the request", and the
@@ -83,6 +32,51 @@
   own ping is answered between calls too. When a session ends, each server's input is closed and
   it gets 2 s to exit, then SIGTERM and 2 s more, and only then is it killed. Several servers end
   at the same time.
+- **ACP, as the specification says.** The ACP test kit (`acp-tck`, still experimental) finds no
+  failure on v1 or v2; before, the model option failed it on both.
+  - `session/set_config_option` refuses a value whose `type` is not its option's (v2's `"id"`
+    for a select, none in v1) with `-32602` and changes nothing; before, an unknown `type` was
+    taken. A model or level is the session's only once its worker took it, so a change that
+    fails leaves the options as they were.
+  - A mode a task switched to (`/mode plan`) is told before the task ends (v2: before its `idle`
+    update; v1: before the prompt's response), not after it.
+  - v2's `auth/login` with the `terminal` method answers `-32602`: the client runs that sign-in
+    itself, never through `auth/login`.
+  - A browser sign-in (`auth/login`, v1's `authenticate`) the client cancels with
+    `$/cancel_request` answers `-32800` at once and signs nothing in, even if the browser comes
+    back later.
+  - An editor's HTTP MCP server may leave out `headers` in v2, and a header the MCP transport
+    defines (`Accept`, `Mcp-Session-Id`…) no longer refuses the server: llx sends its own.
+  - A session on a host your settings name (`hosts`, `local`) offered no models in its `model`
+    option, so its current value was none of its choices; the hosts that answer are now listed
+    beside the catalog's providers, as `/model` shows them.
+- **Plugins load as Agent Plugins 1.1.0 asks, at its latest text (2026-12-14).**
+  - A folder under `skills/` that links outside the plugin is reported and never read.
+  - A hook handler that prints more than 64 MiB has failed: no decision is read from what was
+    kept of its output.
+  - A manifest rejected for a violation still reports its unknown fields.
+  - A plugin whose data folder cannot be made keeps its skills; its servers and hooks, which
+    need the folder, are not loaded, and that is said.
+- **Hooks see a cut-off patch as it is applied.** When your model's reply is cut off at its output
+  limit inside a patch, llx applies the files before the one the cut fell in. A plugin's
+  `PreToolUse` and `PostToolUse` were shown the whole cut patch, then llx applied a shorter one,
+  so a hook's `allow` covered a call that never ran (Agent Plugins §7.3.6). The shorter patch is
+  now a call of its own, shown to the hooks and the gate as it runs; a cut command, of which
+  nothing runs, reaches no hook.
+- **Hooks take what you send to a running task.** A message typed while a task works reaches it
+  at its next step; a plugin's `UserPromptSubmit` now runs for it first, as for any prompt (Agent
+  Plugins §7.3.5): its context goes with it, and a denied one never reaches the model (you are
+  told why). And when a hook denied a session's first prompt, what `SessionStart` added was lost;
+  it now goes with the first prompt that is taken (§7.3.4).
+- **Plugin hooks see MCP calls as MCP calls.** `PreToolUse` and `PostToolUse` now carry the `mcp`
+  tool profile (Agent Plugins §7.3.6–7) for every call of an MCP tool: its name and arguments as
+  `tools/call` sends them (`{}` when there are none), and after it the `CallToolResult` the model
+  was given, `isError` included and the server's secrets already taken out. Listing servers or
+  tools has no profile.
+- **A short value is no longer cut out of every word.** A server's header or environment value
+  under 4 characters (a one-letter tenant, say) was taken out of every text of its answers,
+  field names too, so the model read `con[REDACTED]en[REDACTED]`; such a value is now taken out
+  only where it stands whole.
 - **llx on npm.** `npx @localix-ai/llx` or `npm i -g @localix-ai/llx` runs the release's own
   executable on macOS and Linux (glibc), arm64 or x64, from a platform package npm picks; no
   install script runs. Each release publishes them, with provenance, after the GitHub release.

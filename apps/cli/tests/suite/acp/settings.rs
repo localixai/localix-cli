@@ -306,8 +306,11 @@ fn a_value_of_another_type_is_refused_and_changes_nothing() {
                 "v{version} {fields}"
             );
         }
-        // v1 reads a type it does not know, with a string, as the value's id.
-        let good = json!({"sessionId":session,"configId":"mode","type":"id","value":"plan"});
+        // v1 reads a type it does not know, of any kind, with a string, as the value's id.
+        let good = match version {
+            1 => json!({"sessionId":session,"configId":"mode","type":42,"value":"plan"}),
+            _ => json!({"sessionId":session,"configId":"mode","type":"id","value":"plan"}),
+        };
         agent.call(30, "session/set_config_option", good);
         let options = agent.response(30)["result"]["configOptions"].clone();
         assert_eq!(
@@ -342,6 +345,46 @@ fn a_hosts_model_is_offered_once_and_chosen_whatever_its_name_holds() {
     agent.call(3, "session/set_config_option", set);
     let options = agent.response(3)["result"]["configOptions"].clone();
     assert_eq!(option(&options, "model")["currentValue"], "team/box/m2");
+    agent.close(&session);
+    agent.finish();
+}
+
+#[test]
+fn hosts_whose_names_overlap_offer_each_value_where_it_is_read() {
+    // v2 session-config-options: each option's value is one the client can send back and that
+    // reads as that option. With hosts `team` and `team/box`, `team/box/m` is `team/box`'s; the
+    // current model is offered as it is, whatever it reads as.
+    let home = Home::new();
+    let (model, other) = (Model::start(vec![]), Model::start(vec![]));
+    let hosts = json!([
+        {"name": "team", "url": model.base, "models": ["box/m", "n"]},
+        {"name": "team/box", "url": other.base, "models": ["m"]},
+    ]);
+    home.with_settings(&json!({"hosts": hosts}));
+    let mut agent = Client::spawn(home.llx(&["acp", "--no-advice", "--provider", "team"]));
+    agent.initialize(2);
+    let (session, created) = create(&mut agent, &home);
+    assert!(created["configOptions"].is_array(), "{created}");
+    let models = option(&created["configOptions"], "model");
+    let current = models["currentValue"].as_str().unwrap().to_string();
+    let offered = values(models);
+    assert!(offered.contains(&current), "{models}");
+    let twice = (offered.iter())
+        .filter(|v| v.as_str() == "team/box/m")
+        .count();
+    assert_eq!(twice, 1, "{offered:?}");
+    for (id, value) in [(3, "team/n"), (4, "team/box/m")] {
+        let set = json!({"sessionId":session,"configId":"model","type":"id","value":value});
+        agent.call(id, "session/set_config_option", set);
+        let reply = agent.response(id);
+        let options = reply["result"]["configOptions"].clone();
+        assert!(options.is_array(), "{value}: {reply}");
+        assert_eq!(
+            option(&options, "model")["currentValue"],
+            value,
+            "{options}"
+        );
+    }
     agent.close(&session);
     agent.finish();
 }

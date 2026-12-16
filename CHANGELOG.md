@@ -77,9 +77,11 @@
   was given, `isError` included and the server's secrets already taken out. Listing servers or
   tools has no profile.
 - **A server's secret no longer breaks its answers.** A server's header or environment value is
-  still taken out of every text it answers with, however short; but a value that happened to be
-  one of MCP's own names (`content`, `text`) used to rename the result's fields, so the model and
-  the hooks read a result with no `content`. Field names and content kinds are now kept.
+  still taken out of every text it answers with, however short, and two that overlap go as one;
+  but a value that happened to be one of MCP's own names (`content`, `text`) used to rename the
+  result's fields, so the model and the hooks read a result with no `content`. The fields MCP
+  defines on a result and its content are now kept by name; any other field loses the value from
+  its name too.
 - **llx on npm.** `npx @localix-ai/llx` or `npm i -g @localix-ai/llx` runs the release's own
   executable on macOS and Linux (glibc), arm64 or x64, from a platform package npm picks; no
   install script runs. Each release publishes them, with provenance, after the GitHub release.

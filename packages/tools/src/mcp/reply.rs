@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::config::Server;
 use super::failure::Failure;
@@ -65,28 +65,39 @@ const KINDS: [&str; 5] = ["text", "image", "audio", "resource", "resource_link"]
 const AUDIENCES: [&str; 2] = ["user", "assistant"];
 const THEMES: [&str; 2] = ["light", "dark"];
 
-/// `text` with every secret taken out, however short, read once from what was written: at each
-/// place the longest secret starting there goes, and no mark put in is looked at again (a mark of
-/// marks could grow without end). `None` when it holds none.
+/// `text` with every secret taken out, however short, read once from what was written: every
+/// place any secret covers, overlapping or next to one another, goes as one mark, and no mark is
+/// looked at again (a mark of marks could grow without end). `None` when it holds none.
 fn clean(text: &str, secrets: &Secrets) -> Option<String> {
-    if !(secrets.0.iter()).any(|secret| text.contains(secret.as_str())) {
+    let mut covered = vec![false; text.len()];
+    let mut any = false;
+    for secret in secrets.0.iter().filter(|secret| !secret.is_empty()) {
+        let mut from = 0;
+        while let Some(at) = text.get(from..).and_then(|rest| rest.find(secret.as_str())) {
+            let start = from + at;
+            let end = start + secret.len();
+            (covered.get_mut(start..end).into_iter().flatten()).for_each(|byte| *byte = true);
+            any = true;
+            // One character on: a secret may overlap itself.
+            let step = text.get(start..).and_then(|rest| rest.chars().next());
+            from = start + step.map_or(1, char::len_utf8);
+        }
+    }
+    if !any {
         return None;
     }
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(next) = rest.chars().next() {
-        let found = (secrets.0.iter())
-            .filter(|secret| rest.starts_with(secret.as_str()))
-            .max_by_key(|secret| secret.len());
-        let (put, taken) = match found {
-            Some(secret) => (MARK, secret.len()),
-            None => (
-                rest.get(..next.len_utf8()).unwrap_or_default(),
-                next.len_utf8(),
-            ),
-        };
-        out.push_str(put);
-        rest = rest.get(taken..).unwrap_or_default();
+    let mut marked = false;
+    for (at, character) in text.char_indices() {
+        if covered.get(at).copied().unwrap_or(false) {
+            if !marked {
+                out.push_str(MARK);
+            }
+            marked = true;
+        } else {
+            out.push(character);
+            marked = false;
+        }
     }
     Some(out)
 }
@@ -108,15 +119,7 @@ pub(super) fn redact(value: &mut Value, secrets: &Secrets) {
             for (key, mut item) in std::mem::take(map) {
                 let key = clean(&key, secrets).unwrap_or(key);
                 redact(&mut item, secrets);
-                // Names a secret made alike all stay, the later numbered: none replaces another.
-                let mut named = key.clone();
-                for count in 2.. {
-                    if !map.contains_key(&named) {
-                        break;
-                    }
-                    named = format!("{key} ({count})");
-                }
-                map.insert(named, item);
+                put(map, &key, item);
             }
         }
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
@@ -132,7 +135,7 @@ pub(super) fn redact_result(result: &mut Value, secrets: &Secrets) {
         return redact(result, secrets);
     };
     // Its own fields keep their names; any other is the server's, its name taken out too.
-    let mut own = serde_json::Map::new();
+    let mut own = Map::new();
     for name in ["content", "isError", "structuredContent", "_meta"] {
         if let Some(item) = fields.remove(name) {
             own.insert(name.to_string(), item);
@@ -155,19 +158,61 @@ pub(super) fn redact_result(result: &mut Value, secrets: &Secrets) {
     }
 }
 
-/// One content block: its fields' names kept, its kind, and the parts MCP shapes (annotations,
-/// icons, an embedded resource) as MCP shapes them; every other value taken out.
+/// `item` as `map`'s field `key`; a name a secret made alike another's stays, the later
+/// numbered: none replaces another.
+fn put(map: &mut Map<String, Value>, key: &str, item: Value) {
+    let mut named = key.to_string();
+    for count in 2.. {
+        if !map.contains_key(&named) {
+            break;
+        }
+        named = format!("{key} ({count})");
+    }
+    map.insert(named, item);
+}
+
+/// The fields MCP defines on a content block, on its annotations, on an icon and on an embedded
+/// resource: their names are MCP's.
+const BLOCK: [&str; 13] = [
+    "type",
+    "text",
+    "data",
+    "mimeType",
+    "uri",
+    "name",
+    "title",
+    "description",
+    "size",
+    "annotations",
+    "icons",
+    "resource",
+    "_meta",
+];
+const ANNOTATIONS: [&str; 3] = ["audience", "priority", "lastModified"];
+const ICON: [&str; 4] = ["src", "mimeType", "sizes", "theme"];
+const RESOURCE: [&str; 5] = ["uri", "mimeType", "text", "blob", "_meta"];
+
+/// One content block: the fields MCP defines keep their names, its kind, the audiences and themes
+/// it names and its numbers (`size`, `priority`); every other value goes, and a field MCP does not
+/// define loses its name too.
 fn content(block: &mut Value, secrets: &Secrets) {
-    fields(block, secrets, &|key, item, secrets| match key {
+    fields(block, secrets, &BLOCK, &|key, item, secrets| match key {
         "type" if item.as_str().is_some_and(|kind| KINDS.contains(&kind)) => {}
-        "annotations" => fields(item, secrets, &|key, item, secrets| match key {
-            "audience" => words(item, secrets, &AUDIENCES),
-            _ => redact(item, secrets),
-        }),
+        "size" if item.is_number() => {}
+        "annotations" => fields(
+            item,
+            secrets,
+            &ANNOTATIONS,
+            &|key, item, secrets| match key {
+                "audience" => words(item, secrets, &AUDIENCES),
+                "priority" if item.is_number() => {}
+                _ => redact(item, secrets),
+            },
+        ),
         "icons" => match item {
             Value::Array(icons) => {
                 for icon in icons {
-                    fields(icon, secrets, &|key, item, secrets| match key {
+                    fields(icon, secrets, &ICON, &|key, item, secrets| match key {
                         "theme" => words(item, secrets, &THEMES),
                         _ => redact(item, secrets),
                     });
@@ -179,23 +224,33 @@ fn content(block: &mut Value, secrets: &Secrets) {
             | Value::String(_)
             | Value::Object(_)) => redact(other, secrets),
         },
-        "resource" => fields(item, secrets, &|_, item, secrets| redact(item, secrets)),
+        "resource" => fields(item, secrets, &RESOURCE, &|_, item, secrets| {
+            redact(item, secrets);
+        }),
         _ => redact(item, secrets),
     });
 }
 
-/// `value`'s fields, their names kept, each given to `each`; a value that is no object is taken
-/// out as [`redact`] does.
-fn fields(value: &mut Value, secrets: &Secrets, each: &dyn Fn(&str, &mut Value, &Secrets)) {
-    match value {
-        Value::Object(map) => map
-            .iter_mut()
-            .for_each(|(key, item)| each(key, item, secrets)),
-        other @ (Value::Null
-        | Value::Bool(_)
-        | Value::Number(_)
-        | Value::String(_)
-        | Value::Array(_)) => redact(other, secrets),
+/// `value`'s fields: those `own` names keep their names and are given to `each`; any other is
+/// taken out whole, its name too. A value that is no object is taken out as [`redact`] does.
+fn fields(
+    value: &mut Value,
+    secrets: &Secrets,
+    own: &[&str],
+    each: &dyn Fn(&str, &mut Value, &Secrets),
+) {
+    let Value::Object(map) = value else {
+        return redact(value, secrets);
+    };
+    for (key, mut item) in std::mem::take(map) {
+        if own.contains(&key.as_str()) {
+            each(&key, &mut item, secrets);
+            put(map, &key, item);
+        } else {
+            let key = clean(&key, secrets).unwrap_or(key);
+            redact(&mut item, secrets);
+            put(map, &key, item);
+        }
     }
 }
 

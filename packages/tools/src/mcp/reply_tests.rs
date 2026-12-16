@@ -47,7 +47,7 @@ fn a_result_keeps_its_content_blocks_shape_and_loses_every_secret_else() {
             {"type": "text", "text": "a [REDACTED] wi[REDACTED]h [REDACTED]",
                 "annotations": {"audience": ["user"], "lastModified": "[REDACTED]"}},
             {"type": "resource_link", "uri": "file:///[REDACTED]", "name": "[REDACTED]",
-                "icons": [{"src": "h[REDACTED][REDACTED]ps://x/[REDACTED].png", "theme": "light"}]}],
+                "icons": [{"src": "h[REDACTED]ps://x/[REDACTED].png", "theme": "light"}]}],
             "isError": false,
             "structuredContent": {"[REDACTED]": "x", "[REDACTED]ype": "[REDACTED]",
                 "[REDACTED]s": 1}})
@@ -57,11 +57,35 @@ fn a_result_keeps_its_content_blocks_shape_and_loses_every_secret_else() {
 #[test]
 fn a_secret_is_taken_out_once_however_its_mark_reads() {
     // Each secret is looked for in what the server wrote, never in a mark put in for another:
-    // secrets that are the mark's own letters leave one mark each, not a mark of marks.
+    // secrets that are the mark's own letters leave one mark where they stand together, not a
+    // mark of marks.
     let mut value = json!("A CAT");
     redact(
         &mut value,
         &secrets(&["A", "C", "D", "E", "R", "T", "[", "]"]),
     );
-    assert_eq!(value, json!("[REDACTED] [REDACTED][REDACTED][REDACTED]"));
+    assert_eq!(value, json!("[REDACTED] [REDACTED]"));
+}
+
+#[test]
+fn a_secret_that_overlaps_another_is_taken_out_whole() {
+    // Where two secrets overlap, all that either covers goes, as one mark: neither leaves a part
+    // of the other behind.
+    let mut value = json!("key=sk-live-123 end");
+    redact(&mut value, &secrets(&["key=sk-", "sk-live-123"]));
+    assert_eq!(value, json!("[REDACTED] end"));
+}
+
+#[test]
+fn a_content_blocks_own_fields_keep_their_names_and_numbers_and_no_other_does() {
+    // A field MCP does not define on a block is the server's: its name loses a secret too. The
+    // block's own numbers (`size`, `priority`) stay numbers, as MCP shapes them.
+    let mut value = json!({"content": [{"type": "resource_link", "uri": "file:///a",
+        "name": "a", "size": 1, "annotations": {"priority": 1}, "sk-live-123": 1}]});
+    redact_result(&mut value, &secrets(&["sk-live-123", "1"]));
+    assert_eq!(
+        value,
+        json!({"content": [{"type": "resource_link", "uri": "file:///a", "name": "a",
+            "size": 1, "annotations": {"priority": 1}, "[REDACTED]": "[REDACTED]"}]})
+    );
 }

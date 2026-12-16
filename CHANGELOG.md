@@ -54,6 +54,8 @@
   - A folder under `skills/` that links outside the plugin is reported and never read.
   - A hook handler that prints more than 64 MiB has failed: no decision is read from what was
     kept of its output.
+  - A hook handler that exits leaving a process that still holds its output has failed too,
+    and what it left is stopped with all it started.
   - A manifest rejected for a violation still reports its unknown fields.
   - A plugin whose data folder cannot be made keeps its skills; its servers and hooks, which
     need the folder, are not loaded, and that is said.

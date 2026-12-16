@@ -84,11 +84,13 @@ fn a_fed_command_reads_its_input_and_ends_at_a_stop() {
 
 #[test]
 fn input_left_unread_by_what_the_command_started_never_holds_it() {
-    // The command exits at once; what it left in the background holds its stdin and never reads:
-    // the writer gives up at the command's end and is joined, so the query ends.
+    // The command exits at once; what it left in the background holds its stdin and never reads
+    // (its output elsewhere): the writer gives up at the command's end and is joined, so the
+    // query ends.
     let big = vec![b'x'; 1 << 20];
     let started = Instant::now();
-    let answer = fed(shell("sleep 3 & echo done"), Some(&big), WAIT, &|| false).unwrap();
+    let left = "sleep 3 > /dev/null & echo done";
+    let answer = fed(shell(left), Some(&big), WAIT, &|| false).unwrap();
     assert_eq!(answer, b"done\n");
     assert!(
         started.elapsed() < Duration::from_secs(3),
@@ -105,4 +107,41 @@ fn a_fed_command_that_prints_more_than_is_kept_has_no_answer() {
     let failed = fed(shell(&printed), Some(b"{}"), WAIT, &|| false).err();
     let failed = failed.map(|why| why.to_string());
     assert_eq!(failed.as_deref(), Some("printed more than 64 MiB"));
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test looks again until it is so, for a bounded time: there is no event to wait on"
+)]
+#[test]
+fn a_fed_command_that_leaves_its_output_held_has_no_answer_and_what_it_left_is_stopped() {
+    // A plugin's handler (Agent Plugins §7.3.2-3, G6): exited well, but a process it left still
+    // holds its output, so what was read may not be all of it: no answer, and what it left is
+    // stopped with all it started (R10).
+    let dir = Scratch::new();
+    let pid = dir.path().join("pid");
+    let left = format!(
+        "printf '{{}}'; sleep 30 & echo $! > {}; exit 0",
+        pid.display()
+    );
+    let failed = fed(shell(&left), Some(b"{}"), WAIT, &|| false).err();
+    let failed = failed.map(|why| why.to_string());
+    assert_eq!(
+        failed.as_deref(),
+        Some("left a process that still holds its output")
+    );
+    let pid: libc::pid_t = std::fs::read_to_string(&pid)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let gone = (0..100).any(|_| {
+        // SAFETY: signal 0 only asks whether the process is there.
+        let there = unsafe { libc::kill(pid, 0) } == 0;
+        if there {
+            thread::sleep(Duration::from_millis(20));
+        }
+        !there
+    });
+    assert!(gone, "the process the handler left is still running");
 }

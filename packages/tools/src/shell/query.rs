@@ -87,6 +87,8 @@ fn run(
         .stderr(Stdio::null())
         .spawn()
         .map_err(Unanswered::Start)?;
+    // The session's id is the leader's pid: what it leaves behind is found by it (R10).
+    let leader = child.id().cast_signed();
     let done = Arc::new(AtomicBool::new(false));
     let writer = match (input, child.stdin.take()) {
         (Some(input), Some(stdin)) => {
@@ -127,8 +129,13 @@ fn run(
     let how = match ending {
         Ending::Exit(0) => {
             // What a background process it started still holds is not waited for past a grace.
-            if !closed {
-                let _ = reader_ended.recv_timeout(process::DRAIN_GRACE);
+            let drained = closed || reader_ended.recv_timeout(process::DRAIN_GRACE).is_ok();
+            if past == Past::Fails && !drained {
+                // A plugin's handler (G6): what it left holds its output, so what was read may
+                // not be all of it; that is stopped with all it started, and there is no answer.
+                super::sweep::end_session(leader, process::KILL_WAIT);
+                let why = "left a process that still holds its output";
+                return Err(Unanswered::Ended(why.into()));
             }
             if past == Past::Fails && over.load(Ordering::SeqCst) {
                 return Err(Unanswered::Ended(format!(

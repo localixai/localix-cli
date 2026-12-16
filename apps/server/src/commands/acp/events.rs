@@ -138,8 +138,9 @@ impl Connection {
                 "toolCallId":call.id,"status":final_status}),
             )?;
         }
-        active.turn.finish(&mut self.pipe, session, stop)?;
+        // What the task changed is told before it ends (v2: before its idle update).
         self.mode_moved(session, client.version)?;
+        active.turn.finish(&mut self.pipe, session, stop)?;
         if let Some(lane) = self.lanes.get_mut(session) {
             lane.next(&mut self.pipe, client.version, session)?;
         }

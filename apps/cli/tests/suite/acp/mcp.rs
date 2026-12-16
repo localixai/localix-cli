@@ -122,7 +122,8 @@ fn invalid_mcp_transports_duplicates_and_environment_are_rejected_without_echoin
     let peer = json!({"type":"stdio","name":"same","command":"/bin/sh","args":[],"env":[]});
     let invalid = [
         json!([{"type":"sse","name":"peer","url":"http://127.0.0.1","headers":[]}]),
-        json!([{"type":"http","name":"peer","url":"http://127.0.0.1"}]),
+        // v2 takes an HTTP server without headers, never one without its address.
+        json!([{"type":"http","name":"peer"}]),
         json!([peer.clone(), peer]),
         json!([{"name":"peer","command":"/bin/sh"}]),
         json!([{"type":"stdio","name":"peer","command":"/bin/sh","env":[

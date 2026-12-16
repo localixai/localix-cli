@@ -16,6 +16,10 @@ use super::{Connection, Served, commands};
 struct SetOption {
     session_id: String,
     config_id: String,
+    /// The value's type: v2's `"id"` for a select (required), v1's none for one; `"boolean"` for
+    /// a boolean option, which llx has none of.
+    #[serde(rename = "type")]
+    kind: Option<String>,
     value: Value,
 }
 
@@ -57,6 +61,17 @@ impl Connection {
             .and_then(|session| self.lanes.get(session))
             .map(|lane| lane.settings.options(version));
         let result = rpc::params::<SetOption>(params).and_then(|set| {
+            // Every option llx offers is a select (v2 session-config-options: another `type`,
+            // or one that does not match, is refused and changes nothing).
+            let select = match (version, set.kind.as_deref()) {
+                (Version::V1, None) | (Version::V2, Some("id")) => true,
+                (Version::V1 | Version::V2, _) => false,
+            };
+            if !select {
+                return Err(Error::params(
+                    "the value's type is not its option's: a select's",
+                ));
+            }
             let value = (set.value.as_str())
                 .ok_or_else(|| Error::params("value must be one of the option's values"))?;
             self.change(&set.session_id, &set.config_id, value)
@@ -102,8 +117,10 @@ impl Connection {
     fn change(&mut self, session: &str, option: &str, value: &str) -> rpc::Result<Change> {
         let lane = (self.lanes.get_mut(session)).ok_or_else(|| Error::missing(session))?;
         let change = lane.settings.set(option, value)?;
+        // The session's choice changes only once its worker took it: a refusal changes nothing.
         if let Change::Choice(choice) = &change {
             lane.choose(choice.clone()).map_err(Error::internal)?;
+            lane.settings.chosen(choice.clone());
         }
         lane.settings.told();
         Ok(change)

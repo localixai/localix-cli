@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **ACP, as the specification says.**
+  - `session/set_config_option` refuses a value whose `type` is not its option's (v2's `"id"`
+    for a select, none in v1) with `-32602` and changes nothing; before, an unknown `type` was
+    taken. A model or level is the session's only once its worker took it, so a change that
+    fails leaves the options as they were.
+  - A mode a task switched to (`/mode plan`) is told before the task ends (v2: before its `idle`
+    update; v1: before the prompt's response), not after it.
+  - v2's `auth/login` with the `terminal` method answers `-32602`: the client runs that sign-in
+    itself, never through `auth/login`.
+  - An editor's HTTP MCP server may leave out `headers` in v2, and a header the MCP transport
+    defines (`Accept`, `Mcp-Session-Id`…) no longer refuses the server: llx sends its own.
+
 - **Hooks take what you send to a running task.** A message typed while a task works reaches it
   at its next step; a plugin's `UserPromptSubmit` now runs for it first, as for any prompt (Agent
   Plugins §7.3.5): its context goes with it, and a denied one never reaches the model (you are

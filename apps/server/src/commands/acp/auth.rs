@@ -91,8 +91,17 @@ impl Connection {
             Ok(Login { method_id }) => method_id,
             Err(error) => return self.reply(&id, Err(error)),
         };
+        let v2 = self
+            .client()
+            .is_some_and(|client| client.version == Version::V2);
+        if method == TERMINAL && v2 {
+            // v2: a terminal method is no `auth/login` flow, so it is not one this takes.
+            let why = "the terminal method is run by the client, not through auth/login";
+            return self.reply(&id, Err(Error::params(why)));
+        }
         if method == TERMINAL {
-            // The client ran the terminal sign-in; it asks again only to check it took.
+            // v1 leaves this to the agent: the client ran the terminal sign-in and asks again only
+            // to check it took.
             let result = signed_in(&self.options.models)
                 .then(|| json!({}))
                 .ok_or_else(|| Error::new(REQUIRED, "Not signed in yet: finish `llx acp --login`"));

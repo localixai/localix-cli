@@ -47,9 +47,14 @@ fn http_servers_are_taken_on_both_versions_with_their_headers() {
         ] {
             assert_eq!(one(http(address, &json!([])), explicit), Ok(1), "{address}");
         }
-        // ACP requires the list of headers, and reads null as an empty one.
+        // v1 requires the list of headers, v2 only the name and the address; null is none.
         let bare = json!({"type":"http","name":"w","url":"https://example.invalid/mcp"});
-        assert_eq!(one(bare, explicit), Err("invalid MCP server"));
+        let taken = if explicit {
+            Ok(1)
+        } else {
+            Err("invalid MCP server")
+        };
+        assert_eq!(one(bare, explicit), taken);
         assert_eq!(
             one(http("https://example.invalid/", &Value::Null), explicit),
             Ok(1)
@@ -106,8 +111,8 @@ fn an_http_servers_address_is_an_http_one() {
 }
 
 #[test]
-fn headers_are_valid_unique_and_never_the_protocols_own() {
-    let refused = Err("MCP headers must be valid, unique and not the protocol's own");
+fn headers_are_valid_and_unique_and_the_transports_own_are_its() {
+    let refused = Err("MCP headers must be valid and unique");
     let header = |name: &str, value: &str| json!([{"name":name,"value":value}]);
     for headers in [
         header("", "x"),
@@ -134,11 +139,19 @@ fn headers_are_valid_unique_and_never_the_protocols_own() {
         "Transfer-Encoding",
         "Connection",
     ] {
-        assert_eq!(
-            one(http("https://example.invalid/", &header(own, "x")), true),
-            refused,
-            "{own}"
+        // Headers the MCP transport defines are owned by it (v2): llx's values go, the
+        // editor's of the same name are left out, and the server is taken.
+        let servers = parse(
+            vec![http("https://example.invalid/", &header(own, "x"))],
+            true,
         );
+        let Ok(servers) = servers else {
+            panic!("{own} refused the server")
+        };
+        let Transport::Http { headers, .. } = &servers[0].transport else {
+            panic!("an HTTP server")
+        };
+        assert!(headers.is_empty(), "{own} kept");
     }
     let many: Vec<Value> = (0..33)
         .map(|n| json!({"name":format!("X-{n}"),"value":"v"}))

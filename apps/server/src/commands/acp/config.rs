@@ -148,7 +148,13 @@ impl Settings {
         json!(groups)
     }
 
-    /// Set option `id` to `value`; what changed, or why it cannot.
+    /// The model and level the session's worker took: what the options say from now.
+    pub(super) fn chosen(&mut self, choice: Choice) {
+        self.choice = choice;
+    }
+
+    /// Set option `id` to `value`; what changed, or why it cannot. A new choice of model or level
+    /// is only said: it is the session's once its worker took it ([`Settings::chosen`]).
     pub(super) fn set(&mut self, id: &str, value: &str) -> rpc::Result<Change> {
         match id {
             MODE => {
@@ -157,16 +163,8 @@ impl Settings {
                 self.cell.set(mode);
                 Ok(Change::Mode)
             }
-            MODEL => {
-                let choice = model(&self.choice, value)?;
-                self.choice = choice.clone();
-                Ok(Change::Choice(choice))
-            }
-            LEVEL => {
-                let choice = level(&self.choice, value)?;
-                self.choice = choice.clone();
-                Ok(Change::Choice(choice))
-            }
+            MODEL => model(&self.choice, value).map(Change::Choice),
+            LEVEL => level(&self.choice, value).map(Change::Choice),
             _ => Err(Error::params(format!("unknown config option {id}"))),
         }
     }

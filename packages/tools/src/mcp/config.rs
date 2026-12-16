@@ -180,7 +180,7 @@ pub fn parse(servers: Vec<Value>, explicit: bool) -> Result<Vec<Server>, &'stati
         let server = match value.get("type") {
             None if !explicit => stdio(value)?,
             Some(Value::String(kind)) if kind == "stdio" => stdio(value)?,
-            Some(Value::String(kind)) if kind == "http" => http(value)?,
+            Some(Value::String(kind)) if kind == "http" => http(value, explicit)?,
             None | Some(_) => return Err("only stdio and HTTP MCP servers are supported"),
         };
         if server.name.trim().is_empty()
@@ -304,9 +304,13 @@ fn reachable(url: &str) -> bool {
         && url.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
-fn http(value: Value) -> Result<Server, &'static str> {
-    // Required by ACP, though it may be null: serde would take a missing one for null.
-    if value.get("headers").is_none() {
+/// An HTTP server as the editor described it: v1 requires its list of headers (null for none),
+/// v2 (`explicit`) only its name and address. A header the MCP transport defines is the
+/// transport's, so the editor's of that name is left out and llx's goes (v2's rule; v1 says
+/// nothing of one, and is read alike).
+fn http(value: Value, explicit: bool) -> Result<Server, &'static str> {
+    // serde would take a missing list for null, which v1 does not allow.
+    if !explicit && value.get("headers").is_none() {
         return Err("invalid MCP server");
     }
     let Http { name, url, headers } =
@@ -315,10 +319,12 @@ fn http(value: Value) -> Result<Server, &'static str> {
         return Err("invalid MCP server address");
     }
     let headers = headers.unwrap_or_default();
-    let own = (headers.iter()).any(|h| OWN.contains(&h.name.to_ascii_lowercase().as_str()));
-    if own || !fit(&headers) {
-        return Err("MCP headers must be valid, unique and not the protocol's own");
+    if !fit(&headers) {
+        return Err("MCP headers must be valid and unique");
     }
+    let headers = (headers.into_iter())
+        .filter(|h| !OWN.contains(&h.name.to_ascii_lowercase().as_str()))
+        .collect();
     let transport = Transport::Http {
         address: url,
         headers,

@@ -118,6 +118,24 @@ fn v1_authenticate_with_the_terminal_method_says_whether_the_sign_in_took() {
     agent.finish();
 }
 
+#[test]
+fn v2_login_with_the_terminal_method_is_refused_as_invalid_params() {
+    // v2 authentication: "Clients MUST NOT pass a `terminal` method"; "If `methodId` is not an
+    // advertised method whose type uses `auth/login`, the Agent responds with `-32602`".
+    let home = Home::new();
+    let mut agent = Client::spawn(home.llx(&["acp", "--no-advice"]));
+    agent.call(
+        1,
+        "initialize",
+        json!({"protocolVersion":2,"info":{"name":"t","version":"1"},
+            "capabilities":{"auth":{"terminal":{}}}}),
+    );
+    agent.response(1);
+    agent.call(2, "auth/login", json!({"methodId":"terminal"}));
+    assert_eq!(agent.response(2)["error"]["code"], -32602);
+    agent.finish();
+}
+
 /// `PATH` with a directory first whose `open` and `xdg-open` write the address they are given
 /// to `$OPENED` instead of opening a browser.
 fn with_opener(home: &Path) -> String {

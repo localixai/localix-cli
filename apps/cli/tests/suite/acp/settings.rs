@@ -204,13 +204,14 @@ fn commands_llx_carries_out_answer_without_the_model_and_init_is_a_task() {
     assert_eq!(agent.response(3)["result"]["stopReason"], "end_turn");
 
     agent.call(4, "session/prompt", prompt(&session, "/mode plan", "b"));
-    assert_eq!(agent.response(4)["result"]["stopReason"], "end_turn");
+    // The mode the task switched to is told within the task, before its response.
     assert_eq!(agent.update("current_mode_update")["currentModeId"], "plan");
     let told = agent.update("config_option_update");
     assert_eq!(
         option(&told["configOptions"], "mode")["currentValue"],
         "plan"
     );
+    assert_eq!(agent.response(4)["result"]["stopReason"], "end_turn");
     assert!(model.requests().is_empty(), "no command asked the model");
 
     agent.call(5, "session/prompt", prompt(&session, "/init", "c"));
@@ -219,4 +220,94 @@ fn commands_llx_carries_out_answer_without_the_model_and_init_is_a_task() {
     assert!(asked.contains("AGENTS.md"), "/init is a task for the model");
     agent.close(&session);
     agent.finish();
+}
+
+#[test]
+fn v2_a_mode_switched_in_a_task_is_told_before_it_goes_idle() {
+    // v2 prompt lifecycle: "The Agent MUST send any pending updates for the foreground work that
+    // ended before sending its idle update."
+    let home = Home::new();
+    let model = Model::start(vec![]);
+    let mut agent = Client::start(&home, &model);
+    agent.initialize(2);
+    let (session, _) = create(&mut agent, &home);
+    agent.call(3, "session/prompt", prompt(&session, "/mode plan", "a"));
+    let first = agent.wait(|msg| {
+        let update = &msg["params"]["update"];
+        update["sessionUpdate"] == "config_option_update" || update["state"] == "idle"
+    });
+    let update = &first["params"]["update"];
+    assert_eq!(update["sessionUpdate"], "config_option_update", "{first}");
+    assert_eq!(
+        option(&update["configOptions"], "mode")["currentValue"],
+        "plan"
+    );
+    agent.wait(|msg| msg["params"]["update"]["state"] == "idle");
+    agent.close(&session);
+    agent.finish();
+}
+
+#[test]
+fn a_value_of_another_type_is_refused_and_changes_nothing() {
+    // v2 session-config-options: "Agents MUST reject an unknown `configId` or invalid value,
+    // including an unsupported value `type` or a `type` that doesn't match the option, with
+    // `-32602` and leave the configuration unchanged." v2's `type` is required ("id" for a
+    // select); v1 leaves it out for a select and says "boolean" for a boolean. Every option llx
+    // offers is a select.
+    let home = Home::new();
+    let model = Model::start(vec![]);
+    for (version, bad) in [
+        (
+            2,
+            vec![
+                json!({"type":"boolean","value":true}),
+                json!({"type":"_custom","value":"plan"}),
+                json!({"value":"plan"}),
+                json!({"type":"id","value":true}),
+            ],
+        ),
+        (
+            1,
+            vec![
+                json!({"type":"boolean","value":true}),
+                json!({"type":"id","value":"plan"}),
+            ],
+        ),
+    ] {
+        let mut agent = Client::start(&home, &model);
+        agent.initialize(version);
+        let (session, created) = create(&mut agent, &home);
+        let before = option(&created["configOptions"], "mode")["currentValue"].clone();
+        for (n, fields) in bad.into_iter().enumerate() {
+            let mut set = json!({"sessionId":session,"configId":"mode"});
+            for (key, value) in fields.as_object().unwrap() {
+                set[key] = value.clone();
+            }
+            let id = 10 + n as u64;
+            agent.call(id, "session/set_config_option", set);
+            let reply = agent.response(id);
+            assert_eq!(
+                reply["error"]["code"], -32602,
+                "v{version} {fields}: {reply}"
+            );
+        }
+        let good = match version {
+            1 => json!({"sessionId":session,"configId":"mode","value":"plan"}),
+            _ => json!({"sessionId":session,"configId":"mode","type":"id","value":"plan"}),
+        };
+        agent.call(30, "session/set_config_option", good);
+        let options = agent.response(30)["result"]["configOptions"].clone();
+        assert_eq!(
+            option(&options, "mode")["currentValue"],
+            "plan",
+            "v{version}"
+        );
+        assert_ne!(
+            before,
+            json!("plan"),
+            "the refused ones changed nothing first"
+        );
+        agent.close(&session);
+        agent.finish();
+    }
 }

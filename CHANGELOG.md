@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.10.0
+
 - **MCP servers over HTTP.** An editor's remote MCP servers (Streamable HTTP, MCP 2025-11-25)
   now work in `llx acp`, beside local ones: their tools are listed and called through `bash`'s
   `mcp` action, with the headers the editor gave. Each use asks for network access as a command

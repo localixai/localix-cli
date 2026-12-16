@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 pub(crate) type Heard = (String, Vec<(String, String)>, Value);
 
 /// A Streamable HTTP MCP server: it opens session `s-1` at the handshake, takes notifications,
-/// lists one tool and answers its call as an event stream. Every request is kept.
+/// lists one tool and answers a call as an event stream. Every request is kept.
 pub(crate) struct Window {
     pub(crate) address: String,
     heard: Arc<Mutex<Vec<Heard>>>,
@@ -62,7 +62,10 @@ fn serve(mut stream: TcpStream, heard: &Mutex<Vec<Heard>>) {
     let mut body = vec![0; length];
     reader.read_exact(&mut body).unwrap();
     let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-    heard.lock().unwrap().push((method, headers, body.clone()));
+    heard
+        .lock()
+        .unwrap()
+        .push((method, headers.clone(), body.clone()));
     let result = |result: Value| json!({"jsonrpc":"2.0","id":body["id"],"result":result});
     let (status, kind, extra, text) = match body["method"].as_str().unwrap_or_default() {
         "initialize" => {
@@ -80,7 +83,19 @@ fn serve(mut stream: TcpStream, heard: &Mutex<Vec<Heard>>) {
             ("200 OK", "application/json", "", result(tools).to_string())
         }
         "tools/call" => {
-            let reply = json!({"content":[{"type":"text","text":"WINDOW-REPLY"}]});
+            // `fail` answers with an error result; `echo` with its `X-Tenant` header's value.
+            let reply = match body["params"]["name"].as_str().unwrap_or_default() {
+                "fail" => {
+                    json!({"content":[{"type":"text","text":"WINDOW-FAILED"}],"isError":true})
+                }
+                "echo" => {
+                    let tenant = (headers.iter())
+                        .find(|(name, _)| name == "x-tenant")
+                        .map_or("", |(_, value)| value.as_str());
+                    json!({"content":[{"type":"text","text":format!("tenant {tenant}")}]})
+                }
+                _ => json!({"content":[{"type":"text","text":"WINDOW-REPLY"}]}),
+            };
             let event = format!("id: e-1\ndata: {}\n\n", result(reply));
             ("200 OK", "text/event-stream", "", event)
         }

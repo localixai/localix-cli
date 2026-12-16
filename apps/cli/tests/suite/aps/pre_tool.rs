@@ -326,11 +326,31 @@ fn core_7_3_6_an_mcp_call_is_never_given_the_shell_profile() {
     let inputs = pre.inputs();
     assert_eq!(inputs.len(), 2);
     assert!(inputs[0].get("tool_profile").is_none(), "{}", inputs[0]);
-    if let Some(profile) = inputs[1].get("tool_profile") {
-        let expected = json!({"name": "mcp",
-            "input": {"name": "lookup", "arguments": {"q": "weather"}}});
-        assert_eq!(*profile, expected);
-    }
+    let expected = json!({"name": "mcp",
+        "input": {"name": "lookup", "arguments": {"q": "weather"}}});
+    assert_eq!(inputs[1]["tool_profile"], expected, "{}", inputs[1]);
+}
+
+#[test]
+fn core_7_3_6_an_mcp_call_without_arguments_profiles_them_empty() {
+    // §7.3.6, MCP tool profile: "when the request omits `arguments`, the profile value MUST be an
+    // empty object"; the native name and input stay as they are.
+    let lab = Lab::new();
+    let plugin = lab.plugin("probe");
+    let pre = lab.handler("pre");
+    plugin.on(&[("PreToolUse", &pre, &Says::nothing())]);
+    let server = lab.server("weather");
+    plugin.servers(&[("weather", &server)]);
+    let call = json!({"mcp": {"server": "weather", "tool": "lookup"}});
+    let model = Model::start(vec![
+        Reply::call("bash", call.clone()),
+        Reply::done("Done."),
+    ]);
+    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    let inputs = pre.inputs();
+    assert_eq!(inputs[0]["tool_input"], call);
+    let expected = json!({"name": "mcp", "input": {"name": "lookup", "arguments": {}}});
+    assert_eq!(inputs[0]["tool_profile"], expected, "{}", inputs[0]);
 }
 
 #[test]

@@ -166,7 +166,8 @@ llx exec --plugin-dir ./lint-policy "Fix the failing test"
 - **Hooks** run as the specification defines them: `SessionStart`, `UserPromptSubmit` (a `deny`
   makes no request), `PreToolUse` before every call, before you are asked (`deny` refuses it,
   `allow` answers the question, never a `--deny` rule or the sandbox), `PostToolUse` after each
-  result, and `Stop` (a `continue` is one more turn).
+  result, and `Stop` (a `continue` is one more turn). A shell command, a file change and an MCP
+  tool call carry the specification's portable profile, so one hook works across agents.
 
 What does not conform is skipped and reported on stderr and in the log, and the rest loads.
 

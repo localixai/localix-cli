@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Plugin hooks see MCP calls as MCP calls.** `PreToolUse` and `PostToolUse` now carry the `mcp`
+  tool profile (Agent Plugins §7.3.6–7) for every call of an MCP tool: its name and arguments as
+  `tools/call` sends them (`{}` when there are none), and after it the `CallToolResult` the model
+  was given, `isError` included and the server's secrets already taken out. Listing servers or
+  tools has no profile.
+- **A short value is no longer cut out of every word.** A server's header or environment value
+  under 4 characters (a one-letter tenant, say) was taken out of every text of its answers,
+  field names too, so the model read `con[REDACTED]en[REDACTED]`; such a value is now taken out
+  only where it stands whole.
+
 - **Plugins' remote MCP servers.** A plugin's `streamable-http` server in `mcp.json` is now
   reached as Agent Plugins §7.2.1 says, beside its stdio ones: at its address with its fixed
   headers, nothing in them expanded, llx's own MCP headers winning over one of the same name.

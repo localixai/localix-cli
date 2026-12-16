@@ -56,12 +56,18 @@ impl Secrets {
     }
 }
 
+/// The fewest characters a secret has to be taken out of a text it is part of: a shorter value
+/// (a one-letter header) is no key, and taking it out of every word would leave nothing whole.
+const INSIDE: usize = 4;
+
 /// `value` with `secrets` taken out wherever they appear: inside a text, or as a number written
-/// the same.
+/// the same; one shorter than [`INSIDE`] only where it is a whole text or number.
 pub(super) fn redact(value: &mut Value, secrets: &Secrets) {
     let clean = |text: &mut String| {
         for secret in &secrets.0 {
-            if text.contains(secret.as_str()) {
+            if *text == *secret {
+                "[REDACTED]".clone_into(text);
+            } else if secret.chars().count() >= INSIDE && text.contains(secret.as_str()) {
                 *text = text.replace(secret.as_str(), "[REDACTED]");
             }
         }
@@ -90,3 +96,7 @@ pub(super) fn redact(value: &mut Value, secrets: &Secrets) {
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
 }
+
+#[cfg(test)]
+#[path = "reply_tests.rs"]
+mod tests;

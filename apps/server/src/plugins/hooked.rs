@@ -170,9 +170,10 @@ impl Hooks for Hooked<'_> {
 /// The portable profile of `call`, made in the workspace `root`, when one applies.
 fn profile(call: &ToolCall, root: &Path) -> Option<Profile> {
     match call.name.as_str() {
-        "bash" if call.arguments.get("mcp").is_none() => {
-            call.arguments["command"].as_str().map(Profile::shell)
-        }
+        "bash" => match call.arguments.get("mcp") {
+            None => call.arguments["command"].as_str().map(Profile::shell),
+            Some(action) => called(&call.arguments, action),
+        },
         "apply_patch" => {
             let source = (call.arguments.as_str()).or_else(|| call.arguments["source"].as_str())?;
             let operations = operations(source, root);
@@ -182,9 +183,36 @@ fn profile(call: &ToolCall, root: &Path) -> Option<Profile> {
     }
 }
 
+/// The MCP profile of `bash`'s MCP action `action` (the whole of `input`) when it is one llx
+/// sends as `tools/call`: a server and a tool named, its arguments an object or none, which
+/// `tools/call` carries as `{}` (§7.3.6). Listing servers or tools has none.
+fn called(input: &Value, action: &Value) -> Option<Profile> {
+    let alone = input.as_object().is_some_and(|input| input.len() == 1);
+    let fields = action.as_object()?;
+    let known = (fields.keys()).all(|key| matches!(key.as_str(), "server" | "tool" | "arguments"));
+    fields.get("server")?.as_str()?;
+    let tool = (fields.get("tool")?.as_str())
+        .filter(|tool| !tool.is_empty() && !tool.contains(char::is_control))?;
+    let arguments = match fields.get("arguments") {
+        None => json!({}),
+        Some(arguments) => Some(arguments.clone()).filter(Value::is_object)?,
+    };
+    (alone && known).then(|| Profile::mcp(tool, &arguments))
+}
+
+/// The `CallToolResult` a completed MCP call returned to the agent: the result llx wrote, its
+/// server's secrets already taken out (§7.3.7); `None` for a failure with no result (a server that
+/// broke off, a call given up).
+fn returned(text: &str) -> Option<Value> {
+    let result: Value = serde_json::from_str(text).ok()?;
+    result["content"].is_array().then_some(result)
+}
+
 /// The result of `outcome` as `profile` says it; `None` when it cannot (a command killed).
 fn projected(profile: &Profile, outcome: &Outcome) -> Option<Value> {
     match (profile.name, outcome) {
+        ("mcp", Ok(output)) => returned(&output.report),
+        ("mcp", Err(ToolError::Failed(why))) => returned(why),
         ("shell", Ok(output)) => {
             let report = &output.report;
             let code = report.lines().next()?.strip_prefix("Exit code: ")?;

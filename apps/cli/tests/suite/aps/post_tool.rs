@@ -3,9 +3,10 @@
 
 use serde_json::{Value, json};
 
-use super::kit::{CHILD, Lab, Says, bash, everything, lookup, ok, quoted};
+use super::kit::{CHILD, Lab, MCP_SCHEMA, Says, bash, everything, lookup, ok, quoted};
 use super::pre_tool::operations;
 use crate::common::model::{Model, Reply, said};
+use crate::common::window::Window;
 
 #[test]
 fn core_7_3_7_runs_after_the_result_with_the_calls_id_input_and_result() {
@@ -251,14 +252,79 @@ fn core_7_3_7_an_mcp_result_is_the_call_tool_result() {
             .to_string()
             .contains(&server.reply())
     );
-    if let Some(profile) = inputs[0].get("tool_profile") {
-        assert_eq!(profile["name"], "mcp", "{profile}");
-        assert_eq!(
-            profile["input"],
-            json!({"name": "lookup", "arguments": {"q": "weather"}})
-        );
-        assert_eq!(profile["result"], server.result());
-    }
+    let profile = &inputs[0]["tool_profile"];
+    assert_eq!(profile["name"], "mcp", "{}", inputs[0]);
+    assert_eq!(
+        profile["input"],
+        json!({"name": "lookup", "arguments": {"q": "weather"}})
+    );
+    assert_eq!(profile["result"], server.result());
+}
+
+/// A run whose model calls `tool` of a plugin's remote server whose `X-Tenant` header is
+/// `tenant`; the `PostToolUse` inputs.
+fn remote_call(tool: &str, tenant: &str) -> Vec<Value> {
+    let lab = Lab::new();
+    let plugin = lab.plugin("probe");
+    let post = lab.handler("post");
+    plugin.on(&[("PostToolUse", &post, &Says::nothing())]);
+    let window = Window::start();
+    let entry = json!({"type": "streamable-http", "url": window.address,
+        "headers": {"X-Tenant": tenant}});
+    plugin.mcp(&json!({"$schema": MCP_SCHEMA, "mcpServers": {"window": entry}}));
+    let call = json!({"mcp": {"server": "window", "tool": tool, "arguments": {}}});
+    let model = Model::start(vec![Reply::call("bash", call), Reply::done("Done.")]);
+    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    post.inputs()
+}
+
+#[test]
+fn core_7_3_7_an_mcp_error_result_is_a_completed_result() {
+    // §7.3.7, MCP result: "A result with `isError: true` is a completed tool result and reaches
+    // this event."; its fields "retain their MCP-defined meanings, including ... `isError`".
+    let inputs = remote_call("fail", "tenant-a");
+    assert_eq!(inputs.len(), 1, "{inputs:?}");
+    let expected = json!({"content": [{"type": "text", "text": "WINDOW-FAILED"}], "isError": true});
+    assert_eq!(
+        inputs[0]["tool_profile"]["result"], expected,
+        "{}",
+        inputs[0]
+    );
+}
+
+#[test]
+fn core_7_3_7_an_mcp_result_is_the_one_returned_to_the_agent() {
+    // §7.3.7, MCP result: "`result` MUST be the completed MCP `CallToolResult` object returned to
+    // the agent ... When the client limits, removes, or replaces parts of the server's result
+    // before returning it to the agent, `result` reflects those changes". llx takes a server's
+    // header values out of what it returns, so the hook reads the result without them.
+    let tenant = "tenant-key-7Qx2";
+    let inputs = remote_call("echo", tenant);
+    let result = &inputs[0]["tool_profile"]["result"];
+    let text = result["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(text.starts_with("tenant "), "{result}");
+    assert!(!text.contains(tenant), "{result}");
+    assert!(!inputs[0].to_string().contains(tenant), "{}", inputs[0]);
+}
+
+#[test]
+fn core_7_3_7_listing_an_mcp_servers_tools_has_no_profile() {
+    // §7.3.6: the `mcp` profile applies to a `tools/call`; listing a server's tools is no such
+    // call, so it has none, though its PostToolUse runs.
+    let lab = Lab::new();
+    let plugin = lab.plugin("probe");
+    let post = lab.handler("post");
+    plugin.on(&[("PostToolUse", &post, &Says::nothing())]);
+    let server = lab.server("weather");
+    plugin.servers(&[("weather", &server)]);
+    let model = Model::start(vec![
+        Reply::call("bash", json!({"mcp": {"server": "weather"}})),
+        Reply::done("Done."),
+    ]);
+    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    let inputs = post.inputs();
+    assert_eq!(inputs.len(), 1, "{inputs:?}");
+    assert!(inputs[0].get("tool_profile").is_none(), "{}", inputs[0]);
 }
 
 #[test]

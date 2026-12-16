@@ -353,9 +353,11 @@ pub(crate) struct RunOptions {
     pub images: Vec<PathBuf>,
 
     /// A plugin to load, in the Agent Plugins format: a folder with a plugin.json, its skills
-    /// listed to the model, its MCP servers reached through bash, its hooks run around each
-    /// prompt and call. Repeat it. Plugins also come from `plugins` (a list of folders) in
-    /// ~/.config/llx/settings.json, never from the repository.
+    /// listed to the model, its MCP servers reached through bash (local ones started in its
+    /// folder; remote ones, Streamable HTTP, asked for network access at each use), its hooks run
+    /// around each prompt, each message sent to a running task and each call. Repeat it. Plugins
+    /// also come from `plugins` (a list of folders) in ~/.config/llx/settings.json, never from the
+    /// repository.
     #[arg(long = "plugin-dir", value_name = "DIR", help_heading = "Workspace")]
     pub plugin_dirs: Vec<PathBuf>,
 

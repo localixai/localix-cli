@@ -3,7 +3,9 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
 use serde_json::{Value, json};
 
@@ -15,27 +17,54 @@ pub(crate) type Heard = (String, Vec<(String, String)>, Value);
 pub(crate) struct Window {
     pub(crate) address: String,
     heard: Arc<Mutex<Vec<Heard>>>,
+    /// Told when the test is done with it: its thread ends and is joined.
+    done: Arc<AtomicBool>,
+    serving: Option<JoinHandle<()>>,
+    port: u16,
 }
 
 impl Window {
     pub(crate) fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let port = listener.local_addr().unwrap().port();
+        let address = format!("http://127.0.0.1:{port}/mcp");
         let heard = Arc::new(Mutex::new(vec![]));
         let keeping = Arc::clone(&heard);
-        std::thread::Builder::new()
+        let done = Arc::new(AtomicBool::new(false));
+        let ended = Arc::clone(&done);
+        let serving = std::thread::Builder::new()
             .name("mcp-window".into())
             .spawn(move || {
                 for stream in listener.incoming().flatten() {
+                    if ended.load(Ordering::SeqCst) {
+                        break;
+                    }
                     serve(stream, &keeping);
                 }
             })
             .unwrap();
-        Self { address, heard }
+        Self {
+            address,
+            heard,
+            done,
+            serving: Some(serving),
+            port,
+        }
     }
 
     pub(crate) fn heard(&self) -> Vec<Heard> {
         self.heard.lock().unwrap().clone()
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        self.done.store(true, Ordering::SeqCst);
+        // Wakes the accept it waits in, so it reads that it is done.
+        let _ = TcpStream::connect(("127.0.0.1", self.port));
+        if let Some(serving) = self.serving.take() {
+            let _ = serving.join();
+        }
     }
 }
 

@@ -56,18 +56,40 @@ impl Secrets {
     }
 }
 
-/// The fewest characters a secret has to be taken out of a text it is part of: a shorter value
-/// (a one-letter header) is no key, and taking it out of every word would leave nothing whole.
-const INSIDE: usize = 4;
+/// The names MCP's results are made of: a field so named keeps its name, so a secret that is one
+/// of them (`content`, `text`) never breaks a result's shape, and a hook still reads it as one.
+const SHAPE: [&str; 20] = [
+    "content",
+    "structuredContent",
+    "isError",
+    "_meta",
+    "type",
+    "text",
+    "data",
+    "mimeType",
+    "annotations",
+    "resource",
+    "uri",
+    "name",
+    "title",
+    "description",
+    "size",
+    "blob",
+    "icons",
+    "audience",
+    "priority",
+    "lastModified",
+];
 
-/// `value` with `secrets` taken out wherever they appear: inside a text, or as a number written
-/// the same; one shorter than [`INSIDE`] only where it is a whole text or number.
+/// The kinds of MCP content a `type` names: kept, as the field names are.
+const KINDS: [&str; 5] = ["text", "image", "audio", "resource", "resource_link"];
+
+/// `value` with `secrets` taken out wherever they appear, however short: inside a text, or as a
+/// number written the same. MCP's own field names and content kinds stay as they are.
 pub(super) fn redact(value: &mut Value, secrets: &Secrets) {
     let clean = |text: &mut String| {
         for secret in &secrets.0 {
-            if *text == *secret {
-                "[REDACTED]".clone_into(text);
-            } else if secret.chars().count() >= INSIDE && text.contains(secret.as_str()) {
+            if text.contains(secret.as_str()) {
                 *text = text.replace(secret.as_str(), "[REDACTED]");
             }
         }
@@ -80,8 +102,13 @@ pub(super) fn redact(value: &mut Value, secrets: &Secrets) {
         Value::Array(items) => items.iter_mut().for_each(|item| redact(item, secrets)),
         Value::Object(map) => {
             for (mut key, mut item) in std::mem::take(map) {
-                clean(&mut key);
-                redact(&mut item, secrets);
+                let kind = key == "type" && item.as_str().is_some_and(|kind| KINDS.contains(&kind));
+                if !SHAPE.contains(&key.as_str()) {
+                    clean(&mut key);
+                }
+                if !kind {
+                    redact(&mut item, secrets);
+                }
                 // Names a secret made alike all stay, the later numbered: none replaces another.
                 let mut named = key.clone();
                 for count in 2.. {

@@ -73,10 +73,10 @@
   `tools/call` sends them (`{}` when there are none), and after it the `CallToolResult` the model
   was given, `isError` included and the server's secrets already taken out. Listing servers or
   tools has no profile.
-- **A short value is no longer cut out of every word.** A server's header or environment value
-  under 4 characters (a one-letter tenant, say) was taken out of every text of its answers,
-  field names too, so the model read `con[REDACTED]en[REDACTED]`; such a value is now taken out
-  only where it stands whole.
+- **A server's secret no longer breaks its answers.** A server's header or environment value is
+  still taken out of every text it answers with, however short; but a value that happened to be
+  one of MCP's own names (`content`, `text`) used to rename the result's fields, so the model and
+  the hooks read a result with no `content`. Field names and content kinds are now kept.
 - **llx on npm.** `npx @localix-ai/llx` or `npm i -g @localix-ai/llx` runs the release's own
   executable on macOS and Linux (glibc), arm64 or x64, from a platform package npm picks; no
   install script runs. Each release publishes them, with provenance, after the GitHub release.

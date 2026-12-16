@@ -40,6 +40,14 @@ impl Login {
         }
     }
 
+    /// A way to end [`Login::wait`] from another thread.
+    pub(crate) fn abandon(&self) -> provider_kit::loopback::Abandon {
+        match self {
+            Self::ChatGpt(login) => login.abandon(),
+            Self::OpenRouter(login, _) => login.abandon(),
+        }
+    }
+
     /// The code, once the browser came back within `timeout`.
     pub(crate) fn wait(&self, timeout: Duration) -> Option<Result<String, String>> {
         match self {

@@ -73,6 +73,11 @@ impl Login {
         self.callback.wait(timeout)
     }
 
+    /// A way to end [`Login::wait`] from another thread: a sign-in cancelled.
+    pub fn abandon(&self) -> loopback::Abandon {
+        self.callback.abandon()
+    }
+
     /// The code in what the person pasted: the address the browser ended on, or the code alone.
     /// An address from another sign-in (its `state` differs) is refused.
     pub fn pasted(&self, input: &str) -> Result<String, String> {

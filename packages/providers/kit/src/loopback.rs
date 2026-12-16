@@ -37,8 +37,22 @@ pub struct Listen<'a> {
 pub struct Callback {
     redirect: String,
     codes: Receiver<Result<String, String>>,
+    /// Where the redirect's code is sent: an [`Abandon`] sends there too.
+    sender: SyncSender<Result<String, String>>,
     stop: Arc<AtomicBool>,
     port: u16,
+}
+
+/// Ends the wait of a [`Callback`] from another thread: the sign-in waiting reads that it was
+/// cancelled, and a code the browser brings later is never read.
+#[derive(Clone)]
+pub struct Abandon(SyncSender<Result<String, String>>);
+
+impl Abandon {
+    pub fn now(&self) {
+        // A code already sent is read first: the sign-in took before it was abandoned.
+        let _ = self.0.try_send(Err("the sign-in was cancelled".into()));
+    }
 }
 
 impl Callback {
@@ -50,6 +64,11 @@ impl Callback {
     /// The code the browser came back with, or why it brought none; `None` while it has not.
     pub fn wait(&self, timeout: Duration) -> Option<Result<String, String>> {
         self.codes.recv_timeout(timeout).ok()
+    }
+
+    /// A way to end [`Callback::wait`] from another thread.
+    pub fn abandon(&self) -> Abandon {
+        Abandon(self.sender.clone())
     }
 }
 
@@ -82,13 +101,15 @@ fn listening_with(spec: Listen, quiet: Duration) -> Result<Callback, String> {
         quiet,
     };
     let stopped = Arc::clone(&stop);
+    let sending = sender.clone();
     std::thread::Builder::new()
         .name("llx-sign-in".into())
-        .spawn(move || serve.run(&listener, &sender, &stopped))
+        .spawn(move || serve.run(&listener, &sending, &stopped))
         .map_err(|error| format!("cannot wait for the sign-in: {error}"))?;
     Ok(Callback {
         redirect: format!("http://127.0.0.1:{port}{}", spec.path),
         codes,
+        sender,
         stop,
         port,
     })

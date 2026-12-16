@@ -93,6 +93,9 @@ impl Connection {
         } else if method == "$/cancel_request"
             && let Some(id) = params.get("requestId")
         {
+            if self.cancel_sign_in(id)? {
+                return Ok(());
+            }
             let mut cancelled = None;
             for (session, lane) in &mut self.lanes {
                 lane.cancel_held(&mut self.pipe, client.version, Some(id))?;

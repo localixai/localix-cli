@@ -14,6 +14,7 @@ use super::wire::Version;
 use super::{Connection, Served};
 use crate::cli::ModelOptions;
 use crate::providers::Provider;
+use crate::providers::login::Login as Browser;
 
 /// The ACP code for a request that needs a sign-in first.
 pub(super) const REQUIRED: i32 = -32000;
@@ -116,23 +117,47 @@ impl Connection {
                 Err(Error::internal("provider missing from the catalog")),
             );
         };
+        let login = match provider.browser_login(None) {
+            Some(Ok(login)) => login,
+            Some(Err(why)) => return self.reply(&id, Err(Error::new(REQUIRED, why))),
+            None => {
+                let why = format!("{} has no browser sign-in", provider.name());
+                return self.reply(&id, Err(Error::new(REQUIRED, why)));
+            }
+        };
+        self.signing.push((id.clone(), login.abandon()));
         let mail = self.pipe.mail();
         let models = self.options.models.clone();
         let started = std::thread::Builder::new()
             .name("llx-acp-sign-in".into())
-            .spawn(move || browser(&provider, &models, &mail, id.clone()));
+            .spawn(move || browser(&login, &provider, &models, &mail, id));
         started.map(drop).map_err(|why| {
             crate::error::Failure::Environment(format!("could not start the sign-in: {why}"))
         })
     }
 
-    /// A browser sign-in ended: its reply.
+    /// A browser sign-in ended: its reply, unless the client cancelled it and was answered.
     pub(super) fn signed(&mut self, id: &Value, result: Result<(), String>) -> Served {
-        let result = result
-            .map(|()| json!({}))
-            .map_err(|why| Error::new(REQUIRED, why));
-        self.reply(id, result)?;
+        if let Some(at) = self.signing.iter().position(|(asked, _)| asked == id) {
+            self.signing.remove(at);
+            let result = result
+                .map(|()| json!({}))
+                .map_err(|why| Error::new(REQUIRED, why));
+            self.reply(id, result)?;
+        }
         self.tell_status()
+    }
+
+    /// `$/cancel_request` for the sign-in request `id`: it is abandoned, and answered at once
+    /// with `-32800` (v2 authentication); whether it was one.
+    pub(super) fn cancel_sign_in(&mut self, id: &Value) -> Result<bool, crate::error::Failure> {
+        let Some(at) = self.signing.iter().position(|(asked, _)| asked == id) else {
+            return Ok(false);
+        };
+        let (asked, abandon) = self.signing.remove(at);
+        abandon.now();
+        self.reply(&asked, Err(Error::cancelled()))?;
+        Ok(true)
     }
 
     /// `logout` (v1) and `auth/logout` (v2): every saved sign-in forgotten, as `llx logout`
@@ -158,18 +183,12 @@ pub(super) fn signed_in(models: &ModelOptions) -> bool {
 
 /// Sign in to `provider` in the browser and reply to request `id`; when the choice sessions
 /// start with is not signed in to, this provider's default model becomes the saved one.
-fn browser(provider: &Provider, models: &ModelOptions, mail: &Mail, id: Value) {
-    let result = provider
-        .browser_login(None)
-        .ok_or_else(|| format!("{} has no browser sign-in", provider.name()))
-        .and_then(|login| login)
-        .and_then(|login| {
-            provider_kit::oauth::open(login.address());
-            let code = login
-                .wait(BROWSER_WAIT)
-                .ok_or("The browser did not come back in time")??;
-            login.finish(&code).map(drop)
-        })
+fn browser(login: &Browser, provider: &Provider, models: &ModelOptions, mail: &Mail, id: Value) {
+    provider_kit::oauth::open(login.address());
+    let result = (login.wait(BROWSER_WAIT))
+        .ok_or_else(|| "The browser did not come back in time".to_string())
+        .and_then(|code| code)
+        .and_then(|code| login.finish(&code).map(drop))
         .and_then(|()| adopt(provider, models));
     mail.post(Input::Signed(id, result));
 }

@@ -19,6 +19,9 @@
     update; v1: before the prompt's response), not after it.
   - v2's `auth/login` with the `terminal` method answers `-32602`: the client runs that sign-in
     itself, never through `auth/login`.
+  - A browser sign-in (`auth/login`, v1's `authenticate`) the client cancels with
+    `$/cancel_request` answers `-32800` at once and signs nothing in, even if the browser comes
+    back later.
   - An editor's HTTP MCP server may leave out `headers` in v2, and a header the MCP transport
     defines (`Accept`, `Mcp-Session-Id`…) no longer refuses the server: llx sends its own.
 

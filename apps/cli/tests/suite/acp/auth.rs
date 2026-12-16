@@ -136,6 +136,37 @@ fn v2_login_with_the_terminal_method_is_refused_as_invalid_params() {
     agent.finish();
 }
 
+#[test]
+fn a_browser_sign_in_cancelled_ends_with_request_cancelled_and_signs_nothing_in() {
+    // v2 authentication: "A login cancelled with `$/cancel_request` gets `-32800`." The browser
+    // that comes back after it signs nothing in, and the request gets no second answer.
+    let home = Home::new();
+    let model = Model::start(vec![]);
+    let opened = home.path().join("opened");
+    let mut command = home.llx(&["acp", "--no-advice"]);
+    command
+        .env("PATH", with_opener(home.path()))
+        .env("OPENED", &opened)
+        .env("OPENROUTER_BASE_URL", &model.base);
+    let mut agent = Client::spawn(command);
+    agent.initialize(2);
+    agent.call(2, "auth/login", json!({"methodId":"openrouter"}));
+    let address = read_when_written(&opened);
+    agent.send(&json!({"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":2}}));
+    assert_eq!(agent.response(2)["error"]["code"], -32800);
+    // The browser comes back late: its page may still answer, but nothing is exchanged.
+    let _ = std::panic::catch_unwind(|| get(&format!("{}?code=late", callback(&address))));
+    agent.call(3, "session/new", root(&home));
+    let reply = agent.wait(|msg| msg["id"] == 2 || msg["id"] == 3);
+    assert_eq!(
+        reply["id"], 3,
+        "a second answer to the cancelled sign-in: {reply}"
+    );
+    assert_eq!(reply["error"]["code"], -32000, "{reply}");
+    assert!(model.exchanged().is_empty(), "{:?}", model.exchanged());
+    agent.finish();
+}
+
 /// `PATH` with a directory first whose `open` and `xdg-open` write the address they are given
 /// to `$OPENED` instead of opening a browser.
 fn with_opener(home: &Path) -> String {

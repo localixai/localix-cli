@@ -19,7 +19,7 @@ mod chat;
 mod deciding;
 mod hosts;
 mod kept;
-mod login;
+pub(crate) mod login;
 mod routes;
 
 pub(crate) use deciding::{adviser, decider};

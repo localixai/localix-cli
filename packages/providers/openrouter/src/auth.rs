@@ -62,6 +62,11 @@ impl Login {
         self.callback.wait(timeout)
     }
 
+    /// A way to end [`Login::wait`] from another thread: a sign-in cancelled.
+    pub fn abandon(&self) -> loopback::Abandon {
+        self.callback.abandon()
+    }
+
     /// The code in the address the browser ended on, or the code alone.
     pub fn pasted(&self, input: &str) -> Result<String, String> {
         let pasted = oauth::pasted(input);

@@ -62,6 +62,7 @@ pub(super) fn run(options: RunOptions) -> Result<i32, Failure> {
         pending: HashMap::new(),
         children: BTreeMap::new(),
         told: None,
+        signing: vec![],
     }
     .serve()?;
     Ok(crate::exit::OK)
@@ -86,6 +87,9 @@ struct Connection {
     children: children::Children,
     /// The sign-in status this connection was last told (`auth/status`, `auth/status_update`).
     told: Option<Value>,
+    /// The browser sign-ins under way, by the id of the request that asked for each: what ends
+    /// one a client cancelled.
+    signing: Vec<(Value, provider_kit::loopback::Abandon)>,
 }
 
 impl Connection {

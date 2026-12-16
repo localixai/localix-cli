@@ -22,8 +22,8 @@ pub(super) enum Input {
     Wire(Incoming),
     Frame(ToClient),
     LaneEnded(String),
-    /// A browser sign-in ended: the request it answers, and how.
-    Signed(Value, Result<(), String>),
+    /// A browser sign-in ended: its number, and how.
+    Signed(u64, Result<(), String>),
     Eof(io::Result<()>),
 }
 

@@ -3,12 +3,14 @@
 //! is the one `/login` runs (OAuth back to a local callback), on a thread of its own so the
 //! connection keeps serving while the person is in the browser; the reply comes when it ends.
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::rpc::{self, Error};
+use super::signing::{self, SignIn, Stage};
 use super::transport::{Input, Mail};
 use super::wire::Version;
 use super::{Connection, Served};
@@ -125,38 +127,52 @@ impl Connection {
                 return self.reply(&id, Err(Error::new(REQUIRED, why)));
             }
         };
-        self.signing.push((id.clone(), login.abandon()));
-        let mail = self.pipe.mail();
-        let models = self.options.models.clone();
+        let (number, stage) = (signing::number(), Arc::new(Mutex::new(Stage::Waiting)));
+        let abandon = login.abandon();
+        let (mail, models) = (self.pipe.mail(), self.options.models.clone());
+        let held = Arc::clone(&stage);
         let started = std::thread::Builder::new()
             .name("llx-acp-sign-in".into())
-            .spawn(move || browser(&login, &provider, &models, &mail, id));
-        started.map(drop).map_err(|why| {
+            .spawn(move || browser(&login, &provider, &models, &mail, (number, &held)));
+        let worker = started.map_err(|why| {
             crate::error::Failure::Environment(format!("could not start the sign-in: {why}"))
-        })
+        })?;
+        self.signing.push(SignIn {
+            number,
+            id: Some(id),
+            stage,
+            abandon,
+            worker: Some(worker),
+        });
+        Ok(())
     }
 
-    /// A browser sign-in ended: its reply, unless the client cancelled it and was answered.
-    pub(super) fn signed(&mut self, id: &Value, result: Result<(), String>) -> Served {
-        if let Some(at) = self.signing.iter().position(|(asked, _)| asked == id) {
-            self.signing.remove(at);
-            let result = result
-                .map(|()| json!({}))
-                .map_err(|why| Error::new(REQUIRED, why));
-            self.reply(id, result)?;
+    /// Browser sign-in `number` ended: its reply, unless the client cancelled it and was answered.
+    pub(super) fn signed(&mut self, number: u64, result: Result<(), String>) -> Served {
+        if let Some(at) = self.signing.iter().position(|held| held.number == number) {
+            // Its thread has ended, or is about to: it is joined as it goes.
+            let ended = self.signing.remove(at);
+            if let Some(id) = &ended.id {
+                let result = result
+                    .map(|()| json!({}))
+                    .map_err(|why| Error::new(REQUIRED, why));
+                self.reply(id, result)?;
+            }
         }
         self.tell_status()
     }
 
-    /// `$/cancel_request` for the sign-in request `id`: it is abandoned, and answered at once
-    /// with `-32800` (v2 authentication); whether it was one.
+    /// `$/cancel_request` for request `id`, when it is a sign-in still waiting for its browser:
+    /// abandoned, and answered at once with `-32800` (v2 authentication). One that already keeps
+    /// its key answers as it ends. Whether `id` was a sign-in's.
     pub(super) fn cancel_sign_in(&mut self, id: &Value) -> Result<bool, crate::error::Failure> {
-        let Some(at) = self.signing.iter().position(|(asked, _)| asked == id) else {
+        let Some(held) = (self.signing.iter_mut()).find(|held| held.id.as_ref() == Some(id)) else {
             return Ok(false);
         };
-        let (asked, abandon) = self.signing.remove(at);
-        abandon.now();
-        self.reply(&asked, Err(Error::cancelled()))?;
+        if held.cancel() {
+            held.id = None;
+            self.reply(id, Err(Error::cancelled()))?;
+        }
         Ok(true)
     }
 
@@ -183,14 +199,26 @@ pub(super) fn signed_in(models: &ModelOptions) -> bool {
 
 /// Sign in to `provider` in the browser and reply to request `id`; when the choice sessions
 /// start with is not signed in to, this provider's default model becomes the saved one.
-fn browser(login: &Browser, provider: &Provider, models: &ModelOptions, mail: &Mail, id: Value) {
+fn browser(
+    login: &Browser,
+    provider: &Provider,
+    models: &ModelOptions,
+    mail: &Mail,
+    (number, stage): (u64, &Mutex<Stage>),
+) {
     provider_kit::oauth::open(login.address());
     let result = (login.wait(BROWSER_WAIT))
         .ok_or_else(|| "The browser did not come back in time".to_string())
         .and_then(|code| code)
-        .and_then(|code| login.finish(&code).map(drop))
+        .and_then(|code| {
+            // A cancel that came first keeps the key from being kept; none takes it from now.
+            if !signing::keeping(stage) {
+                return Err("the sign-in was cancelled".to_string());
+            }
+            login.finish(&code).map(drop)
+        })
         .and_then(|()| adopt(provider, models));
-    mail.post(Input::Signed(id, result));
+    mail.post(Input::Signed(number, result));
 }
 
 /// Make `provider` the saved choice when the one sessions start with is not signed in to.

@@ -15,6 +15,7 @@ mod providers;
 mod requests;
 mod rpc;
 mod session;
+mod signing;
 mod transport;
 mod turn;
 mod wire;
@@ -87,9 +88,9 @@ struct Connection {
     children: children::Children,
     /// The sign-in status this connection was last told (`auth/status`, `auth/status_update`).
     told: Option<Value>,
-    /// The browser sign-ins under way, by the id of the request that asked for each: what ends
-    /// one a client cancelled.
-    signing: Vec<(Value, provider_kit::loopback::Abandon)>,
+    /// The browser sign-ins under way: what answers, cancels and, as the connection goes, ends
+    /// and joins each.
+    signing: Vec<signing::SignIn>,
 }
 
 impl Connection {
@@ -99,7 +100,7 @@ impl Connection {
                 Input::Wire(message) => self.incoming(message)?,
                 Input::Frame(frame) => self.frame(frame)?,
                 Input::LaneEnded(session) => self.lane_ended(&session)?,
-                Input::Signed(id, result) => self.signed(&id, result)?,
+                Input::Signed(number, result) => self.signed(number, result)?,
                 Input::Eof(result) => {
                     return result.map_err(|why| Failure::Environment(format!("ACP input: {why}")));
                 }

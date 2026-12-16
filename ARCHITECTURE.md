@@ -338,7 +338,10 @@ cases cite the specification's sections.
   runs the plugin, gated and stopped as the editor's are (R10), each started at its first use.
   A server is the plugin's own program, as its hooks are: in a mode that reaches the workspace it
   runs as it is (the person installed it, so the workspace's sandbox would keep nothing from it),
-  in a read-only mode in the read-only sandbox, its data folder writable in both.
+  in a read-only mode in the read-only sandbox, its data folder writable in both. A server the
+  plugin names by its address (Streamable HTTP) is not its program but the network: each listing
+  and call is asked of the gate as an editor's remote server's is (B6), its address and headers
+  sent as the plugin wrote them.
 - **G5**: hooks reach the agent through a port (`contracts`), never by name (L5, C1): the agent
   calls it before each tool call (before the gate is asked: a hook's allow or deny settles what
   it can), after each call's result and before the model reads it, and when the model answers

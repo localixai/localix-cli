@@ -23,7 +23,7 @@ use crate::workspace::Workspace;
 /// hold the pipes, and is not waited for.
 pub(super) const DRAIN_GRACE: Duration = Duration::from_millis(500);
 /// How long a killed process is given to be reaped.
-pub(super) const KILL_WAIT: Duration = Duration::from_secs(2);
+const KILL_WAIT: Duration = Duration::from_secs(2);
 /// The longest wait between looks at the command: a stop, and an exit that leaves the output open
 /// to a background process, are noticed within it.
 const POLL: Duration = Duration::from_millis(50);

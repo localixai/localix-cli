@@ -65,8 +65,7 @@ impl Workspace {
         if path.is_empty() {
             return Err(ToolError::Failed("the path is empty".into()));
         }
-        let given = home(path).unwrap_or_else(|| PathBuf::from(path));
-        let wanted = normal(&self.root.join(given));
+        let wanted = resolve(&self.root, path);
         if !self.denied.is_empty() {
             // Where it really is: a symlink to a denied file is denied too.
             self.allowed(&wanted, &real(&wanted))?;
@@ -126,6 +125,15 @@ impl Workspace {
             Err(_) => path.display().to_string(),
         }
     }
+}
+
+/// Where `path`, as a model wrote it, points from `root`: relative to it, or absolute; `~` is the
+/// home directory; `.` and `..` resolved by name. What every tool reads a path as before it checks
+/// it, and what a hook is told it is.
+pub fn resolve(root: &Path, path: &str) -> PathBuf {
+    let path = path.trim();
+    let given = home(path).unwrap_or_else(|| PathBuf::from(path));
+    normal(&root.join(given))
 }
 
 /// `~` or `~/rest` in the home directory, when it is known.

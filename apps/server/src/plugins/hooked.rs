@@ -7,7 +7,7 @@
 //! model sent them; `bash` running a command has the shell profile, `apply_patch` the
 //! file-modification one; no other call has a profile.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use ::plugins::Event;
@@ -232,7 +232,8 @@ fn projected(profile: &Profile, outcome: &Outcome) -> Option<Value> {
 /// The operations a patch's `source` asks for, as the patch is read when it is carried out, each
 /// path absolute in `root` (§7.3.6).
 fn operations(source: &str, root: &Path) -> Vec<Value> {
-    let at = |path: &str| fold(&root.join(path.trim())).display().to_string();
+    // Where the patch tool reads each path, `~` too (§7.3.6: the path that would be modified).
+    let at = |path: &str| tools::workspace::resolve(root, path).display().to_string();
     (tools::fs::operations(&Value::String(source.to_string())).into_iter())
         .map(|operation| match operation {
             Operation::Write(path) => json!({"kind": "write", "path": at(&path)}),
@@ -243,21 +244,6 @@ fn operations(source: &str, root: &Path) -> Vec<Value> {
             }
         })
         .collect()
-}
-
-/// `path` with `.` and `..` folded, as written.
-fn fold(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for part in path.components() {
-        match part {
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::CurDir => {}
-            Component::Prefix(_) | Component::RootDir | Component::Normal(_) => out.push(part),
-        }
-    }
-    out
 }
 
 #[cfg(test)]

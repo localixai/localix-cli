@@ -45,3 +45,25 @@ fn a_cancel_once_the_key_is_being_kept_changes_nothing() {
 fn each_sign_in_has_a_number_of_its_own() {
     assert_ne!(number(), number());
 }
+
+#[test]
+fn a_sign_in_held_as_the_connection_goes_is_cancelled_and_its_thread_joined() {
+    // R8: its thread waits for the browser; dropped, the hold cancels it, so the wait ends and the
+    // thread is joined before the drop returns, having read that it was cancelled.
+    let (mut held, callback) = sign_in(Stage::Waiting);
+    let (told, heard) = std::sync::mpsc::sync_channel(1);
+    let worker = std::thread::Builder::new()
+        .name("test-sign-in".into())
+        .spawn(move || {
+            let _ = told.send(callback.wait(Duration::from_secs(30)));
+        })
+        .unwrap();
+    held.worker = Some(worker);
+    let stage = Arc::clone(&held.stage);
+    drop(held);
+    let ended = heard
+        .try_recv()
+        .expect("the thread ended before the drop returned");
+    assert!(matches!(ended, Some(Err(_))), "{ended:?}");
+    assert_eq!(*lock(&stage), Stage::Cancelled);
+}

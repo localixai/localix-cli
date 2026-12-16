@@ -485,3 +485,26 @@ fn core_7_3_6_the_file_profile_names_every_file_the_patch_changes() {
     assert_eq!(paths.len(), 2, "{operations}");
     assert!(paths[1].ends_with("indented.md"), "{operations}");
 }
+
+#[test]
+fn core_7_3_6_the_file_profile_reads_a_home_path_as_the_patch_does() {
+    // §7.3.6, file.modify: each operation's path is "the absolute path of the file" the call
+    // modifies; the patch reads `~/` as the home directory, so the profile does too.
+    let lab = Lab::new();
+    let plugin = lab.plugin("probe");
+    let pre = lab.handler("pre");
+    plugin.on(&[("PreToolUse", &pre, &Says::nothing())]);
+    let patch = "*** Begin Patch\n*** Add File: ~/homed.md\n+a\n*** End Patch";
+    let model = Model::start(vec![
+        Reply::call("apply_patch", json!(patch)),
+        Reply::done("Done."),
+    ]);
+    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    let operations = pre.inputs()[0]["tool_profile"]["input"]["operations"].clone();
+    let path = operations[0]["path"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(!path.contains('~'), "{operations}");
+    assert!(path.ends_with("/homed.md"), "{operations}");
+}

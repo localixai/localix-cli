@@ -25,7 +25,7 @@ pub use self::config::{Server, parse};
 use self::failure::Failure;
 use self::launch::Use;
 use self::peer::Peer;
-use self::reply::{Secrets, list, redact};
+use self::reply::{Secrets, list, redact, redact_result};
 use self::spec::Ask;
 use crate::shell::Scope;
 use crate::workspace::Workspace;
@@ -230,12 +230,17 @@ impl Bash<'_> {
             return Err(failed("invalid MCP tool name"));
         }
         let mut lent = self.pool.lend(&name)?;
+        // A call's answer is a `CallToolResult`, whose shape is kept as its secrets go.
+        let calling = action.tool.is_some();
         let answer = self.ask(&mut lent, action.tool, action.arguments);
         let secrets = Secrets::of(&lent.server, lent.peer.as_ref().map(|(_, peer)| peer));
         let answer = match answer {
             // Read before the values of its environment are taken out, which may touch its keys.
             Ok((mut result, failed)) => {
-                redact(&mut result, &secrets);
+                match calling {
+                    true => redact_result(&mut result, &secrets),
+                    false => redact(&mut result, &secrets),
+                }
                 Ok((result, failed))
             }
             Err(failure) => {
@@ -313,6 +318,10 @@ impl Tool for Bash<'_> {
         };
         if !input.as_object().is_some_and(|input| input.len() == 1) {
             return Err(failed("MCP action cannot be combined with shell arguments"));
+        }
+        // An object, as the tool's schema says: serde would read a list by position too.
+        if !action.is_object() {
+            return Err(failed("invalid MCP action"));
         }
         self.run(Action::deserialize(action).map_err(|_private| failed("invalid MCP action"))?)
     }

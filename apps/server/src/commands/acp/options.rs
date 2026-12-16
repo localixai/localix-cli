@@ -17,9 +17,9 @@ struct SetOption {
     session_id: String,
     config_id: String,
     /// The value's type: v2's `"id"` for a select (required), v1's none for one; `"boolean"` for
-    /// a boolean option, which llx has none of.
+    /// a boolean option, which llx has none of. Read as it is written, whatever it is.
     #[serde(rename = "type")]
-    kind: Option<String>,
+    kind: Option<Value>,
     value: Value,
 }
 
@@ -64,9 +64,10 @@ impl Connection {
             // Every option llx offers is a select (v2 session-config-options: another `type`,
             // or one that does not match, is refused and changes nothing). v1's schema reads a
             // missing `type`, or one it does not know with a string, as a value's id.
-            let select = match (version, set.kind.as_deref()) {
-                (Version::V1, kind) => kind != Some("boolean"),
-                (Version::V2, kind) => kind == Some("id"),
+            let kind = set.kind.as_ref().and_then(Value::as_str);
+            let select = match version {
+                Version::V1 => kind != Some("boolean"),
+                Version::V2 => kind == Some("id"),
             };
             if !select {
                 return Err(Error::params(

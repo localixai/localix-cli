@@ -28,16 +28,40 @@ fn a_secret_of_any_length_is_taken_out_of_every_text() {
 }
 
 #[test]
-fn a_secret_never_breaks_the_shape_of_a_result() {
-    // A value that is one of MCP's own names (`content`, `text`) leaves the result's field names
-    // and its content's kinds as they are, so it is still a `CallToolResult`; its texts lose it.
-    let mut value = json!({"content": [{"type": "text", "text": "a text with content"}],
-        "isError": false, "structuredContent": {"content": "x", "texts": 1}});
-    redact(&mut value, &secrets(&["content", "text", "t"]));
+fn a_result_keeps_its_content_blocks_shape_and_loses_every_secret_else() {
+    // A value that is one of MCP's own names (`content`, `text`, `src`, `user`) leaves a
+    // `CallToolResult`'s content blocks their field names, kinds and audience, so it is still one;
+    // their texts lose it, and so does everything that is the server's own data.
+    let mut value = json!({"content": [
+        {"type": "text", "text": "a text with content",
+            "annotations": {"audience": ["user"], "lastModified": "user"}},
+        {"type": "resource_link", "uri": "file:///text", "name": "text",
+            "icons": [{"src": "https://x/text.png", "theme": "light"}]}],
+        "isError": false,
+        "structuredContent": {"content": "x", "type": "image", "texts": 1}});
+    let secrets = secrets(&["content", "text", "image", "src", "user", "t"]);
+    redact_result(&mut value, &secrets);
     assert_eq!(
         value,
-        json!({"content": [{"type": "text",
-            "text": "a [REDACTED] wi[REDACTED]h [REDACTED]"}],
-            "isError": false, "structuredContent": {"content": "x", "[REDACTED]s": 1}})
+        json!({"content": [
+            {"type": "text", "text": "a [REDACTED] wi[REDACTED]h [REDACTED]",
+                "annotations": {"audience": ["user"], "lastModified": "[REDACTED]"}},
+            {"type": "resource_link", "uri": "file:///[REDACTED]", "name": "[REDACTED]",
+                "icons": [{"src": "h[REDACTED][REDACTED]ps://x/[REDACTED].png", "theme": "light"}]}],
+            "isError": false,
+            "structuredContent": {"[REDACTED]": "x", "[REDACTED]ype": "[REDACTED]",
+                "[REDACTED]s": 1}})
     );
+}
+
+#[test]
+fn a_secret_is_taken_out_once_however_its_mark_reads() {
+    // Each secret is looked for in what the server wrote, never in a mark put in for another:
+    // secrets that are the mark's own letters leave one mark each, not a mark of marks.
+    let mut value = json!("A CAT");
+    redact(
+        &mut value,
+        &secrets(&["A", "C", "D", "E", "R", "T", "[", "]"]),
+    );
+    assert_eq!(value, json!("[REDACTED] [REDACTED][REDACTED][REDACTED]"));
 }

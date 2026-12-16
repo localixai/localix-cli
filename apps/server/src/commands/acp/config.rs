@@ -130,17 +130,27 @@ impl Settings {
                 providers.push(provider);
             }
         }
+        let ids: Vec<String> = providers.iter().map(|p| p.id().to_string()).collect();
+        let mut seen = std::collections::HashSet::new();
         let groups: Vec<Value> = (providers.into_iter())
             .map(|provider| {
                 let mut models = provider.models();
                 if provider == current.provider && !models.iter().any(|m| m.id == current.model()) {
                     models.insert(0, current.selection.model().clone());
                 }
-                // A host may list a model twice: each value is offered once.
-                let mut seen = std::collections::HashSet::new();
+                // Each value once, in the group of the provider it is read as (the longest that
+                // starts it, as `model` reads it): a host may list a model twice, and `team`'s
+                // model `box/m` reads as host `team/box`'s `m`.
+                let own = provider.id().to_string();
                 let options: Vec<Value> = (models.iter())
-                    .filter(|m| seen.insert(m.id.clone()))
-                    .map(|m| json!({"value":format!("{}/{}", provider.id(), m.id),"name":m.name}))
+                    .map(|m| (format!("{own}/{}", m.id), m))
+                    .filter(|(value, _)| {
+                        !(ids.iter()).any(|other| {
+                            other.len() > own.len() && value.starts_with(&format!("{other}/"))
+                        })
+                    })
+                    .filter(|(value, _)| seen.insert(value.clone()))
+                    .map(|(value, m)| json!({"value":value,"name":m.name}))
                     .collect();
                 let mut group = json!({"name":provider.name(),"options":options});
                 group[key] = json!(provider.id());
@@ -208,9 +218,12 @@ fn value(choice: &Choice) -> String {
 /// The choice for model `value`, its level kept where the model takes it.
 fn model(current: &Choice, value: &str) -> rpc::Result<Choice> {
     let unknown = || Error::params(format!("unknown model {value}"));
-    // The provider is the value's first part that names one: a host's name may hold a `/`.
-    let (provider, id) = (value.match_indices('/'))
-        .find_map(|(at, _)| {
+    // The provider is the value's longest first part that names one: a host's name may hold a
+    // `/`, and `team/box/m` is `team/box`'s when both `team` and `team/box` are providers.
+    let mut splits: Vec<usize> = value.match_indices('/').map(|(at, _)| at).collect();
+    splits.reverse();
+    let (provider, id) = (splits.into_iter())
+        .find_map(|at| {
             let named = Provider::named(value.get(..at)?)?;
             Some((named, value.get(at + 1..)?))
         })

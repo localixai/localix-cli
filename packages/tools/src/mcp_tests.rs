@@ -873,3 +873,13 @@ fn arguments_whose_names_a_secret_made_alike_are_all_shown() {
         "{asked}"
     );
 }
+
+#[test]
+fn an_action_given_as_a_list_is_refused_not_read_by_position() {
+    // The action is an object (the tool's schema): a list read by position would call a tool no
+    // hook saw as an MCP call.
+    let session = Session::new("normal");
+    let refused = session.run(&json!({"mcp":["peer","greet",{}]}));
+    assert_eq!(refused, Err("invalid MCP action".to_string()));
+    assert_eq!(session.launches(), 0);
+}

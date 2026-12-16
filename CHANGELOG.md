@@ -35,8 +35,9 @@
 - **ACP, as the specification says.** The ACP test kit (`acp-tck`, still experimental) finds no
   failure on v1 or v2; before, the model option failed it on both.
   - `session/set_config_option` refuses a value whose `type` is not its option's (v2's `"id"`
-    for a select, none in v1) with `-32602` and changes nothing; before, an unknown `type` was
-    taken. A model or level is the session's only once its worker took it, so a change that
+    for a select; v1's schema takes any but `"boolean"`) with `-32602` and changes nothing;
+    before, v2 took an unknown `type`. A value must be one the option offers, exactly as offered
+    (`" plan "` was taken as `plan`). A model or level is the session's only once its worker took it, so a change that
     fails leaves the options as they were.
   - A mode a task switched to (`/mode plan`) is told before the task ends (v2: before its `idle`
     update; v1: before the prompt's response), not after it.
@@ -54,11 +55,11 @@
   - A folder under `skills/` that links outside the plugin is reported and never read.
   - A hook handler that prints more than 64 MiB has failed: no decision is read from what was
     kept of its output.
-  - A hook handler that exits leaving a process that still holds its output has failed too,
-    and what it left is stopped with all it started.
+  - A hook handler that exits leaving a process that still holds its output has failed too:
+    what was read of its output may not be all of it.
   - A manifest rejected for a violation still reports its unknown fields.
-  - A plugin whose data folder cannot be made keeps its skills; its servers and hooks, which
-    need the folder, are not loaded, and that is said.
+  - A plugin whose data folder cannot be made keeps its skills and its remote servers; its
+    stdio servers and hooks, which need the folder, are not loaded, and that is said.
 - **Hooks see a cut-off patch as it is applied.** When your model's reply is cut off at its output
   limit inside a patch, llx applies the files before the one the cut fell in. A plugin's
   `PreToolUse` and `PostToolUse` were shown the whole cut patch, then llx applied a shorter one,

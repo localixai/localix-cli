@@ -177,23 +177,27 @@ impl Plugins {
         session: &str,
         cwd: &str,
         prompt: &str,
-        opens: bool,
+        opening: Opening,
         stop: &(dyn Fn() -> bool + Sync),
     ) -> Taken {
         let common = Common { session, cwd };
-        let mut added = vec![];
-        if opens && self.hooks(Event::SessionStart) {
-            added.extend(contexts(self.run(
-                Event::SessionStart,
-                &common.session_start(),
-                stop,
-            )));
-        }
+        let mut added = match opening {
+            Opening::Waiting(started) => started,
+            Opening::New if self.hooks(Event::SessionStart) => {
+                contexts(self.run(Event::SessionStart, &common.session_start(), stop))
+            }
+            Opening::New | Opening::Open => vec![],
+        };
         if self.hooks(Event::UserPromptSubmit) {
             let answers = self.run(Event::UserPromptSubmit, &common.prompt(prompt), stop);
             let refused = denials(&answers);
             if !refused.is_empty() {
-                return Taken::Refused(refused.join(" "));
+                // The session's first model request is still to come: the start's context waits
+                // for it (§7.3.4), the refused prompt's never reaches it (§7.3.5).
+                return Taken::Refused {
+                    reason: refused.join(" "),
+                    started: added,
+                };
             }
             added.extend(contexts(answers));
         }
@@ -201,12 +205,27 @@ impl Plugins {
     }
 }
 
+/// Where a session's `SessionStart` stands (§7.3.4): it runs once, before the session's first
+/// model request, whose context holds what it added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Opening {
+    /// Not run: a new session's first prompt runs it.
+    New,
+    /// Run, its first prompt refused: what it added waits for the first prompt taken.
+    Waiting(Vec<String>),
+    /// Its first request made, or a session resumed: it never runs.
+    Open,
+}
+
 /// What a prompt's hooks came to.
 pub(crate) enum Taken {
     /// What they add for the model: nothing, or a block for the end of the goal.
     Added(String),
-    /// A handler refused it, and why.
-    Refused(String),
+    /// A handler refused it, and why; what the session's start added, which waits.
+    Refused {
+        reason: String,
+        started: Vec<String>,
+    },
 }
 
 /// The contexts `answers` give, in order.

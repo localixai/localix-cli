@@ -196,6 +196,9 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         jobs: &jobs,
         output,
         stopped: base.stopped,
+        plugins: shared.plugins,
+        session: seat.session.id.clone(),
+        cwd: workspace.root().display().to_string(),
     };
     let lane = Lane {
         kit: &kit,

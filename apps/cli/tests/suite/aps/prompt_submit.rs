@@ -9,6 +9,10 @@ use serde_json::json;
 use super::kit::{CHILD, Lab, Says, answering, everything, ok, stderr};
 use super::lane::Acp;
 use crate::common::model::{Model, Reply, said};
+use crate::common::term::{Term, key};
+
+/// How long a step at a terminal may take.
+const LONG: Duration = Duration::from_secs(20);
 
 #[test]
 fn core_7_3_5_runs_with_the_prompt_before_the_request_which_holds_its_context() {
@@ -305,4 +309,49 @@ fn a_cancel_while_the_prompts_hooks_run_stops_them_and_sends_nothing() {
         "the cancel came after {took:?}"
     );
     assert!(model.requests().is_empty(), "{}", everything(&model));
+}
+
+#[test]
+fn core_7_3_5_words_sent_to_a_running_task_are_a_request_of_their_own() {
+    // §7.3.5: "The client MUST run `UserPromptSubmit` before the receiving agent processes each
+    // external user request"; a denied one is not processed and its context never reaches the
+    // model. Host choice: what the person sends while a task works (steering) reaches the task at
+    // its next step, so it is such a request, taken by the hooks there.
+    let lab = Lab::new();
+    let plugin = lab.plugin("probe");
+    let (gate, context) = (lab.handler("gate"), lab.handler("context"));
+    plugin.on(&[
+        (
+            "UserPromptSubmit",
+            &gate,
+            &Says::when("FORBIDDEN", r#"{"decision":"deny","reason":"Not that."}"#),
+        ),
+        (
+            "UserPromptSubmit",
+            &context,
+            &Says::when("README", r#"{"additional_context":"STEER-CONTEXT"}"#),
+        ),
+    ]);
+    let wait = "for i in $(seq 200); do [ -e go ] && break; sleep 0.05; done";
+    let model = Model::start(vec![
+        Reply::call("bash", json!({"command": wait})),
+        Reply::done("Noted."),
+    ]);
+    let mut term = Term::start(&model, &["-y", "--plugin-dir", plugin.path()]);
+    term.type_text("wait a little").press(key::ENTER);
+    term.wait_for("Running for i in", LONG);
+    term.type_text("FORBIDDEN steer").press(key::ENTER);
+    term.wait_for("↳ FORBIDDEN steer", LONG);
+    term.type_text("also check the README").press(key::ENTER);
+    term.wait_for("↳ also check the README", LONG);
+    std::fs::write(term.file("go"), "").unwrap();
+    term.wait_for("Worked for", LONG);
+    let next = said(&model, 1);
+    assert!(next.contains("also check the README"), "{next}");
+    assert!(next.contains("STEER-CONTEXT"), "{next}");
+    assert!(
+        !next.contains("FORBIDDEN"),
+        "a denied message reached the model:\n{next}"
+    );
+    assert_eq!(gate.runs(), 3, "the task's prompt and both messages");
 }

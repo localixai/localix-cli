@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Hooks take what you send to a running task.** A message typed while a task works reaches it
+  at its next step; a plugin's `UserPromptSubmit` now runs for it first, as for any prompt (Agent
+  Plugins §7.3.5): its context goes with it, and a denied one never reaches the model (you are
+  told why). And when a hook denied a session's first prompt, what `SessionStart` added was lost;
+  it now goes with the first prompt that is taken (§7.3.4).
+
 - **Hooks see a cut-off patch as it is applied.** When your model's reply is cut off at its output
   limit inside a patch, llx applies the files before the one the cut fell in. A plugin's
   `PreToolUse` and `PostToolUse` were shown the whole cut patch, then llx applied a shorter one,

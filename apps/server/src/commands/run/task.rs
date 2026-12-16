@@ -12,7 +12,7 @@ use crate::brake::{Attended, Limits};
 use crate::compose::Rig;
 use crate::exit;
 use crate::output::{Start, Summary};
-use crate::plugins::Taken;
+use crate::plugins::{Opening, Taken};
 
 impl Rig<'_> {
     /// Run one task in the session: report it, record it, and return its exit code.
@@ -32,14 +32,14 @@ impl Rig<'_> {
         // The task runs from here, so a stop (Ctrl-C, the session's cancel) reaches the hooks.
         self.interrupt.begin();
         // The plugins' hooks take the prompt first (G5): a new session's start, then the prompt.
-        let opens = !self.opened && self.conversation.is_none() && self.session.turns.is_empty();
-        self.opened = true;
+        let opening = self.opening();
         let plugins = self.shared.plugins;
         let interrupt = self.interrupt;
         let stop = || interrupt.stopped();
-        let added = match plugins.taken(&self.session.id, &workspace, goal, opens, &stop) {
+        let added = match plugins.taken(&self.session.id, &workspace, goal, opening, &stop) {
             Taken::Added(added) => added,
-            Taken::Refused(reason) => {
+            Taken::Refused { reason, started } => {
+                self.opening = Opening::Waiting(started);
                 self.interrupt.end();
                 // A refused prompt is never sent later, nor what was attached to it (§7.3.5).
                 self.attached.clear();
@@ -137,6 +137,16 @@ impl Rig<'_> {
 
     /// A task the plugins' hooks refused (§7.3.5): no model is asked and nothing is recorded; the
     /// person is told why, and it ends as a failed task.
+    /// Where the session's `SessionStart` stands for this task, which takes it: a session resumed,
+    /// or one already talking, is no new one, so its start never runs (§7.3.4).
+    fn opening(&mut self) -> Opening {
+        let resumed = self.conversation.is_some() || !self.session.turns.is_empty();
+        match std::mem::replace(&mut self.opening, Opening::Open) {
+            Opening::New if resumed => Opening::Open,
+            opening @ (Opening::New | Opening::Waiting(_) | Opening::Open) => opening,
+        }
+    }
+
     fn refused(&self, goal: &str, reason: &str, workspace: &str) -> i32 {
         self.output.started(&Start {
             goal,

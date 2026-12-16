@@ -43,7 +43,8 @@ fn problems_are_told_once() {
 
 #[test]
 fn a_prompt_with_no_hooks_adds_nothing() {
-    let taken = Plugins::of(vec![plugin(vec![])], vec![]).taken("s", "/w", "go", true, &|| false);
+    let taken =
+        Plugins::of(vec![plugin(vec![])], vec![]).taken("s", "/w", "go", Opening::New, &|| false);
     assert!(matches!(taken, Taken::Added(added) if added.is_empty()));
 }
 

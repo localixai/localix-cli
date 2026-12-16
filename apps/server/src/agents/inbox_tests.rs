@@ -29,6 +29,9 @@ fn with_inbox(output: &Output, work: impl FnOnce(&MainInbox, &Registry, &Jobs)) 
         jobs: &jobs,
         output,
         stopped: &|| false,
+        plugins: Plugins::none(),
+        session: "s".into(),
+        cwd: "/w".into(),
     };
     work(&inbox, &registry, &jobs);
 }

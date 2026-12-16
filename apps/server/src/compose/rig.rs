@@ -64,8 +64,9 @@ pub(crate) struct Rig<'a> {
     pub ui: Option<Ui>,
     /// The pictures the person attached to the next task.
     pub attached: Vec<std::path::PathBuf>,
-    /// Whether the plugins' `SessionStart` ran for this session: once, refused prompt or not.
-    pub opened: bool,
+    /// Where the plugins' `SessionStart` stands for this session: it runs once, refused prompt or
+    /// not, and what it added waits for the first prompt taken.
+    pub opening: crate::plugins::Opening,
     /// What the agent thinks with now.
     pub choice: Choice,
     pub live: Option<&'a LiveChat>,
@@ -198,7 +199,7 @@ pub(super) fn drive(
                 told: shared.started.clone(),
                 ui,
                 attached: vec![],
-                opened: false,
+                opening: crate::plugins::Opening::New,
                 choice: shared.choice.clone(),
                 live: base.live,
                 hidden: lane.hidden,

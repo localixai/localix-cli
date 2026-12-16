@@ -163,8 +163,8 @@ llx exec --plugin-dir ./lint-policy "Fix the failing test"
   `localhost` or a loopback IP. The legacy HTTP+SSE transport (`sse`) is skipped. When two plugins name a server alike, the later one's is
   `<plugin>:<name>`. A server's error reaches the model as the server wrote it; a call you stop
   is cancelled on the server, and a session's end gives each server time to exit.
-- **Hooks** run as the specification defines them: `SessionStart`, `UserPromptSubmit` (a `deny`
-  makes no request), `PreToolUse` before every call, before you are asked (`deny` refuses it,
+- **Hooks** run as the specification defines them: `SessionStart`, `UserPromptSubmit` for each
+  prompt and each message sent to a running task (a `deny` makes no request), `PreToolUse` before every call, before you are asked (`deny` refuses it,
   `allow` answers the question, never a `--deny` rule or the sandbox), `PostToolUse` after each
   result, and `Stop` (a `continue` is one more turn). A shell command, a file change and an MCP
   tool call carry the specification's portable profile, so one hook works across agents.

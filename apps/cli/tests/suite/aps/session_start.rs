@@ -212,3 +212,44 @@ fn core_7_3_4_each_new_session_in_one_process_runs_it_once() {
         said(&model, 1)
     );
 }
+
+#[test]
+fn core_7_3_4_its_context_waits_for_the_first_request_a_denied_prompt_does_not_make() {
+    // §7.3.4: "Before submitting the first root-agent model request, the client MUST include the
+    // content of every successfully returned `additional_context` value"; §7.3.5: a prompt a
+    // handler denies is not processed, so the session's first request is the next prompt's, and
+    // the start's context goes with it, while the denied prompt's own context never does.
+    let lab = Lab::new();
+    let plugin = lab.plugin("probe");
+    let (start, gate, context) = (
+        lab.handler("start"),
+        lab.handler("gate"),
+        lab.handler("context"),
+    );
+    let denied = r#"{"decision":"deny","reason":"Not that."}"#;
+    let added = r#"{"additional_context":"DENIED-CONTEXT"}"#;
+    plugin.on(&[
+        (
+            "SessionStart",
+            &start,
+            &Says::always(r#"{"additional_context":"START-CONTEXT"}"#),
+        ),
+        ("UserPromptSubmit", &gate, &Says::when("FORBIDDEN", denied)),
+        (
+            "UserPromptSubmit",
+            &context,
+            &Says::when("FORBIDDEN", added),
+        ),
+    ]);
+    let model = Model::start(vec![]);
+    let mut acp = Acp::start(&lab, &model, &[&plugin], &[]);
+    let session = acp.new_session();
+    acp.prompt(&session, "FORBIDDEN task");
+    acp.prompt(&session, "an allowed task");
+    acp.finish();
+    assert_eq!(start.runs(), 1);
+    assert_eq!(model.requests().len(), 1, "{}", everything(&model));
+    let first = said(&model, 0);
+    assert!(first.contains("START-CONTEXT"), "{first}");
+    assert!(!first.contains("DENIED-CONTEXT"), "{first}");
+}

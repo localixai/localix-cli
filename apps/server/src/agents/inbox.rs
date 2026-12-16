@@ -1,6 +1,7 @@
 //! What reaches a run between its turns. The main agent's: what the person sent while it worked
-//! (first: the person comes before what they started), then the lane's queue, oldest first. An
-//! agent's own: what the main agent sent it while it worked.
+//! (first: the person comes before what they started), each a request the plugins'
+//! `UserPromptSubmit` takes first (G5), then the lane's queue, oldest first. An agent's own: what
+//! the main agent sent it while it worked.
 
 use std::sync::Mutex;
 
@@ -9,6 +10,7 @@ use contracts::inbox::Inbox;
 use super::watch::Watch;
 use super::{POLL, Registry};
 use crate::output::Output;
+use crate::plugins::{Opening, Plugins, Taken};
 use protocol::Event;
 
 /// The main agent's inbox: the person's words, then the lane's queue, which holds whatever else
@@ -18,12 +20,37 @@ pub(crate) struct MainInbox<'a> {
     pub jobs: &'a crate::jobs::Jobs<'a>,
     pub output: &'a Output,
     pub stopped: &'a (dyn Fn() -> bool + Sync),
+    pub plugins: &'a Plugins,
+    /// The session's id and its workspace, as the plugins' hooks are told them.
+    pub session: String,
+    pub cwd: String,
+}
+
+impl MainInbox<'_> {
+    /// What the person said to the running task as the plugins' `UserPromptSubmit` takes it
+    /// (§7.3.5): with what they add after it, or left out, and the person told why.
+    fn taken(&self, said: String) -> Option<String> {
+        let opening = Opening::Open;
+        match (self.plugins).taken(&self.session, &self.cwd, &said, opening, self.stopped) {
+            Taken::Added(added) if added.is_empty() => Some(said),
+            Taken::Added(added) => Some(format!("{said}\n\n{added}")),
+            Taken::Refused { reason, .. } => {
+                let note =
+                    format!("✻ Not sent to the task: refused by your plugin hooks: {reason}\n");
+                self.output.note(&note);
+                None
+            }
+        }
+    }
 }
 
 impl Inbox for MainInbox<'_> {
     fn take(&self) -> Vec<String> {
         // What the person sent, taken from the interface (which shows it as theirs now).
-        let mut came = self.output.ui().map(|ui| ui.steered()).unwrap_or_default();
+        let steered = self.output.ui().map(|ui| ui.steered()).unwrap_or_default();
+        let mut came: Vec<String> = (steered.into_iter())
+            .filter_map(|said| self.taken(said))
+            .collect();
         came.extend(
             self.registry
                 .queue

@@ -286,10 +286,11 @@ command is cut.
   says which; the providers render it (L5: the agent knows neither). A read-only verdict refuses
   a patch: a file written cannot be sandboxed.
 - **B7** _checked_: a reply the output limit cut off never runs its last call as it stands: a cut
-  command may be missing its end. A tool that can tell what of a cut call is whole carries out
-  that part and says where it stopped (`Tool::salvage`: `apply_patch` writes every file before
+  command may be missing its end. A tool that can tell what of a cut call is whole makes that
+  part a call of its own, carried out as any call is, its hooks and gate shown what runs (G5),
+  and its result says where it stopped (`Tool::salvage`: `apply_patch` writes every file before
   the one the cut fell in, the one exception to a patch applied whole); any other cut call is
-  answered unrun, with why. Replies are streamed where the host allows it (OpenRouter), so a cut
+  answered unrun, with why, and reaches no hook, as nothing of it is dispatched. Replies are streamed where the host allows it (OpenRouter), so a cut
   call arrives with what was written of it; sent whole, it arrives empty.
 
 - **B8**: (retired with `grep`: a search the model builds from the shell, `llx decide` and its

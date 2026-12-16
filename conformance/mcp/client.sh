@@ -12,8 +12,16 @@ shift
 out=${LLX_MCP_EXITS:?}/${MCP_CONFORMANCE_SCENARIO:?}
 mkdir -p "$(dirname "$out")"
 fired=$out.fired
+pid=
+ended=
+# The suite stops a client past its own time by stopping this script: stop the client with it.
+# The trap is set before the client starts: a stop that came between the client's start and this
+# line used to end the script with nothing recorded and the client left running.
+trap 'ended=stopped; [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null' TERM INT HUP
 "$client" "$@" &
 pid=$!
+# A stop that came before the client's id was known reached nothing: pass it on now.
+[ -z "$ended" ] || kill -TERM "$pid" 2>/dev/null
 # Past its time the client is asked to stop, then killed. The watchdog holds none of the
 # client's output (the suite waits for every holder of it to close before it judges), and looks
 # each second, so it ends within one of the client.
@@ -30,9 +38,6 @@ pid=$!
   kill -KILL "$pid" 2>/dev/null
 ) </dev/null >/dev/null 2>&1 &
 watchdog=$!
-ended=
-# The suite stops a client past its own time by stopping this script: stop the client with it.
-trap 'ended=stopped; kill -TERM "$pid" 2>/dev/null' TERM INT HUP
 status=0
 wait "$pid" || status=$?
 # A trapped signal ends the first wait early: wait again for the client's own end.

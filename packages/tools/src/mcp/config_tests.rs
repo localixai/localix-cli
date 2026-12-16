@@ -153,6 +153,9 @@ fn headers_are_valid_and_unique_and_the_transports_own_are_its() {
         };
         assert!(headers.is_empty(), "{own} kept");
     }
+    // Two of the transport's own, of different cases, are its alike: the server is taken.
+    let twice = json!([{"name":"Accept","value":"a"},{"name":"accept","value":"b"}]);
+    assert_eq!(one(http("https://example.invalid/", &twice), true), Ok(1));
     let many: Vec<Value> = (0..33)
         .map(|n| json!({"name":format!("X-{n}"),"value":"v"}))
         .collect();

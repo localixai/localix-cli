@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::kit::{HOOKS_SCHEMA, Lab, MCP_SCHEMA, Plugin, Says, answering, connect, ok, stderr};
 use crate::common::model::{Model, Reply, said};
+use crate::common::window::Window;
 
 /// A SessionStart handler on `plugin` that adds `context`: what shows its hooks loaded.
 fn session_context(lab: &Lab, plugin: &Plugin, context: &str) -> super::kit::Handler {
@@ -289,23 +290,32 @@ fn core_6_1_hooks_json_is_the_only_hooks_location() {
 fn core_11_3_a_data_folder_that_cannot_be_made_leaves_the_skills() {
     // §11.3: "A failure isolated to a component type ... MUST NOT prevent the client from loading
     // independently valid components." §9.1 asks for `PLUGIN_DATA` where the client launches the
-    // plugin's processes, so without its data folder its servers and hooks are not loaded and
-    // said so, while its skills, which run nothing, are.
+    // plugin's processes, so without its data folder its stdio servers and hooks are not loaded
+    // and said so, while its skills and its remote servers, which run nothing, are.
     let lab = Lab::new();
     let plugin = lab.plugin("probe");
     plugin.skill("kept", "KEPT-SKILL-MARK");
     plugin.on(&[("SessionStart", &lab.handler("start"), &Says::nothing())]);
+    let window = Window::start();
+    let remote = json!({"type": "streamable-http", "url": window.address});
+    plugin.mcp(&json!({"$schema": MCP_SCHEMA, "mcpServers": {"window": remote}}));
     let settings = lab.root.join("config/llx");
     std::fs::create_dir_all(settings.join("plugins")).unwrap();
     // A file where the plugins' data folders go: none can be made under it.
     std::fs::write(settings.join("plugins/data"), "not a folder").unwrap();
-    let model = answering("Done.");
-    let out = lab.exec(&model, &[&plugin], &[], "go");
+    let call = json!({"mcp": {"server": "window", "tool": "greet", "arguments": {}}});
+    let model = Model::start(vec![Reply::call("bash", call), Reply::done("Done.")]);
+    let out = lab.exec(&model, &[&plugin], &["-y"], "go");
     ok(&out);
     assert!(
         said(&model, 0).contains("KEPT-SKILL-MARK"),
         "{}",
         said(&model, 0)
+    );
+    assert!(
+        said(&model, 1).contains("WINDOW-REPLY"),
+        "{}",
+        said(&model, 1)
     );
     let told = stderr(&out);
     assert!(told.contains("data folder"), "{told}");

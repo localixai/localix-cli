@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::kit::{
     Lab, MCP_SCHEMA, PLUGIN_SCHEMA, Plugin, Says, Server, connect, lookup, ok, stderr,
 };
+use super::lane::Acp;
 use crate::common::model::{Model, Reply, said};
 use crate::common::window::{Window, header};
 
@@ -944,4 +945,32 @@ fn core_7_2_1_a_remote_server_is_the_gates_to_allow_at_each_use() {
     ok(&lab.exec(&model, &[&plugin], &["--mode", "plan"], "go"));
     assert!(window.heard().is_empty(), "{:?}", window.heard());
     assert!(said(&model, 1).contains("read-only"), "{}", said(&model, 1));
+}
+
+#[test]
+fn core_7_2_a_remote_server_stays_through_an_acp_sessions_setup() {
+    // G4: a plugin's servers are reached in every lane that runs the plugin. An ACP client
+    // replaces its own servers with each session's setup (here: none); a plugin's remote server
+    // is the plugin's, not the client's, so it stays.
+    let lab = Lab::new();
+    let plugin = lab.plugin("probe");
+    let window = Window::start();
+    config(
+        &plugin,
+        &[(
+            "window",
+            json!({"type": "streamable-http", "url": window.address}),
+        )],
+    );
+    let call = json!({"mcp": {"server": "window", "tool": "greet", "arguments": {}}});
+    let model = Model::start(vec![Reply::call("bash", call), Reply::done("Done.")]);
+    let mut acp = Acp::start(&lab, &model, &[&plugin], &["--mode", "bypass"]);
+    let session = acp.new_session();
+    acp.prompt(&session, "use the window");
+    acp.finish();
+    assert!(
+        said(&model, 1).contains("WINDOW-REPLY"),
+        "{}",
+        said(&model, 1)
+    );
 }

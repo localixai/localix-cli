@@ -288,7 +288,8 @@ fn reached(plugin: &Plugin, name: &str, transport: &Transport) -> Option<tools::
             Some(server)
         }
         Transport::Http { url, headers } => {
-            match tools::mcp::Server::remote(name, url, headers.clone()) {
+            let places = [plugin.root.as_path(), plugin.data.as_path()];
+            match tools::mcp::Server::remote(name, url, headers.clone(), places) {
                 Ok(server) => Some(server),
                 Err(why) => {
                     log::warn!(

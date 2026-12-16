@@ -434,3 +434,30 @@ fn core_7_3_6_a_cut_call_nothing_of_which_runs_reaches_no_hook() {
     assert!(said(&model, 1).contains("cut off"), "{}", said(&model, 1));
     assert_eq!((pre.inputs().len(), post.inputs().len()), (0, 0));
 }
+
+#[test]
+fn core_7_3_6_an_mcp_call_with_null_arguments_is_profiled_as_sent() {
+    // §7.3.6, MCP tool profile: a call llx would send as `tools/call` has the profile; null
+    // arguments are sent as none, so the profile's are `{}` and a hook sees the call it allows.
+    let lab = Lab::new();
+    let plugin = lab.plugin("probe");
+    let pre = lab.handler("pre");
+    plugin.on(&[("PreToolUse", &pre, &Says::nothing())]);
+    let server = lab.server("weather");
+    plugin.servers(&[("weather", &server)]);
+    let call = json!({"mcp": {"server": "weather", "tool": "lookup", "arguments": null}});
+    let model = Model::start(vec![Reply::call("bash", call), Reply::done("Done.")]);
+    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    assert!(
+        said(&model, 1).contains(&server.reply()),
+        "{}",
+        said(&model, 1)
+    );
+    let expected = json!({"name": "mcp", "input": {"name": "lookup", "arguments": {}}});
+    assert_eq!(
+        pre.inputs()[0]["tool_profile"],
+        expected,
+        "{}",
+        pre.inputs()[0]
+    );
+}

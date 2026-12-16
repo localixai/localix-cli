@@ -136,7 +136,10 @@ impl Settings {
                 if provider == current.provider && !models.iter().any(|m| m.id == current.model()) {
                     models.insert(0, current.selection.model().clone());
                 }
+                // A host may list a model twice: each value is offered once.
+                let mut seen = std::collections::HashSet::new();
                 let options: Vec<Value> = (models.iter())
+                    .filter(|m| seen.insert(m.id.clone()))
                     .map(|m| json!({"value":format!("{}/{}", provider.id(), m.id),"name":m.name}))
                     .collect();
                 let mut group = json!({"name":provider.name(),"options":options});
@@ -146,6 +149,22 @@ impl Settings {
             .filter(|group| group["options"].as_array().is_some_and(|o| !o.is_empty()))
             .collect();
         json!(groups)
+    }
+
+    /// Whether option `id` offers `value`, exactly as it is written in its options.
+    pub(super) fn offers(&self, id: &str, value: &str) -> bool {
+        let options = self.options(Version::V2);
+        let Some(option) =
+            (options.as_array().into_iter().flatten()).find(|option| option["configId"] == id)
+        else {
+            return false;
+        };
+        (option["options"].as_array().into_iter().flatten())
+            .flat_map(|item| match item["options"].as_array() {
+                Some(group) => group.clone(),
+                None => vec![item.clone()],
+            })
+            .any(|item| item["value"] == value)
     }
 
     /// The model and level the session's worker took: what the options say from now.
@@ -189,8 +208,13 @@ fn value(choice: &Choice) -> String {
 /// The choice for model `value`, its level kept where the model takes it.
 fn model(current: &Choice, value: &str) -> rpc::Result<Choice> {
     let unknown = || Error::params(format!("unknown model {value}"));
-    let (provider, id) = value.split_once('/').ok_or_else(unknown)?;
-    let provider = Provider::named(provider).ok_or_else(unknown)?;
+    // The provider is the value's first part that names one: a host's name may hold a `/`.
+    let (provider, id) = (value.match_indices('/'))
+        .find_map(|(at, _)| {
+            let named = Provider::named(value.get(..at)?)?;
+            Some((named, value.get(at + 1..)?))
+        })
+        .ok_or_else(unknown)?;
     if provider != current.provider && provider.signed_in().is_none() {
         return Err(Error::params(format!(
             "not signed in to {}",

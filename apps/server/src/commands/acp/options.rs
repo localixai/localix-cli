@@ -62,10 +62,11 @@ impl Connection {
             .map(|lane| lane.settings.options(version));
         let result = rpc::params::<SetOption>(params).and_then(|set| {
             // Every option llx offers is a select (v2 session-config-options: another `type`,
-            // or one that does not match, is refused and changes nothing).
+            // or one that does not match, is refused and changes nothing). v1's schema reads a
+            // missing `type`, or one it does not know with a string, as a value's id.
             let select = match (version, set.kind.as_deref()) {
-                (Version::V1, None) | (Version::V2, Some("id")) => true,
-                (Version::V1 | Version::V2, _) => false,
+                (Version::V1, kind) => kind != Some("boolean"),
+                (Version::V2, kind) => kind == Some("id"),
             };
             if !select {
                 return Err(Error::params(
@@ -116,6 +117,11 @@ impl Connection {
 
     fn change(&mut self, session: &str, option: &str, value: &str) -> rpc::Result<Change> {
         let lane = (self.lanes.get_mut(session)).ok_or_else(|| Error::missing(session))?;
+        // A value is one the option offers, exactly as offered (v2 session-config-options).
+        if !lane.settings.offers(option, value) {
+            let why = format!("{value:?} is not one of the values the option {option} offers");
+            return Err(Error::params(why));
+        }
         let change = lane.settings.set(option, value)?;
         // The session's choice changes only once its worker took it: a refusal changes nothing.
         if let Change::Choice(choice) = &change {

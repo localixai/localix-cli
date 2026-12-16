@@ -184,8 +184,8 @@ fn profile(call: &ToolCall, root: &Path) -> Option<Profile> {
 }
 
 /// The MCP profile of `bash`'s MCP action `action` (the whole of `input`) when it is one llx
-/// sends as `tools/call`: a server and a tool named, its arguments an object or none, which
-/// `tools/call` carries as `{}` (§7.3.6). Listing servers or tools has none.
+/// sends as `tools/call`: a server and a tool named, its arguments an object, or none or null,
+/// which `tools/call` carries as `{}` (§7.3.6). Listing servers or tools has none.
 fn called(input: &Value, action: &Value) -> Option<Profile> {
     let alone = input.as_object().is_some_and(|input| input.len() == 1);
     let fields = action.as_object()?;
@@ -193,8 +193,9 @@ fn called(input: &Value, action: &Value) -> Option<Profile> {
     fields.get("server")?.as_str()?;
     let tool = (fields.get("tool")?.as_str())
         .filter(|tool| !tool.is_empty() && !tool.contains(char::is_control))?;
+    // The action reads null arguments as none, and `tools/call` then carries `{}`.
     let arguments = match fields.get("arguments") {
-        None => json!({}),
+        None | Some(Value::Null) => json!({}),
         Some(arguments) => Some(arguments.clone()).filter(Value::is_object)?,
     };
     (alone && known).then(|| Profile::mcp(tool, &arguments))

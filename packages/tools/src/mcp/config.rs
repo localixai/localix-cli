@@ -11,7 +11,8 @@ use serde_json::Value;
 pub struct Server {
     pub(super) name: String,
     pub(super) transport: Transport,
-    /// A plugin's server: where it runs, and its folders (G4). Always a stdio one.
+    /// A plugin's server: where it runs, and its folders (G4); none for an editor's, which its
+    /// client replaces with each session's setup while a plugin's stays.
     pub(super) plugin: Option<Plugged>,
 }
 
@@ -74,11 +75,13 @@ impl Server {
     /// The Streamable HTTP server `name` of a plugin (Agent Plugins §7.2.1): its `address` and
     /// fixed `headers` as the plugin wrote them, the plugin's package having checked them. A
     /// header llx sets itself takes precedence over one of the same name, which is left out.
-    /// `Err` when llx cannot reach the address as it is written.
+    /// `Err` when llx cannot reach the address as it is written. It is the plugin's at `root`,
+    /// whose data folder is `data`, so a client's setup never replaces it.
     pub fn remote(
         name: &str,
         address: &str,
         headers: Vec<(String, String)>,
+        [root, data]: [&Path; 2],
     ) -> Result<Self, &'static str> {
         if !reachable(address) {
             return Err("an address llx cannot reach as it is written");
@@ -96,7 +99,11 @@ impl Server {
                 address: address.into(),
                 headers,
             },
-            plugin: None,
+            plugin: Some(Plugged {
+                cwd: root.into(),
+                root: root.into(),
+                data: data.into(),
+            }),
         })
     }
 
@@ -318,13 +325,13 @@ fn http(value: Value, explicit: bool) -> Result<Server, &'static str> {
     if !reachable(&url) {
         return Err("invalid MCP server address");
     }
-    let headers = headers.unwrap_or_default();
+    // The transport's own go first: only the headers that are sent are checked.
+    let headers: Vec<Variable> = (headers.unwrap_or_default().into_iter())
+        .filter(|h| !OWN.contains(&h.name.to_ascii_lowercase().as_str()))
+        .collect();
     if !fit(&headers) {
         return Err("MCP headers must be valid and unique");
     }
-    let headers = (headers.into_iter())
-        .filter(|h| !OWN.contains(&h.name.to_ascii_lowercase().as_str()))
-        .collect();
     let transport = Transport::Http {
         address: url,
         headers,

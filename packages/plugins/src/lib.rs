@@ -114,8 +114,8 @@ fn one(
         }
     };
     let data = data_home.join(instance(&name, &root));
-    // Its servers and hooks are given the data folder (§9.1): without one they are not loaded,
-    // while its skills, which run nothing, are (§11.3).
+    // Its stdio servers and hooks are given the data folder (§9.1): without one they are not
+    // loaded, while its skills and remote servers, which run nothing, are (§11.3).
     let made = std::fs::create_dir_all(&data);
     let data = std::fs::canonicalize(&data).unwrap_or(data);
     let mut say = |what: String| notes.push(what);
@@ -129,9 +129,13 @@ fn one(
         ),
         Err(error) => {
             say(format!(
-                "its MCP servers and hooks are not loaded: its data folder cannot be made: {error}"
+                "its stdio MCP servers and hooks are not loaded: its data folder cannot be made: {error}"
             ));
-            (vec![], vec![])
+            // A remote server runs nothing of the plugin's: it needs no data folder.
+            let remote = (mcp::read(&root, &data, check, &mut say).into_iter())
+                .filter(|server| matches!(server.transport, Transport::Http { .. }))
+                .collect();
+            (remote, vec![])
         }
     };
     for note in notes {

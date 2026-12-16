@@ -252,11 +252,12 @@ fn a_value_of_another_type_is_refused_and_changes_nothing() {
     // v2 session-config-options: "Agents MUST reject an unknown `configId` or invalid value,
     // including an unsupported value `type` or a `type` that doesn't match the option, with
     // `-32602` and leave the configuration unchanged." v2's `type` is required ("id" for a
-    // select); v1 leaves it out for a select and says "boolean" for a boolean. Every option llx
-    // offers is a select.
+    // select); v1's schema reads a missing `type`, or one it does not know with a string, as a
+    // value's id, and "boolean" as a boolean. Every option llx offers is a select, and a value is
+    // one it offers, exactly as offered.
     let home = Home::new();
     let model = Model::start(vec![]);
-    for (version, bad) in [
+    let cases = [
         (
             2,
             vec![
@@ -264,20 +265,24 @@ fn a_value_of_another_type_is_refused_and_changes_nothing() {
                 json!({"type":"_custom","value":"plan"}),
                 json!({"value":"plan"}),
                 json!({"type":"id","value":true}),
+                json!({"type":"id","value":" plan "}),
+                json!({"type":"id","value":"PLAN"}),
             ],
         ),
         (
             1,
             vec![
                 json!({"type":"boolean","value":true}),
-                json!({"type":"id","value":"plan"}),
+                json!({"value":" plan "}),
             ],
         ),
-    ] {
+    ];
+    for (version, bad) in cases {
         let mut agent = Client::start(&home, &model);
         agent.initialize(version);
         let (session, created) = create(&mut agent, &home);
         let before = option(&created["configOptions"], "mode")["currentValue"].clone();
+        assert_eq!(before, "default");
         for (n, fields) in bad.into_iter().enumerate() {
             let mut set = json!({"sessionId":session,"configId":"mode"});
             for (key, value) in fields.as_object().unwrap() {
@@ -290,11 +295,19 @@ fn a_value_of_another_type_is_refused_and_changes_nothing() {
                 reply["error"]["code"], -32602,
                 "v{version} {fields}: {reply}"
             );
+            // Read back through a change that changes nothing: the mode is as it was.
+            let same = json!({"sessionId":session,"configId":"thought_level","type":"id",
+                "value":"auto"});
+            agent.call(id + 100, "session/set_config_option", same);
+            let options = agent.response(id + 100)["result"]["configOptions"].clone();
+            assert_eq!(
+                option(&options, "mode")["currentValue"],
+                before,
+                "v{version} {fields}"
+            );
         }
-        let good = match version {
-            1 => json!({"sessionId":session,"configId":"mode","value":"plan"}),
-            _ => json!({"sessionId":session,"configId":"mode","type":"id","value":"plan"}),
-        };
+        // v1 reads a type it does not know, with a string, as the value's id.
+        let good = json!({"sessionId":session,"configId":"mode","type":"id","value":"plan"});
         agent.call(30, "session/set_config_option", good);
         let options = agent.response(30)["result"]["configOptions"].clone();
         assert_eq!(
@@ -302,12 +315,33 @@ fn a_value_of_another_type_is_refused_and_changes_nothing() {
             "plan",
             "v{version}"
         );
-        assert_ne!(
-            before,
-            json!("plan"),
-            "the refused ones changed nothing first"
-        );
         agent.close(&session);
         agent.finish();
     }
+}
+
+#[test]
+fn a_hosts_model_is_offered_once_and_chosen_whatever_its_name_holds() {
+    // v2 session-config-options: a select's values are its options' ids, each one the client can
+    // send back: a model a host lists twice is offered once, and a host whose name holds a `/`
+    // is still the provider of the value the client sends.
+    let home = Home::new();
+    let model = Model::start(vec![]);
+    let host = json!({"name": "team/box", "url": model.base, "models": ["m1", "m1", "m2"]});
+    home.with_settings(&json!({"hosts": [host]}));
+    let mut agent = Client::spawn(home.llx(&["acp", "--no-advice", "--provider", "team/box"]));
+    agent.initialize(2);
+    let (session, created) = create(&mut agent, &home);
+    let offered = values(option(&created["configOptions"], "model"));
+    let hosts: Vec<&String> = offered
+        .iter()
+        .filter(|v| v.starts_with("team/box/"))
+        .collect();
+    assert_eq!(hosts, ["team/box/m1", "team/box/m2"], "{offered:?}");
+    let set = json!({"sessionId":session,"configId":"model","type":"id","value":"team/box/m2"});
+    agent.call(3, "session/set_config_option", set);
+    let options = agent.response(3)["result"]["configOptions"].clone();
+    assert_eq!(option(&options, "model")["currentValue"], "team/box/m2");
+    agent.close(&session);
+    agent.finish();
 }

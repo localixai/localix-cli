@@ -17,6 +17,7 @@ use contracts::chat::ToolCall;
 use contracts::hooks::{Hooks, Outcome};
 use contracts::tool::ToolError;
 use serde_json::{Value, json};
+use tools::fs::Operation;
 
 use super::{Plugins, contexts, denials, tagged};
 
@@ -228,46 +229,20 @@ fn projected(profile: &Profile, outcome: &Outcome) -> Option<Value> {
     }
 }
 
-/// The operations a patch's `source` asks for, each path absolute in `root` (§7.3.6).
+/// The operations a patch's `source` asks for, as the patch is read when it is carried out, each
+/// path absolute in `root` (§7.3.6).
 fn operations(source: &str, root: &Path) -> Vec<Value> {
     let at = |path: &str| fold(&root.join(path.trim())).display().to_string();
-    let mut out = vec![];
-    let mut updating: Option<(String, bool)> = None;
-    let mut moved: Option<String> = None;
-    for line in source.lines() {
-        if let Some(path) = line.strip_prefix("*** Move to: ") {
-            moved = Some(at(path));
-            continue;
-        }
-        if line.starts_with("*** ") {
-            close(&mut out, &mut updating, &mut moved);
-        }
-        if let Some(path) = line.strip_prefix("*** Add File: ") {
-            out.push(json!({"kind": "write", "path": at(path)}));
-        } else if let Some(path) = line.strip_prefix("*** Delete File: ") {
-            out.push(json!({"kind": "delete", "path": at(path)}));
-        } else if let Some(path) = line.strip_prefix("*** Update File: ") {
-            updating = Some((at(path), false));
-        } else if let Some((_, changed)) = &mut updating
-            && (line.starts_with(['+', '-']) || line.starts_with("@@"))
-        {
-            *changed = true;
-        }
-    }
-    close(&mut out, &mut updating, &mut moved);
-    out
-}
-
-/// The file being updated, ended: its edit when it changed or stays where it is, and its move.
-fn close(out: &mut Vec<Value>, updating: &mut Option<(String, bool)>, moved: &mut Option<String>) {
-    if let Some((path, changed)) = updating.take() {
-        if changed || moved.is_none() {
-            out.push(json!({"kind": "edit", "path": path}));
-        }
-        if let Some(to) = moved.take() {
-            out.push(json!({"kind": "move", "from": path, "to": to}));
-        }
-    }
+    (tools::fs::operations(&Value::String(source.to_string())).into_iter())
+        .map(|operation| match operation {
+            Operation::Write(path) => json!({"kind": "write", "path": at(&path)}),
+            Operation::Delete(path) => json!({"kind": "delete", "path": at(&path)}),
+            Operation::Edit(path) => json!({"kind": "edit", "path": at(&path)}),
+            Operation::Move { from, to } => {
+                json!({"kind": "move", "from": at(&from), "to": at(&to)})
+            }
+        })
+        .collect()
 }
 
 /// `path` with `.` and `..` folded, as written.

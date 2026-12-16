@@ -271,6 +271,43 @@ fn closed(hunks: &mut [Hunk]) -> Result<(), String> {
     }
 }
 
+/// What a patch does to one file, as the patch is read when it is carried out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Operation {
+    /// A file added, whole.
+    Write(String),
+    Delete(String),
+    /// A file whose lines change, where it is.
+    Edit(String),
+    Move {
+        from: String,
+        to: String,
+    },
+}
+
+/// What a call's patch does to each file, in its order, read by the parser that carries it out
+/// (a hook's `file.modify` profile tells exactly that): an update that changes lines is an edit,
+/// one that moves its file a move too. What does not parse as a patch does nothing.
+pub fn operations(arguments: &Value) -> Vec<Operation> {
+    let hunks = (arguments.as_str()).and_then(|patch| parse(patch).ok());
+    let mut out = vec![];
+    for hunk in hunks.unwrap_or_default() {
+        match hunk {
+            Hunk::Add { path, .. } => out.push(Operation::Write(path)),
+            Hunk::Delete { path } => out.push(Operation::Delete(path)),
+            Hunk::Update { path, to, chunks } => {
+                if !chunks.is_empty() || to.is_none() {
+                    out.push(Operation::Edit(path.clone()));
+                }
+                if let Some(to) = to {
+                    out.push(Operation::Move { from: path, to });
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Every path of a call's patch (a move's two) once. What does not parse as a patch names none:
 /// nothing of it is carried out.
 pub fn paths(arguments: &Value) -> Vec<String> {

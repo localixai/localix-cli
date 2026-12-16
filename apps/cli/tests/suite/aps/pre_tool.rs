@@ -461,3 +461,27 @@ fn core_7_3_6_an_mcp_call_with_null_arguments_is_profiled_as_sent() {
         pre.inputs()[0]
     );
 }
+
+#[test]
+fn core_7_3_6_the_file_profile_names_every_file_the_patch_changes() {
+    // §7.3.6, file.modify: the profile's `operations` are the file modifications the call
+    // requests, all of them. The patch reads a header with spaces before it as a header, so the
+    // profile does too: a hook sees every file the patch writes.
+    let lab = Lab::new();
+    let plugin = lab.plugin("probe");
+    let pre = lab.handler("pre");
+    plugin.on(&[("PreToolUse", &pre, &Says::nothing())]);
+    let patch = "*** Begin Patch\n*** Add File: plain.md\n+a\n  *** Add File: indented.md\n+b\n*** End Patch";
+    let model = Model::start(vec![
+        Reply::call("apply_patch", json!(patch)),
+        Reply::done("Done."),
+    ]);
+    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    assert!(lab.work.join("indented.md").exists(), "the patch wrote it");
+    let operations = pre.inputs()[0]["tool_profile"]["input"]["operations"].clone();
+    let paths: Vec<String> = (operations.as_array().unwrap().iter())
+        .map(|op| op["path"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(paths.len(), 2, "{operations}");
+    assert!(paths[1].ends_with("indented.md"), "{operations}");
+}

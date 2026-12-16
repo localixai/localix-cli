@@ -12,9 +12,8 @@
   stream that breaks is resumed from its last event, a call you stop is cancelled only once the
   server has it, and a session the server ended is opened again at the next use. Neither the model
   nor you read the headers' values (a token apart from its scheme too), the query's values or the
-  session's id. llx advertises it
-  (`mcpCapabilities.http` in v1, `session.mcp.http` in v2). The official MCP conformance suite now
-  runs in CI against llx's client.
+  session's id. llx advertises it (`mcpCapabilities.http` in v1, `session.mcp.http` in v2). The
+  official MCP conformance suite now runs in CI against llx's client.
 - **Plugins' remote MCP servers.** A plugin's `streamable-http` server in `mcp.json` is now
   reached as Agent Plugins §7.2.1 says, beside its stdio ones: at its address with its fixed
   headers, nothing in them expanded, llx's own MCP headers winning over one of the same name.
@@ -37,8 +36,8 @@
   - `session/set_config_option` refuses a value whose `type` is not its option's (v2's `"id"`
     for a select; v1's schema takes any but `"boolean"`) with `-32602` and changes nothing;
     before, v2 took an unknown `type`. A value must be one the option offers, exactly as offered
-    (`" plan "` was taken as `plan`). A model or level is the session's only once its worker took it, so a change that
-    fails leaves the options as they were.
+    (`" plan "` was taken as `plan`). A model or level is the session's only once its worker took
+    it, so a change that fails leaves the options as they were.
   - A mode a task switched to (`/mode plan`) is told before the task ends (v2: before its `idle`
     update; v1: before the prompt's response), not after it.
   - v2's `auth/login` with the `terminal` method answers `-32602`: the client runs that sign-in

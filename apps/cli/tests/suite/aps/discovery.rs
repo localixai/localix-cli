@@ -284,3 +284,29 @@ fn core_6_1_hooks_json_is_the_only_hooks_location() {
     assert_eq!(right.runs(), 1);
     assert_eq!(wrong.runs(), 0);
 }
+
+#[test]
+fn core_11_3_a_data_folder_that_cannot_be_made_leaves_the_skills() {
+    // §11.3: "A failure isolated to a component type ... MUST NOT prevent the client from loading
+    // independently valid components." §9.1 asks for `PLUGIN_DATA` where the client launches the
+    // plugin's processes, so without its data folder its servers and hooks are not loaded and
+    // said so, while its skills, which run nothing, are.
+    let lab = Lab::new();
+    let plugin = lab.plugin("probe");
+    plugin.skill("kept", "KEPT-SKILL-MARK");
+    plugin.on(&[("SessionStart", &lab.handler("start"), &Says::nothing())]);
+    let settings = lab.root.join("config/llx");
+    std::fs::create_dir_all(settings.join("plugins")).unwrap();
+    // A file where the plugins' data folders go: none can be made under it.
+    std::fs::write(settings.join("plugins/data"), "not a folder").unwrap();
+    let model = answering("Done.");
+    let out = lab.exec(&model, &[&plugin], &[], "go");
+    ok(&out);
+    assert!(
+        said(&model, 0).contains("KEPT-SKILL-MARK"),
+        "{}",
+        said(&model, 0)
+    );
+    let told = stderr(&out);
+    assert!(told.contains("data folder"), "{told}");
+}

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Plugins load as Agent Plugins 1.1.0 asks, at its latest text (2026-12-14).**
+  - A folder under `skills/` that links outside the plugin is reported and never read.
+  - A hook handler that prints more than 64 MiB has failed: no decision is read from what was
+    kept of its output.
+  - A manifest rejected for a violation still reports its unknown fields.
+  - A plugin whose data folder cannot be made keeps its skills; its servers and hooks, which
+    need the folder, are not loaded, and that is said.
+
 - **ACP, as the specification says.**
   - `session/set_config_option` refuses a value whose `type` is not its option's (v2's `"id"`
     for a select, none in v1) with `-32602` and changes nothing; before, an unknown `type` was

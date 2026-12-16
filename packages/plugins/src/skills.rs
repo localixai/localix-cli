@@ -56,8 +56,16 @@ pub(crate) fn read(root: &Path, report: &mut dyn FnMut(&Path, String)) -> Vec<Sk
     for name in names {
         let dir = listed.join(&name);
         let file = dir.join("SKILL.md");
+        // A folder that links outside the root is never read (§4.1), whatever it holds.
+        let Some(inner) = place::inside(root, &folder.join(&name)) else {
+            report(
+                &dir,
+                "the skill is skipped: its folder resolves outside the plugin".into(),
+            );
+            continue;
+        };
         // Named exactly `SKILL.md`, on a file system that ignores case too.
-        let named = std::fs::read_dir(folder.join(&name))
+        let named = std::fs::read_dir(inner)
             .is_ok_and(|entries| (entries.flatten()).any(|entry| entry.file_name() == "SKILL.md"));
         if !named {
             continue;

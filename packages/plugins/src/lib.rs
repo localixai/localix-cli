@@ -105,25 +105,35 @@ fn one(
     let name = match manifest::read(&root, check, &mut notes) {
         Ok(name) => name,
         Err(why) => {
+            // What the manifest had beside the violation is said too (§5.2).
+            for note in notes {
+                report(&root, note);
+            }
             report(&root, format!("not loaded: {why}"));
             return None;
         }
     };
     let data = data_home.join(instance(&name, &root));
-    if let Err(error) = std::fs::create_dir_all(&data) {
-        report(
-            &root,
-            format!("not loaded: its data folder cannot be made: {error}"),
-        );
-        return None;
-    }
+    // Its servers and hooks are given the data folder (§9.1): without one they are not loaded,
+    // while its skills, which run nothing, are (§11.3).
+    let made = std::fs::create_dir_all(&data);
     let data = std::fs::canonicalize(&data).unwrap_or(data);
     let mut say = |what: String| notes.push(what);
     let skills = skills::read(&root, &mut |path: &Path, what: String| {
         report(path, what);
     });
-    let servers = mcp::read(&root, &data, check, &mut say);
-    let handlers = hooks::read(&root, &data, check, &mut say);
+    let (servers, handlers) = match made {
+        Ok(()) => (
+            mcp::read(&root, &data, check, &mut say),
+            hooks::read(&root, &data, check, &mut say),
+        ),
+        Err(error) => {
+            say(format!(
+                "its MCP servers and hooks are not loaded: its data folder cannot be made: {error}"
+            ));
+            (vec![], vec![])
+        }
+    };
     for note in notes {
         report(&root, note);
     }

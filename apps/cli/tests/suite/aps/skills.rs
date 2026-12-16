@@ -350,3 +350,25 @@ fn core_7_1_an_invalid_skill_leaves_the_other_components_loading() {
     assert!(first.contains("HOOKS-STILL-LOAD"), "{first}");
     assert!(!first.contains("BROKEN-SKILL-MARK"), "{first}");
 }
+
+#[test]
+fn core_4_1_a_skill_folder_that_resolves_outside_the_root_is_not_read() {
+    // §4.1: "When a client discovers, reads, or executes a file or directory supplied by the
+    // plugin package, the filesystem-resolved path MUST remain within the filesystem-resolved
+    // plugin root ... clients MUST reject package paths that resolve outside it." A folder under
+    // `skills/` that links outside is rejected as it is found, before anything in it is read, and
+    // reported (§4.1, "SHOULD report"), whatever it holds.
+    let lab = Lab::new();
+    let elsewhere = lab.root.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("notes.md"), "not a skill").unwrap();
+    let plugin = lab.plugin("probe");
+    plugin.skill("kept", "KEPT-SKILL-MARK");
+    plugin.link("skills/away", &elsewhere);
+    let model = answering("Done.");
+    let out = lab.exec(&model, &[&plugin], &[], "go");
+    ok(&out);
+    assert!(said(&model, 0).contains("KEPT-SKILL-MARK"));
+    let told = stderr(&out);
+    assert!(told.contains("away") && told.contains("outside"), "{told}");
+}

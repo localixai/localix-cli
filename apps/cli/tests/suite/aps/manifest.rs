@@ -441,3 +441,20 @@ fn core_4_1_a_manifest_linked_inside_the_root_loads() {
     ok(&lab.exec(&model, &[&probe], &[], "go"));
     assert!(said(&model, 0).contains("PROBE-SKILL-MARK"));
 }
+
+#[test]
+fn core_5_2_unknown_fields_are_reported_when_another_violation_rejects_the_plugin() {
+    // §5.2: "Clients MUST report and ignore each unknown field"; "Any other `plugin.json` schema
+    // violation is fatal to the plugin" (§11.3). Both are said: the rejection does not swallow
+    // the report of the unknown field.
+    let lab = Lab::new();
+    let plugin = lab.plugin("probe");
+    plugin.manifest(&json!({"$schema": PLUGIN_SCHEMA, "name": "probe",
+        "flavour": "extra", "version": 7}));
+    let model = answering("Done.");
+    let out = lab.exec(&model, &[&plugin], &[], "go");
+    ok(&out);
+    let told = stderr(&out);
+    assert!(told.contains("flavour"), "{told}");
+    assert!(told.contains("not loaded"), "{told}");
+}

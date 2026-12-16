@@ -46,7 +46,17 @@ impl fmt::Display for Unanswered {
 /// [`super::shell`] makes it, the leader of a session of its own, so the kill at the deadline
 /// reaches everything it started.
 pub fn query(command: Command, wait: Duration) -> Result<Vec<u8>, Unanswered> {
-    fed(command, None, wait, &|| false)
+    run(command, None, (wait, &|| false), Past::Cut)
+}
+
+/// What a query does with what it prints past [`MOST`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Past {
+    /// Kept up to it, the rest read and dropped: a `git` the app shows.
+    Cut,
+    /// No answer: a plugin's handler whose output is past the client's limit failed (Agent
+    /// Plugins §7.3.2-3), whatever its first part says.
+    Fails,
 }
 
 /// [`query`], with `input` written to its stdin, which is then closed, and stopped with all it
@@ -54,10 +64,19 @@ pub fn query(command: Command, wait: Duration) -> Result<Vec<u8>, Unanswered> {
 /// is written on a thread of its own, so a command that prints before it reads all of it never
 /// waits on llx; the thread is joined once the command ends (R8).
 pub fn fed(
-    mut command: Command,
+    command: Command,
     input: Option<&[u8]>,
     wait: Duration,
     stop: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, Unanswered> {
+    run(command, input, (wait, stop), Past::Fails)
+}
+
+fn run(
+    mut command: Command,
+    input: Option<&[u8]>,
+    (wait, stop): (Duration, &dyn Fn() -> bool),
+    past: Past,
 ) -> Result<Vec<u8>, Unanswered> {
     let (reader, writer) = io::pipe().map_err(Unanswered::Start)?;
     let stdin = match input {
@@ -85,11 +104,16 @@ pub fn fed(
     let started = Instant::now();
     let printed = Arc::new(Mutex::new(vec![]));
     let shared = Arc::clone(&printed);
+    let over = Arc::new(AtomicBool::new(false));
+    let past_it = Arc::clone(&over);
     // Kept as it comes, [`MOST`] of it: what an exit left to a background process is what was
     // read. The rest is read and dropped: a pipe closed under the command would kill it.
     let reader_ended = process::pump(reader, "llx-query", move |bytes| {
         let mut kept = crate::lock(&shared);
         let room = MOST.saturating_sub(kept.len());
+        if bytes.len() > room {
+            past_it.store(true, Ordering::SeqCst);
+        }
         kept.extend(bytes.get(..bytes.len().min(room)).unwrap_or_default());
     });
     let bounds = (started + wait, stop);
@@ -105,6 +129,12 @@ pub fn fed(
             // What a background process it started still holds is not waited for past a grace.
             if !closed {
                 let _ = reader_ended.recv_timeout(process::DRAIN_GRACE);
+            }
+            if past == Past::Fails && over.load(Ordering::SeqCst) {
+                return Err(Unanswered::Ended(format!(
+                    "printed more than {} MiB",
+                    MOST >> 20
+                )));
             }
             return Ok(std::mem::take(&mut *crate::lock(&printed)));
         }

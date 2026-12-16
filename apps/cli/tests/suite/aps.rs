@@ -1,5 +1,5 @@
 //! Agent Plugins conformance: llx as a client of the Agent Plugins Specification 1.1.0
-//! (`agentplugins/agent-plugins-spec`, commit af903ab), black-box through the binary
+//! (`agentplugins/agent-plugins-spec`, commit 01193ad), black-box through the binary
 //! (ARCHITECTURE.md G1-G7). Each case is named after the section it checks and quotes the text
 //! it holds llx to; the cases of one feature share a file. Plugins are written by the cases into
 //! the lab's folder and given with `--plugin-dir` or the person's settings; hook handlers and MCP

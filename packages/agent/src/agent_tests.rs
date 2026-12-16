@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use contracts::chat::{Completion, Ending, Message, TaskId, ToolCall, Usage};
 use contracts::inbox::Inbox;
-use contracts::tool::{Input, Tool, ToolError, ToolOutput};
+use contracts::tool::{Input, Salvaged, Tool, ToolError, ToolOutput};
 use serde_json::{Value, json};
 
 use super::*;
@@ -756,8 +756,8 @@ fn cut_calls(names: &[&str]) -> Completion {
     }
 }
 
-/// A tool that carries out what is whole of a cut call, and must never be called with one; it
-/// takes what its input says.
+/// A tool that makes a call of what is whole of a cut call, and must never be called with the cut
+/// one itself; it takes what its input says.
 struct Salvaging(Input);
 
 impl Tool for Salvaging {
@@ -770,13 +770,21 @@ impl Tool for Salvaging {
     }
     #[expect(
         clippy::panic_in_result_fn,
-        reason = "a test's fake: a cut call that reaches `call` fails the test"
+        reason = "a test's fake: a cut call that reaches `call` as it was cut fails the test"
     )]
-    fn call(&self, _: &Value) -> Result<ToolOutput, ToolError> {
-        panic!("a cut call reached `call`")
+    fn call(&self, arguments: &Value) -> Result<ToolOutput, ToolError> {
+        assert_eq!(
+            *arguments,
+            json!({"whole": true}),
+            "a cut call reached `call`"
+        );
+        Ok("wrote the whole part".to_string().into())
     }
-    fn salvage(&self, _: &Value) -> Option<Result<ToolOutput, ToolError>> {
-        Some(Ok("wrote the whole part".to_string().into()))
+    fn salvage(&self, _: &Value) -> Option<Result<Salvaged, ToolError>> {
+        Some(Ok(Salvaged {
+            arguments: json!({"whole": true}),
+            cut: "The cut fell in the rest.".into(),
+        }))
     }
 }
 
@@ -798,7 +806,8 @@ fn a_cut_call_of_a_tool_that_can_tell_what_is_whole_carries_that_out() {
     let chat = Scripted::new(vec![cut_calls(&["write"]), done("Done.")]);
     let salvaging = Salvaging(Input::Json(json!({"type": "object"})));
     let run = agent(&chat, &[&salvaging], None, &Silent).run(None, "Do it", &[]);
-    assert_eq!(results(&run), vec![("wrote the whole part".into(), false)]);
+    let told = "wrote the whole part\n\nThe cut fell in the rest.";
+    assert_eq!(results(&run), vec![(told.into(), false)]);
 }
 
 #[test]

@@ -103,7 +103,7 @@ impl Agent<'_> {
             start = end;
         }
         if let Some(call) = cut.filter(|_| !ends && !failed) {
-            let outcome = self.handle(call, specs, calls::salvage);
+            let outcome = self.salvage(call, specs);
             did |= outcome.is_ok();
             ends |= Self::record(call, outcome, run);
             start = calls.len();
@@ -123,6 +123,21 @@ impl Agent<'_> {
             answer_call(run, call, outcome);
         }
         if did { Came::Did } else { Came::Nothing }
+    }
+
+    /// Carry out what of `call`, cut off by the output limit, is whole: the call its tool makes of
+    /// it run through the hooks, which see what runs, and the result told where the cut fell (B7).
+    fn salvage(&self, call: &ToolCall, specs: &[ToolSpec]) -> Outcome {
+        self.observer.call(call);
+        let outcome = match calls::salvage(self.tools, specs, call) {
+            calls::Cut::Whole(whole, cut) => {
+                let run = || calls::invoke(self.tools, specs, &whole);
+                calls::told(calls::hooked(self.hooks, specs, &whole, &run), &cut)
+            }
+            calls::Cut::Unrun(outcome) => outcome,
+        };
+        self.observer.result(call, &outcome);
+        outcome
     }
 
     /// Carry out `call` with `how`, shown to the observer as it starts and ends.

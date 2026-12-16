@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use contracts::gate::{Effect, Verdict};
-use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
+use contracts::tool::{Input, Salvaged, Tool, ToolError, ToolOutput, ToolSpec};
 use serde_json::{Value, json};
 
 use super::*;
@@ -149,8 +149,11 @@ impl Tool for Shell {
         true
     }
 
-    fn salvage(&self, _: &Value) -> Option<Result<ToolOutput, ToolError>> {
-        Some(Ok(ToolOutput::from("shell salvaged".to_string())))
+    fn salvage(&self, _: &Value) -> Option<Result<Salvaged, ToolError>> {
+        Some(Ok(Salvaged {
+            arguments: json!({"command": "shell salvaged"}),
+            cut: String::new(),
+        }))
     }
 }
 

@@ -94,6 +94,16 @@ impl From<String> for ToolOutput {
     }
 }
 
+/// What of a call the output limit cut off is whole (B7), made a call of its own: run as any call
+/// is, the hooks and the gate shown these arguments, and its result told where the cut fell.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Salvaged {
+    pub arguments: Value,
+    /// Where the cut fell and what was left: said after the result. Empty for a call the cut
+    /// fell after the end of.
+    pub cut: String,
+}
+
 /// An encoded picture, as a model reads it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Image {
@@ -136,10 +146,11 @@ pub trait Tool: Send + Sync {
     fn parallel(&self) -> bool {
         false
     }
-    /// A call the output limit cut off: what of it is whole carried out, and where it stopped
-    /// said. `None` for a tool that cannot tell: its cut calls are never run, as a cut command
-    /// may be missing its end (B7).
-    fn salvage(&self, _cut: &Value) -> Option<Result<ToolOutput, ToolError>> {
+    /// A call the output limit cut off: the call of what of it is whole, run as any call is
+    /// (`Ok`), or why none of it is, told the model with nothing run (`Err`). `None` for a tool
+    /// that cannot tell: its cut calls are never run, as a cut command may be missing its end
+    /// (B7).
+    fn salvage(&self, _cut: &Value) -> Option<Result<Salvaged, ToolError>> {
         None
     }
 }

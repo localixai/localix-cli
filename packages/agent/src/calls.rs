@@ -6,7 +6,7 @@ use std::sync::mpsc;
 
 use contracts::chat::ToolCall;
 use contracts::hooks::Hooks;
-use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
+use contracts::tool::{Input, Salvaged, Tool, ToolError, ToolOutput, ToolSpec};
 
 use crate::observer::Observer;
 
@@ -122,14 +122,47 @@ pub(crate) const CUT: &str = "not run: your reply was cut off at your output lim
     call, so it may be missing its end. Write it again in smaller pieces, a long piece of work \
     in several calls";
 
-/// A call the output limit cut off: what its tool can tell is whole of it carried out, else
-/// answered unrun (B7). Arguments the tool does not take are refused whole, so never carried out
-/// cut.
-pub(crate) fn salvage(tools: &[&dyn Tool], specs: &[ToolSpec], call: &ToolCall) -> Outcome {
-    find(tools, specs, call)
+/// What a call the output limit cut off comes to (B7).
+pub(crate) enum Cut {
+    /// The call of what its tool can tell is whole, and what its result is to say of the cut:
+    /// carried out as any call is, so the hooks see what runs (G5).
+    Whole(ToolCall, String),
+    /// Nothing of it runs: answered unrun, past the hooks, as nothing is dispatched.
+    Unrun(Outcome),
+}
+
+/// A call the output limit cut off, as its tool makes it (B7). Arguments the tool does not take
+/// are refused whole, so never carried out cut.
+pub(crate) fn salvage(tools: &[&dyn Tool], specs: &[ToolSpec], call: &ToolCall) -> Cut {
+    let made = find(tools, specs, call)
         .filter(|(_, spec)| spec.input.accepts(&call.arguments))
-        .and_then(|(tool, _)| tool.salvage(&call.arguments))
-        .unwrap_or_else(|| Err(ToolError::Failed(CUT.into())))
+        .and_then(|(tool, _)| tool.salvage(&call.arguments));
+    match made {
+        Some(Ok(Salvaged { arguments, cut })) => Cut::Whole(
+            ToolCall {
+                arguments,
+                ..call.clone()
+            },
+            cut,
+        ),
+        Some(Err(error)) => Cut::Unrun(Err(error)),
+        None => Cut::Unrun(Err(ToolError::Failed(CUT.into()))),
+    }
+}
+
+/// `outcome` with `cut`, where the cut fell, said after it.
+pub(crate) fn told(outcome: Outcome, cut: &str) -> Outcome {
+    if cut.is_empty() {
+        return outcome;
+    }
+    match outcome {
+        Ok(mut output) => {
+            output.report = format!("{}\n\n{cut}", output.report);
+            Ok(output)
+        }
+        Err(ToolError::Failed(why)) => Err(ToolError::Failed(format!("{why} {cut}"))),
+        Err(fatal @ ToolError::Fatal(_)) => Err(fatal),
+    }
 }
 
 /// The tool `call` names and its spec.

@@ -16,8 +16,20 @@ fn salvaged(dir: &Scratch, patch: &str) -> Result<ToolOutput, ToolError> {
         workspace: &workspace,
         gate: &Open,
     };
-    tool.salvage(&json!(patch))
-        .expect("apply_patch can tell what of a patch is whole")
+    let made =
+        (tool.salvage(&json!(patch))).expect("apply_patch can tell what of a patch is whole")?;
+    // Carried out and told as the agent does (its `calls::told`).
+    match (tool.call(&made.arguments), made.cut.is_empty()) {
+        (outcome, true) => outcome,
+        (Ok(mut output), false) => {
+            output.report = format!("{}\n\n{}", output.report, made.cut);
+            Ok(output)
+        }
+        (Err(ToolError::Failed(why)), false) => {
+            Err(ToolError::Failed(format!("{why} {}", made.cut)))
+        }
+        (Err(fatal), false) => Err(fatal),
+    }
 }
 
 #[test]

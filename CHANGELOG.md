@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Hooks see a cut-off patch as it is applied.** When your model's reply is cut off at its output
+  limit inside a patch, llx applies the files before the one the cut fell in. A plugin's
+  `PreToolUse` and `PostToolUse` were shown the whole cut patch, then llx applied a shorter one,
+  so a hook's `allow` covered a call that never ran (Agent Plugins §7.3.6). The shorter patch is
+  now a call of its own, shown to the hooks and the gate as it runs; a cut command, of which
+  nothing runs, reaches no hook.
+
 - **Plugin hooks see MCP calls as MCP calls.** `PreToolUse` and `PostToolUse` now carry the `mcp`
   tool profile (Agent Plugins §7.3.6–7) for every call of an MCP tool: its name and arguments as
   `tools/call` sends them (`{}` when there are none), and after it the `CallToolResult` the model

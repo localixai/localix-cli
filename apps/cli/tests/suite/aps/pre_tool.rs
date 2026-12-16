@@ -380,3 +380,57 @@ fn core_7_3_6_it_settles_the_call_before_the_client_is_asked() {
     assert!(lab.work.join("acp-allowed.txt").exists());
     assert!(!lab.work.join("acp-denied.txt").exists());
 }
+
+#[test]
+fn core_7_3_6_a_cut_call_is_hooked_as_it_is_carried_out() {
+    // §7.3.6: "The client MUST emit `PreToolUse` after applying any client-side transformation
+    // that changes the pending call's name or input ... so that handlers receive the call that
+    // would be dispatched. If the call changes after a handler returned `allow`, that `allow`
+    // describes a different call"; §7.3.7: the input the call ran with. Host choice (B7): a patch
+    // the output limit cut off is carried out as the patch of its whole sections.
+    let lab = Lab::new();
+    let plugin = lab.plugin("probe");
+    let (pre, post) = (lab.handler("pre"), lab.handler("post"));
+    plugin.on(&[
+        ("PreToolUse", &pre, &Says::nothing()),
+        ("PostToolUse", &post, &Says::nothing()),
+    ]);
+    let written = r#"{"source": "*** Begin Patch\n*** Add File: first.md\n+one\n*** Add File: second.md\n+tw"#;
+    let model = Model::start(vec![
+        Reply::cut("apply_patch", written),
+        Reply::done("Done."),
+    ]);
+    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    assert!(lab.work.join("first.md").exists());
+    assert!(!lab.work.join("second.md").exists());
+    let (pres, posts) = (pre.inputs(), post.inputs());
+    assert_eq!((pres.len(), posts.len()), (1, 1), "{pres:?} {posts:?}");
+    let input = pres[0]["tool_input"].to_string();
+    assert!(input.contains("first.md"), "{input}");
+    assert!(
+        !input.contains("second.md"),
+        "the hook was shown what never ran: {input}"
+    );
+    let operations = &pres[0]["tool_profile"]["input"]["operations"];
+    assert_eq!(operations.as_array().map(Vec::len), Some(1), "{operations}");
+    assert_eq!(posts[0]["tool_input"], pres[0]["tool_input"]);
+}
+
+#[test]
+fn core_7_3_6_a_cut_call_nothing_of_which_runs_reaches_no_hook() {
+    // §7.3.6-7: the hooks see a call that would be dispatched and a completed result; a command
+    // the output limit cut off is never run (B7), so neither event runs for it.
+    let lab = Lab::new();
+    let plugin = lab.plugin("probe");
+    let (pre, post) = (lab.handler("pre"), lab.handler("post"));
+    plugin.on(&[
+        ("PreToolUse", &pre, &Says::nothing()),
+        ("PostToolUse", &post, &Says::nothing()),
+    ]);
+    let written = r#"{"command": "touch made && rm -r buil"#;
+    let model = Model::start(vec![Reply::cut("bash", written), Reply::done("Done.")]);
+    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    assert!(!lab.work.join("made").exists());
+    assert!(said(&model, 1).contains("cut off"), "{}", said(&model, 1));
+    assert_eq!((pre.inputs().len(), post.inputs().len()), (0, 0));
+}

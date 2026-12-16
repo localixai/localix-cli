@@ -5,7 +5,7 @@
 //! instead of changing the wrong place.
 
 use contracts::gate::Gate;
-use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
+use contracts::tool::{Input, Salvaged, Tool, ToolError, ToolOutput, ToolSpec};
 use serde_json::Value;
 
 use super::NAME;
@@ -75,9 +75,8 @@ impl Tool for PatchTool<'_> {
         super::run(self.workspace, self.gate, patch)
     }
 
-    fn salvage(&self, cut: &Value) -> Option<Result<ToolOutput, ToolError>> {
-        let patch = cut.as_str()?;
-        Some(super::cut::salvage(self.workspace, self.gate, patch))
+    fn salvage(&self, cut: &Value) -> Option<Result<Salvaged, ToolError>> {
+        Some(super::cut::salvage(cut.as_str()?))
     }
 }
 

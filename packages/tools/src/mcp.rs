@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use contracts::gate::Gate;
-use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
+use contracts::tool::{Input, Salvaged, Tool, ToolError, ToolOutput, ToolSpec};
 use contracts::web::Web;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -321,7 +321,7 @@ impl Tool for Bash<'_> {
         crate::lock(&self.pool.0).is_empty() && self.shell.parallel()
     }
 
-    fn salvage(&self, cut: &Value) -> Option<Result<ToolOutput, ToolError>> {
+    fn salvage(&self, cut: &Value) -> Option<Result<Salvaged, ToolError>> {
         if cut.get("mcp").is_some() {
             None
         } else {

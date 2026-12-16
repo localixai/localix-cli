@@ -80,7 +80,7 @@ fn a_remote_address_is_absolute_bare_and_secure_but_on_the_loopback() {
         "https://mcp.example.com:0/mcp",
         "https://mcp.example.com:65536/mcp",
         "https://mcp example.com/mcp",
-        "https://пример.рф/mcp",
+        "https://exämple.com/mcp",
     ] {
         assert!(address(url).is_err(), "{url}");
     }

@@ -34,12 +34,17 @@ fn wait_for(
     (waited, seen.into_inner().unwrap())
 }
 
+/// An interval no check here comes near. A check may run for its interval and no longer, and what
+/// it printed is told once its output closed and it exited: a test of one check waits for that,
+/// with this as its bound only, so a loaded machine's slow start is never a check cut short.
+const UNHURRIED: Duration = Duration::from_secs(30);
+
+/// One check of `command`, unhurried, for `seconds` at most.
 fn quick(command: &str, seconds: u64, stopped: &dyn Fn() -> bool) -> (Waited, Vec<Check>) {
-    let every = Duration::from_millis(50);
     wait_for(
         (command, Scope::Open),
         (&here(), &[]),
-        (every, seconds),
+        (UNHURRIED, seconds),
         stopped,
     )
 }
@@ -63,7 +68,8 @@ fn a_check_runs_again_until_it_exits_0_and_the_wait_ends_once_with_what_it_print
         scope: Scope::Open,
         workspace: &workspace,
         hidden: &[],
-        every: Duration::from_millis(50),
+        // Each check may take a second: a slow start on a loaded machine is not cut short.
+        every: Duration::from_secs(1),
         deadline: Instant::now() + Duration::from_secs(10),
     };
     // The condition holds once the second check ran.
@@ -83,7 +89,10 @@ fn a_check_runs_again_until_it_exits_0_and_the_wait_ends_once_with_what_it_print
 
 #[test]
 fn a_check_that_fails_is_told_with_its_exit_and_its_errors() {
-    let (waited, seen) = quick("echo 'connection refused' >&2; exit 7", 1, &|| false);
+    let command = ("echo 'connection refused' >&2; exit 7", Scope::Open);
+    // Two checks of a second each, so that neither is cut short by a slow start.
+    let every = (Duration::from_secs(1), 2);
+    let (waited, seen) = wait_for(command, (&here(), &[]), every, &|| false);
     assert_eq!(waited.ended, Ended::TimedOut);
     assert!(
         seen.len() >= 2,
@@ -176,7 +185,7 @@ fn the_apps_secrets_are_not_in_its_environment() {
         })
         .expect("the test process has an environment variable");
     let command = format!("echo \"[${{{name}+set}}]\"");
-    let every = (Duration::from_millis(50), 10);
+    let every = (UNHURRIED, 30);
     let (shown, _) = wait_for((&command, Scope::Open), (&here(), &[]), every, &|| false);
     assert_eq!(
         printed(&shown),
@@ -199,7 +208,7 @@ fn a_monitor_runs_with_the_environment_it_is_given() {
     ];
     let given = here().with_env(vars.to_vec());
     let command = r#"echo "$LLX_GIVEN ${HOME-none}""#;
-    let every = (Duration::from_millis(50), 10);
+    let every = (UNHURRIED, 30);
     let (waited, _) = wait_for((command, Scope::Open), (&given, &[]), every, &|| false);
     assert_eq!(printed(&waited), "given none");
 }
@@ -219,7 +228,7 @@ fn a_confined_monitor_has_a_scratch_tmpdir_of_its_own() {
     let given = here().with_env(vars.to_vec());
     let command = r#"echo kept > "$TMPDIR/x" && cat "$TMPDIR/x""#;
     for scope in [Scope::Workspace, Scope::ReadOnly] {
-        let every = (Duration::from_millis(50), 10);
+        let every = (UNHURRIED, 30);
         let (waited, _) = wait_for((command, scope), (&given, &[]), every, &|| false);
         assert_eq!(printed(&waited), "kept", "{scope:?}");
         assert_eq!(waited.ended, Ended::Met, "{scope:?}");

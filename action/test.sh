@@ -59,7 +59,7 @@ chmod +x "$tmp/bin/llx"
 # (that shell's pid is kept, to see llx take its place); finish, told how both went. $rc is the
 # action's exit code, finish's.
 run_action() {
-  rm -rf "$tmp/run" && mkdir -p "$tmp/run/work" "$tmp/run/rt" "$tmp/run/act"
+  rm -rf "${tmp:?}/run" && mkdir -p "$tmp/run/work" "$tmp/run/rt" "$tmp/run/act"
   : >"$tmp/run/out" && : >"$tmp/run/summary" && : >"$tmp/run/prepared"
   (
     cd "$tmp/run/work" || exit 99

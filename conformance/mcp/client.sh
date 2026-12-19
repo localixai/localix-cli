@@ -46,7 +46,7 @@ if kill -0 "$pid" 2>/dev/null; then
 fi
 kill "$watchdog" 2>/dev/null
 if [ -e "$fired" ]; then
-  ended=timeout
+  ended='timeout'
   rm -f "$fired"
 fi
 printf '%s\n' "${ended:-$status}" >"$out"

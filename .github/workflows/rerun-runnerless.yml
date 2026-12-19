@@ -52,8 +52,9 @@ jobs:
               echo "$name: $conclusion, which is not a missing runner; the run is left as it is"
               exit 0
             fi
-            if ! gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message' |
-              grep -q 'was not acquired by Runner'; then
+            # Read whole before grep -q: in a pipe, its early exit can fail gh under pipefail.
+            annotations=$(gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message')
+            if ! grep -q 'was not acquired by Runner' <<<"$annotations"; then
               echo "$name: cancelled with no word of a missing runner; the run is left as it is"
               exit 0
             fi

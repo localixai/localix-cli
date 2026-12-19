@@ -13,22 +13,22 @@ tools_dir=${LLX_TOOLS_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/llx/tools}
 # name version platform archive-member url sha256 (member `-`: the download is the binary)
 tool_table() {
   cat <<'EOF'
-shellcheck 0.11.0 darwin-arm64 shellcheck-v0.11.0/shellcheck https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.darwin.aarch64.tar.gz 339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f
-shellcheck 0.11.0 darwin-amd64 shellcheck-v0.11.0/shellcheck https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.darwin.x86_64.tar.gz c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51
-shellcheck 0.11.0 linux-amd64 shellcheck-v0.11.0/shellcheck https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.gz b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
-shellcheck 0.11.0 linux-arm64 shellcheck-v0.11.0/shellcheck https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.aarch64.tar.gz 68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc
+shellcheck 0.12.0 darwin-arm64 shellcheck-v0.12.0/shellcheck https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.darwin.aarch64.tar.gz c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307
+shellcheck 0.12.0 darwin-amd64 shellcheck-v0.12.0/shellcheck https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.darwin.x86_64.tar.gz 5d7d970bb3b1f4bbc085bb832931732628969873df9e13678cd0204ab540fc65
+shellcheck 0.12.0 linux-amd64 shellcheck-v0.12.0/shellcheck https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz 11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
+shellcheck 0.12.0 linux-arm64 shellcheck-v0.12.0/shellcheck https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.aarch64.tar.gz 67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed
 actionlint 1.7.12 darwin-arm64 actionlint https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_darwin_arm64.tar.gz aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f
 actionlint 1.7.12 darwin-amd64 actionlint https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_darwin_amd64.tar.gz 5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644
 actionlint 1.7.12 linux-amd64 actionlint https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
 actionlint 1.7.12 linux-arm64 actionlint https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_arm64.tar.gz 325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6
-yq 4.45.1 darwin-arm64 - https://github.com/mikefarah/yq/releases/download/v4.45.1/yq_darwin_arm64 83edb55e254993f9043d01a1515205b54ffc2c7ce815a780573da64afaf2c71b
-yq 4.45.1 darwin-amd64 - https://github.com/mikefarah/yq/releases/download/v4.45.1/yq_darwin_amd64 cee787479550f0c94662e45251e7bb80f70e7071840bd19ce24542e9bcb4157a
-yq 4.45.1 linux-amd64 - https://github.com/mikefarah/yq/releases/download/v4.45.1/yq_linux_amd64 654d2943ca1d3be2024089eb4f270f4070f491a0610481d128509b2834870049
-yq 4.45.1 linux-arm64 - https://github.com/mikefarah/yq/releases/download/v4.45.1/yq_linux_arm64 ceea73d4c86f2e5c91926ee0639157121f5360da42beeb8357783d79c2cc6a1d
-jq 1.7.1 darwin-arm64 - https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-macos-arm64 0bbe619e663e0de2c550be2fe0d240d076799d6f8a652b70fa04aea8a8362e8a
-jq 1.7.1 darwin-amd64 - https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-macos-amd64 4155822bbf5ea90f5c79cf254665975eb4274d426d0709770c21774de5407443
-jq 1.7.1 linux-amd64 - https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64 5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5
-jq 1.7.1 linux-arm64 - https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-arm64 4dd2d8a0661df0b22f1bb9a1f9830f06b6f3b8f7d91211a1ef5d7c4f06a8b4a5
+yq 4.55.1 darwin-arm64 - https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_darwin_arm64 62907c8dd0e5b1679716271c7f9b1e21f09678f0a2d3b02cbad27d86b3189c13
+yq 4.55.1 darwin-amd64 - https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_darwin_amd64 112156510d0b78a31ed1a6dc7277bf6c7e7b8914a5792e6df3864614e2947a4d
+yq 4.55.1 linux-amd64 - https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64 6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9
+yq 4.55.1 linux-arm64 - https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_arm64 69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9
+jq 1.8.2 darwin-arm64 - https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-macos-arm64 2d75340ba57a4b4b4c8708a21c2dc8e958a48aaa8bba13b27f77f6e4c0eca07e
+jq 1.8.2 darwin-amd64 - https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-macos-amd64 e94b266e3c26690550006abe63152b782280f4e14374accdf04cbde844f00bc0
+jq 1.8.2 linux-amd64 - https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64 b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
+jq 1.8.2 linux-arm64 - https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-arm64 8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309
 gitleaks 8.30.1 darwin-arm64 gitleaks https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5
 gitleaks 8.30.1 darwin-amd64 gitleaks https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_x64.tar.gz dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709
 gitleaks 8.30.1 linux-amd64 gitleaks https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb

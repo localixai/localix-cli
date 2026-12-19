@@ -286,10 +286,10 @@ fn the_built_in_files_resolve_as_models_dev_resolves_them() {
     // One lab model through two hosts: the lab file's facts through both, each host's own
     // APIs and reasoning controls.
     let direct = catalog
-        .model("anthropic", "claude-fable-5-2")
+        .model("anthropic", "claude-haiku-5-5")
         .expect("in the files");
     let relayed = catalog
-        .model("openrouter", "anthropic/claude-fable-5.2")
+        .model("openrouter", "anthropic/claude-haiku-5.5")
         .expect("in the files");
     assert!(relayed.limit.is_some());
     assert_eq!(
@@ -313,8 +313,8 @@ fn the_built_in_files_resolve_as_models_dev_resolves_them() {
     assert!(host.starts_with("https://api.anthropic.com/"), "{host}");
     // The levels are what the host's controls give (the lab file names none).
     for (provider, id, model) in [
-        ("anthropic", "claude-fable-5-2", direct),
-        ("openrouter", "anthropic/claude-fable-5.2", relayed),
+        ("anthropic", "claude-haiku-5-5", direct),
+        ("openrouter", "anthropic/claude-haiku-5.5", relayed),
     ] {
         let entry = catalog.entry(provider, id).unwrap();
         let reasoning = model.capabilities.reasoning.clone().unwrap_or_default();
@@ -451,11 +451,14 @@ fn a_model_takes_tools_of_free_text_with_a_grammar_when_its_api_says_so() {
     let luna = catalog.model("openai", "gpt-6-luna").unwrap();
     assert!(luna.takes_lark(RESPONSES));
     // Said by the model for every API it is served through.
-    let older = catalog.model("openai", "gpt-5.1").unwrap();
+    let older = catalog.model("openai", "gpt-5.4").unwrap();
     assert!(older.takes_lark(RESPONSES));
     // A model that lists none, and an API the model is not served through.
-    let spark = catalog.model("openai", "gpt-5.3-codex-spark").unwrap();
-    assert!(!spark.takes_lark(RESPONSES));
+    let none: Model = serde_json::from_value(json!({"name": "N",
+        "capabilities": {"tools": {"supported": true}},
+        "api": {"responses": {"base_url": "https://x"}}}))
+    .unwrap();
+    assert!(!none.takes_lark(RESPONSES));
     assert!(!luna.takes_lark("messages"));
     // Text alone is not a grammar.
     let text: Model = serde_json::from_value(json!({"name": "T",
@@ -524,17 +527,15 @@ fn a_hosts_own_toggle_turns_thinking_off_where_it_names_no_off() {
     let catalog = Catalog::built_in();
     let switch = |provider: &str, id: &str| catalog.switch(provider, id);
     assert_eq!(switch("zai", "glm-4.6"), Switch::Toggled(Toggle::Thinking));
-    assert_eq!(
-        switch("moonshotai", "kimi-k2.6"),
-        Switch::Toggled(Toggle::Thinking)
-    );
+    // Kimi K3 always thinks: it cannot be turned off, so its levels go by name.
+    assert_eq!(switch("moonshotai", "kimi-k3"), Switch::Named);
     assert_eq!(
         switch("zai", "glm-5.2"),
         Switch::NamedOrOff(Toggle::Thinking)
     );
     assert_eq!(switch("zai", "glm-5.3"), Switch::Named);
     assert_eq!(
-        switch("alibaba", "qwen3.5-27b"),
+        switch("alibaba", "qwen3.7-plus"),
         Switch::Toggled(Toggle::EnableThinking)
     );
     assert_eq!(switch("mistral", "magistral-medium-latest"), Switch::Named);

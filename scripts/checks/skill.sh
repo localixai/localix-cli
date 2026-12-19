@@ -69,7 +69,9 @@ check_frontmatter() {
   fi
   if ! "$yq_bin" --header-preprocess=false -o=json . <"$work/front.yml" >"$work/front.json" \
     2>"$work/error"; then
-    problem "$skill_file: the frontmatter is not YAML: $(sed "s/^Error: bad file '-': //; q" \
+    # yq 4.55 names the place as "at L3.C31"; said as a line and a column, as older yq did.
+    problem "$skill_file: the frontmatter is not YAML: $(sed -E "s/^Error: bad file '-': //; \
+      s/go-yaml load error in [a-z]+ at L([0-9]+)\.C([0-9]+)/line \1, column \2/; q" \
       "$work/error") (quote a value that holds ': ' or ' #')"
     return
   fi

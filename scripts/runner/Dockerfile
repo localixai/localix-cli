@@ -1,5 +1,5 @@
 # The image of the project's CI runners (README.md here): Ubuntu 24.04 as ubuntu-latest, stable
-# Rust with the checks' components, sccache, gh, Node 22 with npm (a job's tools call npm even when
+# Rust with the checks' components, sccache, gh, Node 24 with npm (a job's tools call npm even when
 # it sets up only Bun: attw packs with it), shellcheck, and the Actions runner, each download
 # checked against its checksum, and the libraries the runner's .NET needs (libicu, Kerberos, LTTng,
 # zlib).
@@ -9,12 +9,12 @@
 FROM ubuntu:24.04
 
 ARG WITH_DOCKER=0
-ARG RUNNER_VERSION=2.338.2
-ARG RUNNER_SHA256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40
-ARG NODE_VERSION=22.23.5
-ARG NODE_SHA256=cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8
-ARG SCCACHE_VERSION=0.10.0
-ARG SCCACHE_SHA256=1fbb35e135660d04a2d5e42b59c7874d39b3deb17de56330b25b713ec59f849b
+ARG RUNNER_VERSION=2.339.1
+ARG RUNNER_SHA256=54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
+ARG NODE_VERSION=24.24.0
+ARG NODE_SHA256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
+ARG SCCACHE_VERSION=0.22.0
+ARG SCCACHE_SHA256=4b3f16ecc0fb2062961848ec79443fe1a925be80b9d1f9a6985a4fbd839e357c
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends \

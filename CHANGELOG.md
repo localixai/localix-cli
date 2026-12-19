@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **A fresh model catalog.** The built-in catalog is models.dev's of 2026-12-19: each popular
+  provider's newest models llx can work with, the ones of a month ago that newer ones replaced
+  left to the hourly refresh.
+- **The image is on Debian 13.** `ghcr.io/localixai/localix-cli` is built on `debian:trixie-slim`
+  (glibc 2.41, OpenSSL 3.5, git 2.47, jq 1.7) instead of Debian 12.
+- **Dependencies brought up to date.** The crates within their versions (`cargo update`), the
+  lab's flowschema at its newest revision, the site on TypeScript 7 and Vite 8.4, the MCP
+  conformance suite at its release 0.2.0, the workflows' actions (Node 24, wrangler-action 4),
+  and the linters the checks pin (shellcheck 0.12.0, yq 4.55.1, jq 1.8.2). The newer shellcheck
+  found a race in the workflow that re-runs jobs no runner took: under `pipefail`, `grep -q`
+  leaving early could fail the `gh api` before it, so a run that was missing a runner was left
+  as it was. The annotations are now read whole first.
 - **One line everywhere: "A lightweight, high-performance coding agent for your terminal,
   editor and CI".** The README, the site, `llx --help`, the crate, the skill, the plugin's
   marketplace entry and the npm package say it. The README now opens with what llx costs to

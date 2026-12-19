@@ -97,7 +97,7 @@ fn openai_is_called_over_responses_signed_in_or_with_a_key() {
     let ids: Vec<String> = (Provider::openai().models().into_iter())
         .map(|m| m.id)
         .collect();
-    assert!(ids.contains(&"gpt-5.3-codex".to_string()), "{ids:?}");
+    assert!(ids.contains(&"gpt-5.4".to_string()), "{ids:?}");
     assert!(ids.contains(&"gpt-6.1-sol".to_string()), "{ids:?}");
     assert_eq!(
         Provider::openai()

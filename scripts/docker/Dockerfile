@@ -1,7 +1,7 @@
 # CI's Linux runner, as near as a container gets (scripts/ci-docker): Ubuntu 24.04, which is
 # ubuntu-latest; the jobs run as `runner`, a user with passwordless sudo, as GitHub's do (root
 # could never drop its privileges, which the action's tests check for real); stable Rust with the
-# jobs' components; Node 22 for the site job; CI's cargo settings.
+# jobs' components; Node 24 for the site job; CI's cargo settings.
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -10,11 +10,11 @@ RUN apt-get update -q \
     build-essential ca-certificates curl git jq libssl-dev perl pkg-config python3 sudo xz-utils \
   && rm -rf /var/lib/apt/lists/*
 
-# The release's own checksum, from nodejs.org/dist/v22.20.0/SHASUMS256.txt.
-ARG NODE=22.20.0
+# The release's own checksum, from nodejs.org/dist/v24.24.0/SHASUMS256.txt.
+ARG NODE=24.24.0
 RUN case "$(uname -m)" in \
-      x86_64) arch=x64 sum=00bbd05e306ea68b6e13e17360d0e2f680b493ef95f2fea1c4296ff7437530bc ;; \
-      aarch64) arch=arm64 sum=06907b9c088ce62305bc1530e5c1ae1510245114645768f7750c349c5b6fe667 ;; \
+      x86_64) arch=x64 sum=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17 ;; \
+      aarch64) arch=arm64 sum=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31 ;; \
     esac \
   && curl -fsSL -o /tmp/node.tar.xz "https://nodejs.org/dist/v$NODE/node-v$NODE-linux-$arch.tar.xz" \
   && echo "$sum  /tmp/node.tar.xz" | sha256sum -c - \

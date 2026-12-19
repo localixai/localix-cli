@@ -9,7 +9,7 @@ contributors"). The site's deployment and the release's Linux x64 steps run here
 builds stay on GitHub's machines, where the targets are: macOS, ARM, and Ubuntu 22.04 for an older
 glibc, and the container images until these runners have Docker.
 
-- `Dockerfile`: the image (Ubuntu 24.04, stable Rust, sccache, gh, Node 22 with npm, shellcheck, the
+- `Dockerfile`: the image (Ubuntu 24.04, stable Rust, sccache, gh, Node 24 with npm, shellcheck, the
   Actions runner).
 - `entrypoint.sh`: registers an ephemeral runner and takes one job; the access token never
   reaches the job.

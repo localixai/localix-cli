@@ -180,13 +180,13 @@ ratatui = { version = "0.30.2", default-features = false, features = ["crossterm
 unicode-width = "0.2"
 # Tests of what the terminal shows (dev only): snapshots, and a terminal emulator the tests draw
 # into.
-insta = "1.46"
+insta = "1.49"
 vt100 = "0.18"
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 # What `--schema` is checked by: the lab's library, taken at a pinned revision of its repository
 # (ARCHITECTURE.md P8). It brings `regex-lite`, its fallback for a pattern its automaton cannot
 # take.
-flowschema = { git = "https://github.com/localixai/flowschema", rev = "2294e937c57620b3a5395fb272ecafb000630650" }
+flowschema = { git = "https://github.com/localixai/flowschema", rev = "fcd1601011f7383bf1e9822fe65ea95570e09702" }
 # What reads the Markdown a model writes into the tree the interface draws: the lab's library
 # (ARCHITECTURE.md L7), its Rust crate, taken at a release's tag (`rust-v<version>`). No
 # dependency of its own.
@@ -194,7 +194,7 @@ flowdown = { git = "https://github.com/localixai/flowdown", tag = "rust-v0.3.1" 
 # The components an answer holds (Generative Markdown), worked as the lab's npm package works them:
 # their state, expressions and what a press does (L7). From flowdown's repository, at its tag.
 flowdown-widgets = { git = "https://github.com/localixai/flowdown", tag = "rust-v0.3.1" }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 # What makes the MCP types from the specification's own `schema.json` (`packages/tools/build.rs`):
 # the lab's library and its Rust target, at a release's tag, used at build time only. No
 # dependency of their own.
@@ -204,7 +204,7 @@ flowapi-rust = { git = "https://github.com/localixai/flowapi", tag = "v0.5.0" }
 log = "0.4"
 # Already in the tree through ureq's gzip: the built-in model catalog, kept deflated.
 miniz_oxide = "0.9.1"
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 # models.dev's files, read by the catalog's build script alone: none of it reaches the binary.
 toml = "1.2"
 # The OS's TLS and its trust store (`RootCerts::PlatformVerifier`, the kit's one agent): not

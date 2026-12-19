@@ -5,10 +5,10 @@
 # image, so a job installs nothing:
 #   image: ghcr.io/localixai/localix-cli:<version>
 # The build context holds `llx`, unpacked from localix-cli-<target>.tar.gz.
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 
 RUN apt-get update -q \
-  && apt-get install -y -q --no-install-recommends ca-certificates curl git jq libssl3 openssh-client \
+  && apt-get install -y -q --no-install-recommends ca-certificates curl git jq libssl3t64 openssh-client \
   && rm -rf /var/lib/apt/lists/*
 
 COPY llx /usr/local/bin/llx

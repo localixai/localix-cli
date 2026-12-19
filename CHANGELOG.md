@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **One line everywhere: "A lightweight, high-performance coding agent for your terminal,
+  editor and CI".** The README, the site, `llx --help`, the crate, the skill, the plugin's
+  marketplace entry and the npm package say it. The README now opens with what llx costs to
+  start and to keep, beside other agents, what each more agent costs, and how it reviews pull
+  and merge requests in CI.
+- **Two benchmarks of weight.** `benchmark/footprint.py` starts each agent in a pseudo-terminal
+  and measures when typing shows, the memory its start left running and its size on disk;
+  `benchmark/agents_memory.py` measures what each more agent adds to llx, with a stand-in model
+  and no key.
 - **A monitor's check keeps all it printed.** A check whose exit was noticed only once its
   interval had passed lost the lines it wrote that were not read yet; all of them are now
   told with its exit.

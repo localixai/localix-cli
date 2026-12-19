@@ -9,13 +9,14 @@ export function Hero() {
     <section className="hero wrap">
       <div className="hero-copy">
         <h1>
-          A <span className="hero-chip">lightweight</span> coding agent for your terminal, editor and
-          CI
+          A <span className="hero-chip">lightweight</span>, high-performance coding agent for your
+          terminal, editor and CI
         </h1>
         <p className="lede">
-          One Rust binary under 4 MB. Run <code>llx</code> in a terminal, connect your editor with{' '}
-          <code>llx acp</code>, or get a structured answer and an exit code in CI with <code>llx exec</code>.
-          Use your own model, a provider key or a ChatGPT sign-in.
+          One Rust binary under 4 MB, ready to type in 17 ms with 24 MB at rest, and about 1 MB for each
+          more agent. Run <code>llx</code> in a terminal, connect your editor with <code>llx acp</code>, or
+          review pull and merge requests in CI with <code>llx exec</code>. Use your own model, a provider
+          key or a ChatGPT sign-in.
         </p>
         <InstallCommand tabs={INSTALL} />
         <p className="hero-under">

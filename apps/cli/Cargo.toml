@@ -1,6 +1,6 @@
 [package]
 name = "localix-cli"
-description = "A lightweight coding agent for your terminal, editor and CI"
+description = "A lightweight, high-performance coding agent for your terminal, editor and CI"
 homepage = "https://cli.localix.ai"
 repository = "https://github.com/localixai/localix-cli"
 keywords = ["agent", "agent-runtime", "coding-agent", "cli", "llm"]

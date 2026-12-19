@@ -1,6 +1,6 @@
 # llx
 
-> llx is a lightweight coding agent for your terminal, editor and CI, one binary under 4 MB.
+> llx is a lightweight, high-performance coding agent for your terminal, editor and CI, one binary under 4 MB.
 > `llx exec` runs one task and ends with the model's answer, and with `--schema` data matching
 > your JSON Schema, with an exit code and `--json` events as a contract. The same binary is a
 > minimal agent at the terminal (`llx`, five tools: `bash`, `apply_patch`, `ask`, `agents`,

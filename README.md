@@ -8,11 +8,11 @@
 <h1 align="center">Localix CLI</h1>
 
 <p align="center">
-  <strong>A lightweight coding agent for your terminal, editor and CI</strong>
+  <strong>A lightweight, high-performance coding agent for your terminal, editor and CI</strong>
 </p>
 
 <p align="center">
-  One Rust binary under 4 MB. Run it in your terminal, connect it to your editor over ACP, or run bounded tasks in CI. Use a ChatGPT sign-in, OpenRouter, your own key or a local model.
+  One Rust binary under 4 MB: ready to type in 17 ms, 24 MB at rest, about 1 MB for each more agent. Run many agents at once on the machine you have, sandboxed by default, and put the same binary in a CI job or a pod to review pull and merge requests and answer in the thread. Use a ChatGPT sign-in, OpenRouter, your own key or a local model.
 </p>
 
 <p align="center">
@@ -25,11 +25,11 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#measured">Measured</a> ·
+  <a href="#many-agents-at-once">Many agents</a> ·
+  <a href="#in-ci-and-code-review">In CI</a> ·
   <a href="#at-your-terminal">At your terminal</a> ·
-  <a href="#measured-beside-claude-code">Measured</a> ·
-  <a href="#in-ci-and-scripts">In CI</a> ·
   <a href="#in-your-editor">In your editor</a> ·
-  <a href="#in-other-agents">In other agents</a> ·
   <a href="#documentation">Docs</a> ·
   <a href="https://cli.localix.ai">cli.localix.ai</a>
 </p>
@@ -89,11 +89,95 @@ the median test fails, fix it
 
 llx is a model in a loop over five tools: `bash`, `apply_patch`, `ask`, `agents` and `jobs`. It reads, searches and runs your checks through the shell, and changes files with patches.
 
-- **Fast and small.** One Rust binary under 4 MB. On the larger task [below](#measured-beside-claude-code) it finished in 60% of the time for a ninth of the cost.
+- **Fast and small.** One Rust binary under 4 MB, ready to type in 17 ms and 24 MB at rest: 4 to 167 times faster to start than the agents [measured beside it](#measured), on a fourth to a thirty-seventh of their memory. On the larger task there it finished in 60% of Claude Code's time for a ninth of the cost.
+- **Many agents, one process.** Agents run in parallel as threads of the one `llx`, about 1 MB each, and start from the conversation the provider has already cached ([many agents](#many-agents-at-once)).
+- **Sandboxed by default.** Commands run in the system's sandbox, which writes only inside your project (never its `.git`) and opens no network. What must reach further is asked first, for every agent alike ([modes and trust](docs/modes.md)).
+- **Made for CI too.** The same binary reviews pull and merge requests, answers `@llx` in a thread and fixes what it is asked to, in GitHub Actions, GitLab CI or any container, with your key kept from the commands it runs ([in CI](#in-ci-and-code-review)).
 - **Any model.** 1,000+ models from 200+ providers, and the ones on your own machine; `/model` lists every one you are signed in to ([models](MODELS.md)).
-- **Sandboxed by default.** Commands run in the system's sandbox, which writes only inside your project (never its `.git`) and opens no network. What must reach further is asked first ([modes and trust](docs/modes.md)).
 - **Answers you can read.** Code under its file's name, a diff in green and red, tables, steps and formulas, drawn in the terminal with no markup left over, and drawn as the model writes them: the first words show within a moment, not when the answer ends.
 - **Saved.** Every run is a session: `llx -c` goes on with the newest one here, `llx sessions` lists them and `llx resume ID` opens one ([sessions](docs/usage.md#sessions)).
+
+## Measured
+
+### Start and weight
+
+Each agent started in a terminal as you start it, ten times, with no prompt: when what you type shows on screen, the memory its start leaves running, and its files on disk. The median of ten launches on one machine (Apple M5, macOS 26), 2026-12-19; no model is called.
+
+| Agent | Ready to type | Memory at rest | On disk |
+| :-- | --: | --: | --: |
+| **llx 0.10.0** | **17 ms** | **24 MB** | **3.6 MB** |
+| Codex CLI 0.179.0 | 75 ms · 4.5× | 93 MB¹ · 3.9× | 385 MB · 107× |
+| Claude Code 2.1.353 | 257 ms · 15× | 183 MB · 7.6× | 337 MB · 94× |
+| pi 0.74.0 | 419 ms · 25× | 201 MB · 8.3× | 140 MB² · 39× |
+| GitHub Copilot CLI 1.0.129 | 461 ms · 27× | 325 MB · 13× | 192 MB · 53× |
+| OpenCode 1.19.5 | 2,824 ms · 167× | 885 MB · 37× | 361 MB · 100× |
+
+<sub>¹ Plus its `app-server` daemon, already running here: 283 MB. ² Plus Node.js. "On disk" is the binary, or the npm package with its dependencies. Copilot CLI ran in a folder it trusts, where llx measured the same (15 ms, 24 MB). Gemini CLI is left out: its sign-in failed on this machine. Every run is in [benchmark/weight](benchmark/weight/README.md), and `uv run --with pyte benchmark/weight/footprint.py` repeats it with the agents on your `PATH`.</sub>
+
+### Each more agent
+
+With a stand-in model that has llx start agents, each running a command, `llx exec` held:
+
+| Agents working | llx's memory | Each agent |
+| --: | --: | --: |
+| 0 | 9.4 MB | |
+| 1 | 10.5 MB | 1.1 MB |
+| 3 | 12.1 MB | 0.9 MB |
+| 6 | 13.0 MB | 0.6 MB |
+
+<sub>The stand-in's conversations are a few lines; a real agent adds what its conversation holds. `python3 benchmark/weight/agents_memory.py` repeats it, with no key.</sub>
+
+### A task, beside Claude Code
+
+The same task, the same model, the same Anthropic key, started in the same minute; the tests that score a run were written before it.
+
+| Task | Model | Agent | Solved | Time | Turns | Cost |
+| :-- | :-- | :-- | --: | --: | --: | --: |
+| evalkit, 238&nbsp;tests | Haiku&nbsp;5.5 | **llx** | 238&nbsp;of&nbsp;238 | **286&nbsp;s** | 14 | **$0.050** |
+| | | Claude&nbsp;Code&nbsp;2.1.321 | 238&nbsp;of&nbsp;238 | 478&nbsp;s | 25 | $0.46 |
+| shopkit, 69&nbsp;tests | Haiku&nbsp;5.5 | **llx** | 69&nbsp;of&nbsp;69 | 69&nbsp;s | 5 | $0.012 |
+| | | Claude&nbsp;Code&nbsp;2.1.321 | 69&nbsp;of&nbsp;69 | 67&nbsp;s | 4 | $0.011 |
+
+One run of each agent, on one machine: a measurement, not a law. Every run's log, code and test output are in [benchmark/](benchmark/README.md), the slower runs too ([history](benchmark/HISTORY.md)); `bun benchmark/run.ts` repeats it on your key.
+
+## Many agents at once
+
+- **Agents in parallel.** Ask for parallel work and the model starts agents with its `agents` tool: each works on a thread of the one `llx`, up to six at a time, and its answer comes back to the main agent by itself. You watch them under the prompt and can stop one alone.
+- **They start where the cache is.** An agent starts as a fork of the conversation as it was last sent, so it reads nothing again and its first request begins with what the provider's prompt cache already holds. Or it starts fresh, with its task alone.
+- **Sessions side by side.** Up to eight sessions work in one project at once, each with agents of its own: <kbd>←</kbd> on an empty prompt lists them, and one that finishes in the background says so.
+- **One set of rules.** Every agent asks the same approvals, marked with its name, and runs its commands in the same sandbox. In an editor, they show as child sessions of the thread.
+
+[The `agents` tool](docs/tools.md#agents) · [Several sessions](docs/usage.md#several-sessions)
+
+## In CI and code review
+
+The same binary is a CI agent. `llx exec` gives it one task and ends with an answer, in the shape a JSON Schema defines if you pass one, and an exit code your pipeline can branch on (0 done, 1 no data, 2 out of turns, time or budget, 3 error). It works through `bash` with `gh`, `git` and your project's tools: no MCP server and no built-in prompt, so the same task runs anywhere there is a shell.
+
+- **Where it runs.** The GitHub Action `localixai/localix-cli@v0`; the image `ghcr.io/localixai/localix-cli` (Linux x86_64 and arm64, with `git`, `jq` and `curl`) in a GitLab job, a Kubernetes pod or any container; the install script on any other runner. Starting it costs a 2 MB download and milliseconds.
+- **Review every pull request.** It explores the merged tree, runs what it needs to confirm a problem, and posts inline comments with one summary it keeps up to date ([review.yml](examples/github/review.yml)).
+- **`@llx` in any thread.** It answers in the thread; asked for a change, it edits the code, runs the tests and pushes to the pull request's branch, or opens a draft pull request for an issue ([llx.yml](examples/github/llx.yml)).
+- **GitLab merge requests.** One job reviews the change with no write token, a second posts the note on the merge request ([GitLab](docs/ci.md#gitlab)).
+- **And more.** Issue triage, a failed run explained, a pull request described, release notes, a weekly audit, a Jira item turned into a draft pull request ([examples](examples/README.md)).
+- **Your key stays in llx.** It is removed from every command's variables, llx cannot be read by another process of its user on Linux, and on a hosted Linux runner the action drops `sudo` and Docker's group before llx starts. The job that posts holds no model key ([the two-job pattern](docs/ci.md#the-two-job-pattern)).
+
+```yaml
+# a step of a job, after actions/checkout
+- uses: localixai/localix-cli@v0
+  id: llx
+  env:
+    OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+    GH_TOKEN: ${{ github.token }} # read-only in this job; a second job posts the answer
+    PR: ${{ github.event.pull_request.number }}
+  with:
+    model: anthropic/claude-haiku-5.5
+    allow: bash
+    schema: '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}'
+    prompt: |
+      Review pull request #$PR with gh and git. Run something to confirm a problem
+      before you report it.
+```
+
+The action, keys, limits and GitLab: [CI](docs/ci.md). Exit codes and the `--json` events: [Reference](docs/reference.md). Beside other agents' actions: [Compared](docs/compare.md).
 
 ## At your terminal
 
@@ -170,42 +254,6 @@ llx exec --plugin-dir ./lint-policy "Fix the failing test"
   tool call carry the specification's portable profile, so one hook works across agents.
 
 What does not conform is skipped and reported on stderr and in the log, and the rest loads.
-
-## Measured beside Claude Code
-
-The same task, the same model, the same Anthropic key, started in the same minute; the tests that score a run were written before it.
-
-| Task | Model | Agent | Solved | Time | Turns | Cost |
-| :-- | :-- | :-- | --: | --: | --: | --: |
-| evalkit, 238&nbsp;tests | Haiku&nbsp;5.5 | **llx** | 238&nbsp;of&nbsp;238 | **286&nbsp;s** | 14 | **$0.050** |
-| | | Claude&nbsp;Code&nbsp;2.1.321 | 238&nbsp;of&nbsp;238 | 478&nbsp;s | 25 | $0.46 |
-| shopkit, 69&nbsp;tests | Haiku&nbsp;5.5 | **llx** | 69&nbsp;of&nbsp;69 | 69&nbsp;s | 5 | $0.012 |
-| | | Claude&nbsp;Code&nbsp;2.1.321 | 69&nbsp;of&nbsp;69 | 67&nbsp;s | 4 | $0.011 |
-
-One run of each agent, on one machine: a measurement, not a law. Every run's log, code and test output are in [benchmark/](benchmark/README.md), the slower runs too ([history](benchmark/HISTORY.md)); `bun benchmark/run.ts` repeats it on your key.
-
-## In CI and scripts
-
-`llx exec` is the same agent given one task: it ends with an answer, in the shape a JSON Schema defines if you pass one, and an exit code your pipeline can branch on (0 done, 1 no data, 2 out of turns, time or budget, 3 error). It works through `bash` with `gh`, `git` and your project's tools, with no MCP server and no built-in prompt, so the same task runs on GitHub, GitLab or any runner with a shell.
-
-```yaml
-# a step of a job, after actions/checkout
-- uses: localixai/localix-cli@v0
-  id: llx
-  env:
-    OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-    GH_TOKEN: ${{ github.token }} # read-only in this job; a second job posts the answer
-    PR: ${{ github.event.pull_request.number }}
-  with:
-    model: anthropic/claude-haiku-5.5
-    allow: bash
-    schema: '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}'
-    prompt: |
-      Review pull request #$PR with gh and git. Run something to confirm a problem
-      before you report it.
-```
-
-Ready-made workflows, each run for real: a [pull request review](examples/github/review.yml), [`@llx` in any thread](examples/github/llx.yml), [issue triage](examples/github/triage.yml), [a failed run explained](examples/github/ci-failure.yml) and [more](examples/README.md). The action, the two-job pattern, keys, limits and GitLab: [CI](docs/ci.md). Exit codes and the `--json` events: [Reference](docs/reference.md).
 
 ## In other agents
 

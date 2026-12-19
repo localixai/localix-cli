@@ -1,7 +1,7 @@
 {
   "name": "@localix-ai/llx",
   "version": "@VERSION@",
-  "description": "llx, a lightweight coding agent for the terminal, ACP editors and CI: any provider and model, one small binary.",
+  "description": "llx, a lightweight, high-performance coding agent for the terminal, ACP editors and CI: any provider and model, one small binary.",
   "keywords": [
     "llx",
     "coding-agent",

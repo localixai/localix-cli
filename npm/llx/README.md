@@ -1,6 +1,6 @@
 # llx
 
-llx is a lightweight coding agent for the terminal, ACP editors and CI. It works with any
+llx is a lightweight, high-performance coding agent for the terminal, ACP editors and CI. It works with any
 provider and model: a ChatGPT sign-in, OpenRouter, a key for any of 200+ providers, or a model on
 your own machine.
 

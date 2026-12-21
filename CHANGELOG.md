@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.12.0
+
 - **A session is ready to type in under 10 ms.** Two things stood between a start and its
   prompt. The model catalog a refresh keeps (hundreds of providers, megabytes) was read whole at
   every start: it is now kept as one JSON document with a provider on each line, and a start

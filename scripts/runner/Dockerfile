@@ -1,5 +1,6 @@
 # The image of the project's CI runners (README.md here): Ubuntu 24.04 as ubuntu-latest, stable
-# Rust with the checks' components, sccache, gh, Node 24 with npm (a job's tools call npm even when
+# Rust with the checks' components, sccache, gh, file and ssh-keygen (a release checks its executables
+# and signs its sums with them), Node 24 with npm (a job's tools call npm even when
 # it sets up only Bun: attw packs with it), shellcheck, and the Actions runner, each download
 # checked against its checksum, and the libraries the runner's .NET needs (libicu, Kerberos, LTTng,
 # zlib).
@@ -18,8 +19,8 @@ ARG SCCACHE_SHA256=4b3f16ecc0fb2062961848ec79443fe1a925be80b9d1f9a6985a4fbd839e3
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends \
-      build-essential ca-certificates curl git jq libssl-dev perl pkg-config python3 ripgrep \
-      shellcheck sudo unzip xz-utils zip \
+      build-essential ca-certificates curl file git jq libssl-dev openssh-client perl pkg-config \
+      python3 ripgrep shellcheck sudo unzip xz-utils zip \
       libicu74 libkrb5-3 liblttng-ust1t64 zlib1g \
     && install -d -m 0755 /etc/apt/keyrings \
     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/gh.gpg \

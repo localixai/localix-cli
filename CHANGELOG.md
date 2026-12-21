@@ -2,6 +2,64 @@
 
 ## Unreleased
 
+- **A session is ready to type in under 10 ms.** Two things stood between a start and its
+  prompt. The model catalog a refresh keeps (hundreds of providers, megabytes) was read whole at
+  every start: it is now kept as one JSON document with a provider on each line, and a start
+  reads only the provider it asks for. A copy an earlier llx kept still reads, and is fetched
+  once more to be kept so. And the repository's state, asked of git for the model's context, is
+  now gathered where the agent is built, after the session's prompt is drawn: in a large tree
+  git takes seconds, and a person types while it answers. Measured on an Apple M5: 9.5 ms to
+  ready, where 0.11.1 took 26 ms and 0.10.0 19 ms the same day.
+- **The measurements are those of 2026-12-21**, seven agents side by side
+  (`benchmark/weight/2026-12-21.json`, the README's "Measured"). `benchmark/weight/footprint.py`
+  no longer stops at an agent that sends a private status report.
+- **The decision model no longer judges answers.** After the model answers, the task ends with
+  that answer: the second look that could send it on with a line of its own (at most twice a
+  task) is removed. The decision model still picks the reasoning level under `--reasoning auto`;
+  `--no-advice` turns that off.
+- **The model is told the repository's state.** A session's context now holds its branch, what
+  changed in the working tree (`git status --short`, at most 20 rows) and its last five commits,
+  as the session began, so the model starts where the work is instead of spending turns finding
+  it out. Outside git nothing is said. The context also says whether `rg` is installed, so a
+  search is not tried first with a program the machine lacks.
+- **The prompt rewritten around what done means.** Shorter, in sections (scope, work, calls,
+  verification, messages, context). The stated requirements define done, exactly as stated; a
+  limit is a target, not something to optimise past; being able to run an operation does not
+  make it part of the task (history, existing work and files stay as they are unless the goal
+  names the step; where a goal could be read as wanting one, the part that can be undone is done
+  and the rest is left to the user); a small experiment settles a question before long thought does; the result is checked
+  the way it will be used, in its final state; and once every requirement is verified the task
+  ends, with a short report that names files rather than repeating them. The calls to persist
+  whatever the cost, and the update every minute, are gone.
+- **Tool descriptions say less and show more.** `apply_patch` opens with a whole example patch;
+  `bash` says to ask for the part of an output that is needed, that a check piped into a filter
+  reports the filter's exit code, and that a job ends with the session, so a service meant to
+  stay up after the task is started detached in an ordinary command; `jobs` says there is no
+  action to wait; `agents` is a third shorter. The context's rules add that what may run is not
+  what the task is, and a repository whose log does not answer in time no longer reads as one
+  with no commit.
+- **Components are taught only when asked for.** With no `widgets` in `settings.json`, the model
+  is now taught flowdown's Markdown forms alone, not every component's tags (a long part of every
+  request's prompt). `"widgets": true` teaches all of them, a list the sections it names.
+- **OpenRouter's providers chosen in settings.** `"openrouter": {"provider": {...}}` in
+  `settings.json` is sent as OpenRouter's routing object with every request of the main model
+  (`only`, `order`, `ignore`, `allow_fallbacks`, `sort`…), so a run can stay on one provider, its
+  prices and its prompt cache. Other hosts and the decision model are not sent it.
+- **A host at a provider's address keeps what the settings say of its models.** A `hosts` entry
+  at OpenRouter's address (or another catalog provider's) takes its `context`, `output` and
+  `"reasoning": true` over the catalog's, so `--reasoning` works for a model the catalog on a new
+  machine does not know yet.
+- **ATIF-v1.6 trajectory export and custom-host reasoning/output.** `llx exec --atif FILE` writes
+  an ATIF-v1.6 trajectory (`trajectory.json`) atomically after every step (including reasoning
+  content and its token count, tool calls, observations, compaction and `subagent_trajectories`), with the
+  system prompt and tools the model was given, every line the loop told it, how each reply ended
+  (`stop_reason`), the provider that served it, and how the run ended (`termination`). Custom OpenAI-compatible
+  hosts in `settings.json` (`hosts` / `local`) now accept `"reasoning": true` to enable
+  `reasoning_effort` levels on unknown models. A host's `output` is its models' longest reply,
+  bounded like any model's by the level (32,000 tokens, 64,000 at the deepest levels): a proxy
+  that names most of the window would otherwise let a reply outlast the request's time. A
+  trajectory that cannot be written where `--atif` says is refused before any model is called,
+  and a step that fails to write later is said in the log.
 - **Claude Code plugin and packaging tightened.** Narrowed `skills/llx/SKILL.md` `allowed-tools`
   to local diagnostic checks (`--help`, `doctor`, `decide --check`) so calls that send code or
   text to a model (`llx exec`, `llx decide`) go through Claude Code's normal permission prompt.

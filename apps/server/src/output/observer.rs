@@ -2,8 +2,8 @@
 //! The interface is told each as an event; so is the trace, which the interface's code draws.
 
 use agent::observer::Observer;
-use contracts::chat::{ToolCall, Usage, Words};
-use contracts::tool::{ToolError, ToolOutput};
+use contracts::chat::{Ending, ToolCall, Usage, Words};
+use contracts::tool::{ToolError, ToolOutput, ToolSpec};
 use std::fmt::Write as _;
 
 use super::{Output, human, json, logged};
@@ -16,6 +16,18 @@ use protocol::Event;
 impl Observer for Output {
     fn words(&self) -> &dyn Words {
         self
+    }
+
+    fn offered(&self, system: &str, context: &str, tools: &[ToolSpec]) {
+        self.recorded_offered("", system, context, tools);
+    }
+
+    fn told(&self, text: &str) {
+        self.recorded_told("", text);
+    }
+
+    fn ended(&self, ending: Ending) {
+        self.recorded_ended("", ending);
     }
 
     fn call(&self, call: &ToolCall) {
@@ -71,7 +83,7 @@ impl Observer for Output {
     // `--json` has no event for it: the events are a contract, changed only with the schema.
     fn said(&self, text: &str) {
         logged::said(&self.who(), text);
-        self.record("", || serde_json::json!({"kind": "said", "text": text}));
+        self.recorded_said("", text);
         let said = Event::Answer(text.to_string());
         if let Some(ui) = &self.ui {
             return ui.send(said);
@@ -79,16 +91,13 @@ impl Observer for Output {
         self.draw(&said);
     }
 
+    fn thought(&self, text: &str) {
+        self.recorded_thought("", text);
+    }
+
     fn fitted(&self, report: &agent::history::Report) {
         let note = self.fitted_by("", report);
         self.note(&note);
-    }
-
-    fn advised(&self, said: &str) {
-        // The person reads the words; the model reads them in their tags.
-        let words = said.replace("<review>", "").replace("</review>", "");
-        log::info!("{}: advised: {words}", self.who());
-        self.note(&format!("✻ {words}\n"));
     }
 
     fn turn(&self, usage: &Usage) {
@@ -174,6 +183,9 @@ impl Output {
                 "ms": usage.millis,
             })
         });
+        if let Some(atif) = &self.atif {
+            atif.turn(agent, usage);
+        }
         self.spend(spent);
         // A new conversation's first request is no news.
         miss.filter(|miss| miss.cause != crate::spend::Cause::Cold)
@@ -201,11 +213,56 @@ impl Output {
             agent,
             || serde_json::json!({"kind": "elided", "stages": said}),
         );
+        if let Some(atif) = &self.atif {
+            atif.fitted(agent, &said);
+        }
         let whose = match agent {
             "" => String::new(),
             agent => format!(" ({agent})"),
         };
         format!("✻ The context neared the model's limit{whose}; elided to save it: {said}\n")
+    }
+
+    /// What `agent`'s model is given before its goal, for the ATIF trajectory.
+    pub(crate) fn recorded_offered(
+        &self,
+        agent: &str,
+        system: &str,
+        context: &str,
+        tools: &[ToolSpec],
+    ) {
+        if let Some(atif) = &self.atif {
+            atif.offered(agent, system, context, tools);
+        }
+    }
+
+    /// What the run told `agent`'s model between turns, for the ATIF trajectory.
+    pub(crate) fn recorded_told(&self, agent: &str, text: &str) {
+        if let Some(atif) = &self.atif {
+            atif.told(agent, text);
+        }
+    }
+
+    /// How `agent`'s last reply ended, for the ATIF trajectory.
+    pub(crate) fn recorded_ended(&self, agent: &str, ending: Ending) {
+        if let Some(atif) = &self.atif {
+            atif.ended(agent, ending);
+        }
+    }
+
+    /// Reasoning text of `agent`'s turn, for the ATIF trajectory.
+    pub(crate) fn recorded_thought(&self, agent: &str, text: &str) {
+        if let Some(atif) = &self.atif {
+            atif.thought(agent, text);
+        }
+    }
+
+    /// Words `agent` said in a turn, in the record and ATIF trajectory.
+    pub(crate) fn recorded_said(&self, agent: &str, text: &str) {
+        self.record(agent, || serde_json::json!({"kind": "said", "text": text}));
+        if let Some(atif) = &self.atif {
+            atif.said(agent, text);
+        }
     }
 
     /// A call of `agent`'s in the record, its arguments as the model wrote them.
@@ -215,6 +272,9 @@ impl Output {
                 "kind": "call", "id": call.id, "name": call.name, "arguments": call.arguments,
             })
         });
+        if let Some(atif) = &self.atif {
+            atif.call(agent, call);
+        }
     }
 
     /// What a call of `agent`'s came to in the record, whole, as the model read it.
@@ -234,5 +294,8 @@ impl Output {
                 "failed": failed,
             })
         });
+        if let Some(atif) = &self.atif {
+            atif.result(agent, call, outcome);
+        }
     }
 }

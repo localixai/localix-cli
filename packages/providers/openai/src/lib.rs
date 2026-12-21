@@ -6,6 +6,9 @@
 //!
 //! It knows nothing of the app that uses it beyond the [`provider_kit::App`] it is given.
 
+// S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
+#![forbid(unsafe_code)]
+
 pub mod auth;
 pub mod responses;
 #[cfg(test)]

@@ -21,6 +21,7 @@ use crate::choice;
 use crate::cli::RunOptions;
 use crate::commands::sessions;
 use crate::compose::{Seat, Setup, Shared, compose, lane};
+use crate::context::late::Late;
 use crate::context::{self, Answer, Environment};
 use crate::desk;
 use crate::error::Failure;
@@ -79,7 +80,8 @@ const SESSION_TERMINAL: &str = "a session needs a terminal on stdin: run one tas
 `llx exec \"<task>\"` (or -p), or one more in a saved session with `llx exec resume`";
 const NO_INTERFACE: &str = "a session's interface cannot start at this terminal";
 const RUN_EXEC: &str = "run one task with `llx exec \"<task>\"` (or -p)";
-const ONE_TASK: &str = "--json, --schema and -o answer one task: run it with `llx exec` (or -p)";
+const ONE_TASK: &str =
+    "--json, --schema, -o and --atif answer one task: run it with `llx exec` (or -p)";
 const EXEC_PROMPT: &str = "exec runs one task: give it as the prompt, or `-` to read it from stdin";
 
 /// The work `kind` asks of `prompt`; stdin is read only for one task (a session's is the
@@ -103,7 +105,11 @@ fn session_allowed(
     options: &RunOptions,
     terminal: bool,
 ) -> Result<(), Failure> {
-    if options.json || options.schema.is_some() || options.output_last_message.is_some() {
+    if options.json
+        || options.schema.is_some()
+        || options.output_last_message.is_some()
+        || options.atif.is_some()
+    {
         return Err(Failure::Usage(ONE_TASK.into()));
     }
     if !terminal && options.once {
@@ -131,6 +137,11 @@ pub(crate) fn run(
     for path in &options.images {
         attach::read(path).map_err(|why| Failure::Usage(format!("--image {why}")))?;
     }
+    // The same of a trajectory asked for that cannot be kept.
+    if let Some(path) = &options.atif {
+        crate::output::atif::writable(path)
+            .map_err(|why| Failure::Usage(format!("--atif {why}")))?;
+    }
     if kind == Kind::Session {
         session_allowed(prompt, &options, std::io::stdin().is_terminal())?;
     }
@@ -149,24 +160,6 @@ pub(crate) fn run(
     // An interface draws a session's answers, and one task's on a terminal's stdout.
     let drawn = kind == Kind::Session
         || (std::io::stdout().is_terminal() && !options.json && options.schema.is_none());
-    let environment = Environment {
-        root: workspace.root(),
-        mode: &mode::describe(&mode, terminal, asks),
-        now: crate::clock::now(),
-        runtimes: &context::runtimes(&path),
-        answer: if drawn {
-            // A session's answers are worked in its interface; a task's are printed once.
-            Answer::Drawn(crate::components::from_settings(kind == Kind::Session))
-        } else {
-            Answer::Plain
-        },
-        skills: &skills,
-    };
-    let fresh = context::gather(&environment);
-    let context = match &resumed {
-        Some(session) => context::resumed(&fresh, session, workspace.root()),
-        None => fresh.clone(),
-    };
     let history = sessions::store();
     let mut session = resumed.unwrap_or_else(|| history.start());
     if session.workspace.is_empty() {
@@ -181,6 +174,34 @@ pub(crate) fn run(
         Work::One(task) => Ready::One(task),
         Work::Session(first) => Ready::Session(first, interface::in_process(&workspace, front)?),
     };
+    // The context is gathered where the agent is built, on the lane's thread, after the lane
+    // has told the interface it started: git's answers about the repository take tens of
+    // milliseconds, seconds in a large tree, and a person types while they come.
+    let (root, described) = (
+        workspace.root().to_path_buf(),
+        mode::describe(&mode, terminal, asks),
+    );
+    let now = crate::clock::now();
+    let answer = if drawn {
+        // A session's answers are worked in its interface; a task's are printed once.
+        Answer::Drawn(crate::components::from_settings(kind == Kind::Session))
+    } else {
+        Answer::Plain
+    };
+    let fresh = Late::new(move || {
+        let repository = context::repository::state(&root, context::REPOSITORY_WAIT);
+        context::gather(&Environment {
+            root: &root,
+            mode: &described,
+            now,
+            runtimes: &context::runtimes(&path),
+            answer,
+            skills: &skills,
+            repository: &repository,
+        })
+    });
+    // A session that goes on is told what it did before; a new one has done nothing.
+    let context = fresh.resumed(&session, workspace.root());
     let setup = Setup {
         options,
         choice,

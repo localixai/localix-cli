@@ -4,6 +4,9 @@
 //! cannot type a definition yet, the type is written by hand beside them (`elicitation`), and a
 //! test holds it to the same schemas.
 
+// S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
+#![forbid(unsafe_code)]
+
 mod elicitation;
 
 pub use elicitation::{

@@ -5,9 +5,7 @@
 //! prompt cache's key per conversation and its own name for the output limit.
 
 use contracts::catalog::Selection;
-use contracts::chat::{
-    Calling, Chat, ChatError, Completion, Ending, Message, Request, ToolCall, Usage,
-};
+use contracts::chat::{Calling, Chat, ChatError, Completion, Ending, Message, Request, ToolCall};
 use contracts::tool::{Image, Input, ToolSpec};
 use serde_json::{Value, json};
 
@@ -23,13 +21,20 @@ pub struct ChatModel {
     pub selection: Selection,
     /// How its level goes out where the host takes no `reasoning` object of OpenRouter's.
     pub switch: Switch,
+    /// OpenRouter's own routing object (`provider`: `only`, `order`, `allow_fallbacks`…), sent as
+    /// the person wrote it where the host is OpenRouter; another host would refuse the field.
+    pub routing: Option<Value>,
 }
 
 impl Chat for ChatModel {
     fn complete(&self, request: Request) -> Result<Completion, ChatError> {
         let selection = self.selection.or_at(request.effort);
         let model = &selection.model().id;
-        let body = body(self.client.wire(), &selection, &request, self.switch);
+        let mut body = body(self.client.wire(), &selection, &request, self.switch);
+        if let (Wire::OpenRouter, Some(routing)) = (self.client.wire(), &self.routing) {
+            // Cloned: the body is handed over whole, and the next request sends it again.
+            body["provider"] = routing.clone();
+        }
         let shown = |piece: Piece<'_>| match piece {
             Piece::More(text) => request.words.more(text),
             Piece::Thought(text) => request.words.thought(text),
@@ -107,23 +112,12 @@ fn read(value: &Value, model: &str, millis: u64) -> Result<Completion, ChatError
             "the host withheld the reply (content filter)".into(),
         ));
     }
-    let tokens = |pointer: &str| value.pointer(pointer).and_then(Value::as_u64).unwrap_or(0);
-    // The first place that says some: a host may say zero in one and the count in another.
-    let said = |places: &[&str]| (places.iter().map(|p| tokens(p)).find(|n| *n > 0)).unwrap_or(0);
     Ok(Completion {
         text,
         calls,
         carried: crate::carry::carried(message, model).into_iter().collect(),
         thought: readable(message),
-        usage: Usage {
-            model: value["model"].as_str().unwrap_or(model).to_string(),
-            cost: cost(value),
-            millis,
-            input_tokens: tokens("/usage/prompt_tokens"),
-            cached_tokens: said(&CACHE_READ),
-            written_tokens: said(&CACHE_WRITTEN),
-            output_tokens: tokens("/usage/completion_tokens"),
-        },
+        usage: crate::usage::read(value, model, millis),
         // `length`: the host's output limit stopped it, a call's arguments maybe midway.
         ending: match finish {
             Some("length") => Ending::Cut,
@@ -131,39 +125,6 @@ fn read(value: &Value, model: &str, millis: u64) -> Result<Completion, ChatError
         },
     })
 }
-
-/// What a reply cost: OpenRouter's charge, and on the person's own provider key (BYOK) what that
-/// provider charged too, which OpenRouter's `cost` leaves out.
-fn cost(value: &Value) -> f64 {
-    let at = |pointer: &str| {
-        value
-            .pointer(pointer)
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0)
-    };
-    let upstream = match value.pointer("/usage/is_byok") == Some(&Value::Bool(true)) {
-        true => at("/usage/cost_details/upstream_inference_cost"),
-        false => 0.0,
-    };
-    at("/usage/cost") + upstream
-}
-
-/// Where a host says what a request read from its prompt cache: where most do, at the top of the
-/// usage (Together's), as DeepSeek's own API does, as a relay passing on Anthropic's counts
-/// does, and in llama.cpp's own timings.
-const CACHE_READ: [&str; 5] = [
-    "/usage/prompt_tokens_details/cached_tokens",
-    "/usage/cached_tokens",
-    "/usage/prompt_cache_hit_tokens",
-    "/usage/cache_read_input_tokens",
-    "/timings/cache_n",
-];
-
-/// Where a host says what a request wrote to its prompt cache: OpenRouter's place, Anthropic's.
-const CACHE_WRITTEN: [&str; 2] = [
-    "/usage/prompt_tokens_details/cache_write_tokens",
-    "/usage/cache_creation_input_tokens",
-];
 
 /// The fields a host says its model's reasoning in, the first that holds some taken: a host may
 /// say it twice, in two of them.

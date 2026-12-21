@@ -18,6 +18,8 @@ pub struct Custom {
     pub context: u64,
     /// The most a reply writes; 0 for unsaid.
     pub output: u64,
+    /// Whether this host accepts `reasoning_effort` levels on unknown models.
+    pub reasoning: bool,
 }
 
 /// Whether the well-known hosts are looked for.
@@ -56,6 +58,7 @@ pub fn hosts(ollama_host: Option<&str>, known: Known, custom: &[Custom]) -> Vec<
             models: custom.models.clone(),
             context: custom.context,
             output: custom.output,
+            reasoning: custom.reasoning,
         });
     }
     hosts

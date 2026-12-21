@@ -3,6 +3,9 @@
 //! asks the person ([`Asked`]); the interface calls the server ([`Command`]) and answers
 //! ([`Reply`]). Every frame is one of [`ToClient`] or [`ToServer`], a value on a channel.
 
+// S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
+#![forbid(unsafe_code)]
+
 mod asked;
 mod command;
 mod event;

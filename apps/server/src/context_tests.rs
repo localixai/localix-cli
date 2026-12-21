@@ -12,7 +12,24 @@ fn environment(root: &Path) -> Environment<'_> {
         runtimes: &[],
         answer: Answer::Plain,
         skills: "",
+        repository: "",
     }
+}
+
+#[test]
+fn the_repositorys_state_comes_right_after_where_the_run_happens() {
+    let scratch = Scratch::new();
+    let said = gather(&Environment {
+        repository: "<repository>\nBranch: main\n</repository>",
+        ..environment(scratch.path())
+    });
+    let (place, repository, instructions) = (
+        said.find("</environment>").unwrap(),
+        said.find("<repository>").unwrap(),
+        said.find("No project instructions").unwrap(),
+    );
+    assert!(place < repository && repository < instructions, "{said}");
+    assert!(!gather(&environment(scratch.path())).contains("<repository>"));
 }
 
 #[test]
@@ -50,8 +67,9 @@ fn the_runtimes_on_the_path_are_named_in_a_fixed_order_and_only_those() {
     program("b", "python3", 0o755);
     // Not a program: no one can run it.
     program("b", "node", 0o644);
+    program("b", "rg", 0o755);
     let path = std::env::join_paths([scratch.path().join("a"), scratch.path().join("b")]).unwrap();
-    assert_eq!(runtimes(&path), ["python3", "bun"]);
+    assert_eq!(runtimes(&path), ["python3", "bun", "rg"]);
     assert!(runtimes(std::ffi::OsStr::new("")).is_empty());
 }
 
@@ -68,6 +86,22 @@ fn the_environment_names_the_runtimes_found_and_says_nothing_when_there_are_none
         describe(&found)
     );
     assert!(!describe(&environment(scratch.path())).contains("Runtimes"));
+}
+
+#[test]
+fn the_environment_says_how_to_search_by_whether_rg_is_there() {
+    let scratch = Scratch::new();
+    let with = describe(&Environment {
+        runtimes: &["python3", "rg"],
+        ..environment(scratch.path())
+    });
+    assert!(with.contains("\nSearch: `rg`"), "{with}");
+    assert!(!with.contains("python3, rg"), "{with}");
+    let without = describe(&environment(scratch.path()));
+    assert!(
+        without.contains("\nSearch: `grep` (`rg` is not installed)"),
+        "{without}"
+    );
 }
 
 #[test]

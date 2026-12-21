@@ -62,10 +62,14 @@ pub fn entry(host: &Host, id: &str, context: u64) -> ModelEntry {
         (0, Kind::Local, context) => (context / 4).min(REPLY),
         (own, ..) => own,
     };
+    let efforts = match host.reasoning {
+        true => Effort::ALL.to_vec(),
+        false => vec![],
+    };
     ModelEntry {
         id: id.to_string(),
         name: id.to_string(),
-        efforts: vec![],
+        efforts,
         default: Effort::Off,
         context,
         output,

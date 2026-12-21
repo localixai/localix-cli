@@ -17,7 +17,7 @@ pub enum Effort {
 }
 
 impl Effort {
-    const ALL: [Effort; 8] = [
+    pub const ALL: [Effort; 8] = [
         Effort::Off,
         Effort::Minimal,
         Effort::Low,

@@ -65,6 +65,7 @@ impl Provider {
                 return provider.keyed(host.key, selection, vars);
             }
             return Some(Box::new(openrouter::chat::ChatModel {
+                routing: None,
                 client: match host.kind {
                     local::Kind::Local => OpenRouter::local(&host.base, host.key, APP, &host.name),
                     local::Kind::Any => OpenRouter::at(&host.base, host.key, APP, &host.name),
@@ -108,6 +109,9 @@ impl Provider {
             client,
             selection,
             switch,
+            routing: (self.0 == "openrouter")
+                .then(super::openrouter_routing)
+                .flatten(),
         }))
     }
 

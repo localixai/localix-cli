@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use contracts::chat::{Completion, Ending, Message, TaskId, ToolCall, Usage};
 use contracts::inbox::Inbox;
-use contracts::tool::{Input, Salvaged, Tool, ToolError, ToolOutput};
+use contracts::tool::{Input, Salvaged, Tool, ToolError, ToolOutput, ToolSpec};
 use serde_json::{Value, json};
 
 use super::*;
@@ -1231,4 +1231,42 @@ fn each_requests_words_reach_the_observer_before_its_turn_ends() {
             "turn"
         ]
     );
+}
+
+/// What a trajectory needs beyond the turns: what the model was given, what the run told it
+/// between turns, and how each reply ended.
+#[derive(Default)]
+struct Told(Mutex<Vec<String>>);
+
+impl Observer for Told {
+    fn offered(&self, system: &str, _context: &str, tools: &[ToolSpec]) {
+        let names: Vec<&str> = tools.iter().map(|spec| spec.name.as_str()).collect();
+        let line = format!("offered {} {names:?}", !system.is_empty());
+        self.0.lock().unwrap().push(line);
+    }
+    fn told(&self, text: &str) {
+        self.0.lock().unwrap().push(format!("told {text}"));
+    }
+    fn ended(&self, ending: Ending) {
+        self.0.lock().unwrap().push(format!("ended {ending:?}"));
+    }
+}
+
+#[test]
+fn the_observer_sees_what_the_model_was_given_told_and_how_each_reply_ended() {
+    let chat = Scripted::new(vec![cut(None), done("Fixed.")]);
+    let echo = Echo::new(vec![]);
+    let told = Told::default();
+    agent(&chat, &[&echo], None, &told).run(None, "Fix it", &[]);
+    let events = told.0.lock().unwrap().clone();
+    assert_eq!(events[0], r#"offered true ["echo"]"#);
+    assert_eq!(events[1], "ended Cut");
+    // The nudge to go on, word for word as the model read it.
+    let sent = chat.sent.lock().unwrap();
+    let Some(Message::User(note)) = sent[1].0.last() else {
+        panic!("{:?}", sent[1].0)
+    };
+    assert_eq!(events[2], format!("told {note}"));
+    assert_eq!(events[3], "ended Whole");
+    assert_eq!(events.len(), 4);
 }

@@ -80,12 +80,16 @@ fn a_host_anywhere_keeps_its_kind_and_what_the_settings_say_of_its_models() {
         models: vec!["big".into()],
         context: 200_000,
         output: 16_000,
+        reasoning: true,
     }];
     let found = hosts(None, Known::Skipped, &custom);
     assert_eq!(bases(&found), [("work", "https://llm.work.example/api/v1")]);
     let work = &found[0];
     assert_eq!(work.kind, Kind::Any);
-    assert_eq!((work.context, work.output), (200_000, 16_000));
+    assert_eq!(
+        (work.context, work.output, work.reasoning),
+        (200_000, 16_000, true)
+    );
     assert_eq!(work.models, ["big"]);
     // The well-known ones are servers on this machine.
     let known = hosts(None, Known::Looked, &[]);

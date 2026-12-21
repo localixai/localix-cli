@@ -300,6 +300,26 @@ fn a_picture_that_cannot_be_attached_stops_before_any_model() {
 }
 
 #[test]
+fn a_trajectory_that_cannot_be_written_stops_before_any_model() {
+    // A run whose record was asked for and cannot be kept would be paid for and leave nothing:
+    // said at once, as a picture that cannot be attached is.
+    let home = Home::new();
+    let model = Model::start(vec![Reply::done("Done.")]);
+    let blocker = home.path().join("a-file");
+    std::fs::write(&blocker, "x").unwrap();
+    let under = blocker.join("trajectory.json");
+    let out = home.exec(
+        &model,
+        &["exec", "--atif", under.to_str().unwrap(), "x"],
+        "",
+    );
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(3), "{stderr}");
+    assert!(stderr.contains("--atif"), "{stderr}");
+    assert!(model.requests().is_empty(), "the model was asked");
+}
+
+#[test]
 fn the_time_limit_holds_while_the_task_waits_on_a_quiet_monitor() {
     let home = Home::new();
     let model = Model::start(vec![
@@ -713,4 +733,28 @@ fn a_server_on_this_machine_that_does_not_answer_is_said_so() {
         stderr.contains("box does not answer at http://127.0.0.1:1/v1: start it"),
         "{stderr}"
     );
+}
+
+#[test]
+fn openrouter_is_asked_for_the_providers_the_settings_name() {
+    let (home, model) = (Home::new(), one_command());
+    let provider = json!({"only": ["deepinfra/fp8"], "allow_fallbacks": false});
+    home.with_settings(&json!({"openrouter": {"provider": provider}}));
+    let out = home.exec(&model, &["exec", "-y", "check it"], "");
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    // OpenRouter's own routing object, as the person wrote it, on every request of the task.
+    let requests = model.requests();
+    assert!(requests.iter().all(|sent| sent["provider"] == provider));
+}
+
+#[test]
+fn a_host_anywhere_is_not_sent_openrouters_routing() {
+    let (home, model) = (Home::new(), one_command());
+    let host = json!({"name": "box", "url": model.base, "key": "sk-box"});
+    let provider = json!({"only": ["deepinfra"]});
+    home.with_settings(&json!({"hosts": [host], "openrouter": {"provider": provider}}));
+    let command = home.llx(&["exec", "-y", "--provider", "box", "check it"]);
+    let out = home.exec_command(command, "");
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(model.requests()[0].get("provider"), None);
 }

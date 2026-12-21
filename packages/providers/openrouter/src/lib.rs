@@ -4,6 +4,9 @@
 //! sign-in. The models themselves are the catalog's (`models`). It knows nothing of the app that
 //! uses it beyond the [`provider_kit::App`] it is given.
 
+// S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
+#![forbid(unsafe_code)]
+
 pub mod auth;
 mod carry;
 pub mod chat;
@@ -12,6 +15,7 @@ pub mod level;
 mod mend;
 mod stream;
 pub mod system_one;
+mod usage;
 
 /// How the provider is named to the person.
 pub const NAME: &str = "OpenRouter";

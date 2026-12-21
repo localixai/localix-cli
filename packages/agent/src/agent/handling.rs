@@ -34,27 +34,30 @@ pub(super) fn cut_off(cuts: &mut usize, run: &mut Run) -> bool {
     true
 }
 
-/// A reply cut off with no call goes on: what it said is already kept, and when it said nothing,
-/// what it thought is kept as its words. A host drops a reasoning that a user message follows, so
-/// the model would think it all through again, to be cut off again. Words alone: the reasoning's
-/// own parts, cut midway, may be refused when they go back.
-pub(super) fn go_on(completion: &Completion, run: &mut Run) {
-    let said = (completion.text.as_deref()).is_some_and(|text| !text.trim().is_empty());
-    let thought = (completion.thought.as_deref())
-        .map(str::trim)
-        .filter(|thought| !said && !thought.is_empty());
-    let note = match thought {
-        Some(thought) => {
-            run.conversation.push(Message::Assistant {
-                text: Some(thought.into()),
-                calls: vec![],
-                carried: vec![],
-            });
-            GO_ON_THINKING
-        }
-        None => GO_ON,
-    };
-    run.conversation.push(Message::User(note.into()));
+impl Agent<'_> {
+    /// A reply cut off with no call goes on: what it said is already kept, and when it said nothing,
+    /// what it thought is kept as its words. A host drops a reasoning that a user message follows, so
+    /// the model would think it all through again, to be cut off again. Words alone: the reasoning's
+    /// own parts, cut midway, may be refused when they go back.
+    /// The note to go on with reaches the model as the loop's own words (`Agent::note`).
+    pub(super) fn go_on(&self, completion: &Completion, run: &mut Run) {
+        let said = (completion.text.as_deref()).is_some_and(|text| !text.trim().is_empty());
+        let thought = (completion.thought.as_deref())
+            .map(str::trim)
+            .filter(|thought| !said && !thought.is_empty());
+        let note = match thought {
+            Some(thought) => {
+                run.conversation.push(Message::Assistant {
+                    text: Some(thought.into()),
+                    calls: vec![],
+                    carried: vec![],
+                });
+                GO_ON_THINKING
+            }
+            None => GO_ON,
+        };
+        self.note(run, note.into());
+    }
 }
 
 /// What a turn's calls came to.

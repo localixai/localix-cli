@@ -1,9 +1,9 @@
 //! What the agent knows of where it runs before its first call: the working directory, the
-//! system, the runtimes its shell has, the date, the mode it works in, the forms its answer is
-//! drawn with where an interface draws it, and the instructions it follows (see
-//! [`crate::instructions`]); for a resumed session, what it did before. It is the
-//! same for every task and session in a workspace on a day, so the prompt cache keeps it: nothing
-//! in it changes by the minute.
+//! system, the runtimes its shell has, the date, the mode it works in, the repository's state,
+//! the forms its answer is drawn with where an interface draws it, and the instructions it
+//! follows (see [`crate::instructions`]); for a resumed session, what it did before. Only the
+//! repository's state (`repository.rs`) changes between sessions; nothing in it changes during
+//! one, so the prompt cache keeps it.
 
 use std::path::{Path, PathBuf};
 
@@ -11,8 +11,19 @@ use contracts::history::Session;
 
 use crate::instructions;
 
-/// The runtimes a script can be written in, named in this order when the shell has them.
-const RUNTIMES: [&str; 3] = ["python3", "node", "bun"];
+pub(crate) mod late;
+pub(crate) mod repository;
+
+/// The runtimes a script can be written in, named in this order when the shell has them, then
+/// the search the `bash` tool's description suggests where it is installed: told, so the model
+/// does not spend a turn finding out.
+const RUNTIMES: [&str; 4] = ["python3", "node", "bun", SEARCH];
+/// The search program, named on a line of its own.
+const SEARCH: &str = "rg";
+
+/// How long each git query of the repository's state may take: a repository so large that its
+/// status takes longer is not said, rather than holding the session's start.
+pub(crate) const REPOSITORY_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Bytes of an earlier session's answers a resumed session is told.
 const PREVIOUS_LIMIT: usize = 8 * 1024;
@@ -35,6 +46,8 @@ pub(crate) struct Environment<'a> {
     pub answer: Answer,
     /// The plugins' skills the model may use (G3): a block, or empty.
     pub skills: &'a str,
+    /// The repository's state as the session begins ([`repository::state`]), or empty.
+    pub repository: &'a str,
 }
 
 /// How an answer reaches the person.
@@ -50,6 +63,9 @@ pub(crate) enum Answer {
 /// The whole context: the environment, the answer's forms and the project's instructions.
 pub(crate) fn gather(environment: &Environment) -> String {
     let mut parts = vec![describe(environment)];
+    if !environment.repository.is_empty() {
+        parts.push(environment.repository.to_string());
+    }
     match environment.answer {
         Answer::Drawn(sections) => parts.push(format!(
             "<answer_format>\n{}\n</answer_format>",
@@ -79,13 +95,20 @@ pub(crate) fn resumed(fresh: &str, session: &Session, root: &Path) -> String {
 /// The `<environment>` block. The shell is not said here: the `bash` tool's own description
 /// names it.
 fn describe(environment: &Environment) -> String {
-    let runtimes = match environment.runtimes {
+    let scripts: Vec<&str> = (environment.runtimes.iter().copied())
+        .filter(|name| *name != SEARCH)
+        .collect();
+    let mut runtimes = match scripts.as_slice() {
         [] => String::new(),
         found => format!(
             "Runtimes: {} (for a script: use whichever makes the job simplest)\n",
             found.join(", ")
         ),
     };
+    runtimes.push_str(match environment.runtimes.contains(&SEARCH) {
+        true => "Search: `rg`\n",
+        false => "Search: `grep` (`rg` is not installed)\n",
+    });
     format!(
         "<environment>\nWorking directory: {} (the workspace root)\n\
          System: {} {}\n{runtimes}Date: {} (UTC)\nMode: {}\n</environment>",

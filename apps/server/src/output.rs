@@ -6,6 +6,7 @@
 //! stops at its next turn; otherwise only the answer is written, at the end, and the process then
 //! ends quietly.
 
+pub(crate) mod atif;
 pub(crate) mod human;
 mod json;
 pub(crate) mod logged;
@@ -96,6 +97,8 @@ pub(crate) struct Output {
     streams: Mutex<crate::spend::Streams>,
     /// `LLX_RECORD`'s directory: each event of the run kept whole (`record.rs`).
     record: Option<std::path::PathBuf>,
+    /// `--atif FILE`: ATIF-v1.6 trajectory updated after every step (`atif.rs`).
+    atif: Option<atif::Atif>,
     /// Where stderr is read: a CI runner may take a line of it as a command.
     runner: Runner,
     /// The session of the task running, as the log names it: copied out, so no line is written
@@ -178,6 +181,7 @@ impl Output {
             total: Mutex::default(),
             streams: Mutex::default(),
             record: record::dir(),
+            atif: None,
             runner: Runner::Plain,
             session: Mutex::default(),
             written: Written::default(),
@@ -187,6 +191,12 @@ impl Output {
     /// The run shown in the interface: blocks for the calls and the answer, nothing on stderr.
     pub(crate) fn in_ui(mut self, ui: Option<Ui>) -> Self {
         self.ui = ui;
+        self
+    }
+
+    /// `--atif FILE`: write the run's ATIF-v1.6 trajectory as it goes.
+    pub(crate) fn with_atif(mut self, path: Option<std::path::PathBuf>) -> Self {
+        self.atif = path.map(atif::Atif::new);
         self
     }
 
@@ -219,6 +229,9 @@ impl Output {
             "",
             || serde_json::json!({"kind": "task", "goal": start.goal, "model": start.model}),
         );
+        if let Some(atif) = &self.atif {
+            atif.started(start);
+        }
         logged::started(start);
         if let Some(ui) = &self.ui {
             ui.send(Event::TaskStarted(crate::server::wire::shown(start.goal)));
@@ -250,6 +263,9 @@ impl Output {
         self.record("", || {
             serde_json::json!({"kind": "answer", "status": summary.status, "text": summary.answer})
         });
+        if let Some(atif) = &self.atif {
+            atif.completed(summary);
+        }
         let error = summary.error.map(|error| Event::Error(error.to_string()));
         let ended = Event::TaskEnded {
             status: summary.status.to_string(),

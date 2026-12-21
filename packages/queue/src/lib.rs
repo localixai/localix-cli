@@ -8,6 +8,9 @@
 //! an entry's body is data inside its tag and cannot close it, and a source's entries can be
 //! forgotten with the source.
 
+// S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
+#![forbid(unsafe_code)]
+
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};

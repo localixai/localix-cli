@@ -25,7 +25,7 @@ const out = (text: string, tone: Tone = 'hi'): Block => ({ out: text, tone });
 /** The exit codes are exit.rs; the cost in the pipeline card is an illustration; the rules card
  *  uses llx's own wording of a refusal (packages/tools/src/lib.rs, apps/server/src/rules.rs), and
  *  the search card is a run of rg into llx decide on this repository; the weight card is
- *  benchmark/weight/2026-12-19.json (Apple M5, macOS 26). */
+ *  benchmark/weight/2026-12-21.json (Apple M5, macOS 26). */
 export const CARDS: Card[] = [
   {
     tag: 'In CI and scripts',
@@ -227,16 +227,17 @@ export const CARDS: Card[] = [
       out('Apple M5 · macOS 26 · median of 10 launches', 'dim'),
       {
         grid: [
-          [['hi', 'llx 0.10.0'], ['ok', '17 ms'], ['ok', '24 MB'], ['ok', '3.6 MB']],
-          [['dim', 'Codex CLI 0.179.0'], ['dim', '75 ms'], ['dim', '93 MB*'], ['dim', '385 MB']],
-          [['dim', 'Claude Code 2.1.353'], ['dim', '257 ms'], ['dim', '183 MB'], ['dim', '337 MB']],
-          [['dim', 'pi 0.74.0'], ['dim', '419 ms'], ['dim', '201 MB'], ['dim', '140 MB']],
+          [['hi', 'llx 0.12.0'], ['ok', '9.5 ms'], ['ok', '23 MB'], ['ok', '3.8 MB']],
+          [['dim', 'Codex CLI 0.179.0'], ['dim', '68 ms'], ['dim', '74 MB*'], ['dim', '385 MB']],
+          [['dim', 'jcode 1.11.7'], ['dim', '154 ms'], ['dim', '98 MB'], ['dim', '182 MB']],
+          [['dim', 'Claude Code 2.1.353'], ['dim', '180 ms'], ['dim', '187 MB'], ['dim', '337 MB']],
+          [['dim', 'pi 1.10.0'], ['dim', '193 ms'], ['dim', '185 MB'], ['dim', '125 MB']],
           [['dim', 'Copilot CLI 1.0.129'], ['dim', '461 ms'], ['dim', '325 MB'], ['dim', '192 MB']],
-          [['dim', 'OpenCode 1.19.5'], ['dim', '2,824 ms'], ['dim', '885 MB'], ['dim', '361 MB']],
+          [['dim', 'OpenCode 1.19.5'], ['dim', '2,159 ms'], ['dim', '873 MB'], ['dim', '361 MB']],
         ],
         align: 'lrrr',
       },
-      out('* Plus app-server daemon (283 MB here).', 'dim'),
+      out('* Plus its app-server daemon, not counted.', 'dim'),
     ],
   },
   {

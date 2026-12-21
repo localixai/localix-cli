@@ -18,6 +18,9 @@
 //! - [`web`]: one HTTP exchange a tool makes (an editor's MCP server), read in parts as it
 //!   arrives; the app carries it on its own client.
 
+// S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
+#![forbid(unsafe_code)]
+
 pub mod advice;
 pub mod catalog;
 pub mod chat;

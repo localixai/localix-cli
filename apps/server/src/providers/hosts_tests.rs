@@ -22,11 +22,44 @@ fn the_settings_name_hosts_with_a_key_or_none() {
 fn the_settings_name_hosts_anywhere_with_what_they_say_of_their_models() {
     let settings = r#"{"local": [{"name": "mlx", "url": "http://127.0.0.1:9000"}],
         "hosts": [{"name": "work", "url": "https://llm.example/v1", "key": "sk",
-                   "models": ["big", 7], "context": 200000, "output": 16000}]}"#;
+                   "models": ["big", 7], "context": 200000, "output": 16000,
+                   "reasoning": true}]}"#;
     let hosts = custom(Some(settings));
     assert_eq!(hosts[0].kind, Kind::Local);
     let work = &hosts[1];
     assert_eq!((work.name.as_str(), work.kind), ("work", Kind::Any));
     assert_eq!(work.models, ["big"]);
-    assert_eq!((work.context, work.output), (200_000, 16_000));
+    assert_eq!(
+        (work.context, work.output, work.reasoning),
+        (200_000, 16_000, true)
+    );
+}
+
+#[test]
+fn a_host_at_a_providers_address_keeps_what_the_settings_say_of_a_model_the_catalog_lacks() {
+    // OpenRouter's address under another name, on a machine whose catalog is still the built-in
+    // one: a model released since is known only by what the settings say of it.
+    let host = Host {
+        id: "hlb".into(),
+        name: "hlb".into(),
+        kind: Kind::Any,
+        base: "https://openrouter.ai/api/v1".into(),
+        key: "sk".into(),
+        models: vec!["lab/released-today".into()],
+        context: 1_048_576,
+        output: 393_216,
+        reasoning: true,
+    };
+    assert!(stands_for(&host).is_some());
+    let model = entry(&host, "lab/released-today");
+    assert_eq!(model.efforts, contracts::catalog::Effort::ALL);
+    assert_eq!((model.context, model.output), (1_048_576, 393_216));
+    // Without the word of the settings, the catalog's (none known) stands.
+    let unsaid = Host {
+        context: 0,
+        output: 0,
+        reasoning: false,
+        ..host
+    };
+    assert!(entry(&unsaid, "lab/released-today").efforts.is_empty());
 }

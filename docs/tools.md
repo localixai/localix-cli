@@ -5,7 +5,8 @@ set is deliberately minimal: a new capability goes into one of them (as an `acti
 to the shell. The model works as you do at a terminal: it reads with `cat`,
 `sed -n` and `rg` and runs the checks in the shell, and changes files with a patch, as free text with
 nothing to escape. Its context names the script runtimes found on the session's `PATH` (`python3`, `node`, `bun`, only
-those present) in a `Runtimes:` line.
+those present) in a `Runtimes:` line, whether `rg` is installed in a `Search:` line, and, in a git repository, its branch, what changed in the
+working tree (`git status --short`, 20 rows at most) and its last five commits, as the session began.
 
 | Tool | What it is for |
 | --- | --- |

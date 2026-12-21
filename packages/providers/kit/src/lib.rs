@@ -4,6 +4,9 @@
 //! limit cut off ([`cut`]), when a request is asked again ([`retry`]), a host's failure
 //! ([`failure`]) and the prompt cache's key ([`cache`]). It implements no port and knows no provider.
 
+// S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
+#![forbid(unsafe_code)]
+
 pub mod cache;
 pub mod cut;
 pub mod exchange;

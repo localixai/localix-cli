@@ -398,6 +398,10 @@ pub(crate) struct RunOptions {
     /// With `exec` or -p.
     #[arg(short = 'o', long, value_name = "FILE", help_heading = "Output")]
     pub output_last_message: Option<PathBuf>,
+    /// Write an ATIF-v1.6 trajectory to FILE, updated atomically after every step. With `exec` or
+    /// -p. A FILE that cannot be written is refused before any model is called.
+    #[arg(long, value_name = "FILE", help_heading = "Output")]
+    pub atif: Option<PathBuf>,
     /// End with data matching this JSON Schema (inline, or @file), printed alone on stdout.
     /// With `exec` or -p.
     #[arg(long, value_name = "SCHEMA", help_heading = "Output")]
@@ -425,8 +429,8 @@ pub(crate) struct RunOptions {
     #[arg(long, value_name = "USD", help_heading = "Limits", value_parser = dollars)]
     pub budget: Option<f64>,
 
-    /// No advice from the decision model (OpenRouter's, with its key): neither the reasoning
-    /// level picked under `auto`, nor a second look at whether a task is done.
+    /// No advice from the decision model (OpenRouter's, with its key): no reasoning level picked
+    /// under `auto`.
     #[arg(long, env = "LLX_NO_ADVICE", value_parser = clap::builder::FalseyValueParser::new())]
     pub no_advice: bool,
 }

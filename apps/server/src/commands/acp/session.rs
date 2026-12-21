@@ -104,6 +104,7 @@ impl Lane {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let plugins = crate::plugins::Plugins::loaded(&options.plugin_dirs);
         let skills = plugins.skills();
+        let repository = crate::context::repository::state(&cwd, crate::context::REPOSITORY_WAIT);
         let environment = crate::context::Environment {
             root: &cwd,
             mode: &crate::mode::describe(&mode, true, form),
@@ -111,9 +112,10 @@ impl Lane {
             runtimes: &crate::context::runtimes(&path),
             answer: crate::context::Answer::Plain,
             skills: &skills,
+            repository: &repository,
         };
-        let fresh = crate::context::gather(&environment);
-        let context = crate::context::resumed(&fresh, &session, &cwd);
+        let fresh = crate::context::late::Late::said(crate::context::gather(&environment));
+        let context = fresh.resumed(&session, &cwd);
         let id = session.id.clone();
         let title = (!session.title.is_empty()).then(|| session.title.clone());
         let journal = match journal {

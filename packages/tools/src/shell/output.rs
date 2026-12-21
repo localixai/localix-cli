@@ -23,6 +23,8 @@ const TAIL: usize = 64_000;
 /// The same of a command that failed: some 10,000 tokens.
 const NARROW_HEAD: usize = 8_000;
 const NARROW_TAIL: usize = 32_000;
+/// The characters a long output keeps, as `bash` tells the model.
+pub(super) const SHOWN: usize = HEAD + TAIL;
 /// The most characters of one line shown: past it, a line is a dump, not something to read.
 const LINE: usize = 2_000;
 /// About what a repeat's note takes: a repeat that takes less is written out.

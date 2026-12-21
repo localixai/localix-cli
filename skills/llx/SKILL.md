@@ -200,7 +200,7 @@ Model:
           [env: LLX_REASONING=]
 
       --no-advice
-          No advice from the decision model (OpenRouter's, with its key): neither the reasoning level picked under `auto`, nor a second look at whether a task is done
+          No advice from the decision model (OpenRouter's, with its key): no reasoning level picked under `auto`
           
           [env: LLX_NO_ADVICE=]
 
@@ -233,6 +233,9 @@ Output:
 
   -o, --output-last-message <FILE>
           Also write the final answer to FILE (the data, with --schema; empty when none matched). With `exec` or -p
+
+      --atif <FILE>
+          Write an ATIF-v1.6 trajectory to FILE, updated atomically after every step. With `exec` or -p. A FILE that cannot be written is refused before any model is called
 
       --schema <SCHEMA>
           End with data matching this JSON Schema (inline, or @file), printed alone on stdout. With `exec` or -p

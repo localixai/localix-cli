@@ -7,6 +7,7 @@ use tools::workspace::Workspace;
 
 use crate::choice::Choice;
 use crate::cli::RunOptions;
+use crate::context::late::Late;
 use crate::mode::Mode;
 use crate::modes::Modes;
 use crate::output::Drawing;
@@ -20,10 +21,11 @@ pub(crate) struct Setup {
     /// The provider, model and reasoning level the agent thinks with.
     pub choice: Choice,
     pub workspace: Workspace,
-    /// The agent's context block: the environment, the instructions, an earlier session.
-    pub context: String,
+    /// The agent's context block: the environment, the instructions, an earlier session;
+    /// gathered where the agent is built (`context::late`).
+    pub context: Late,
     /// The same with no earlier session: what `/new` starts over with.
-    pub fresh: String,
+    pub fresh: Late,
     pub schema: Option<crate::shape::Checked>,
     /// The mode the run starts in, as the context states it.
     pub mode: Mode,
@@ -51,7 +53,7 @@ pub(crate) struct Shared {
     pub workspace: Workspace,
     pub history: Sessions,
     /// The context with no earlier session: what a new lane starts with.
-    pub fresh: String,
+    pub fresh: Late,
     /// The mode a new lane starts in.
     pub started: Mode,
     pub modes: Modes,
@@ -69,7 +71,7 @@ pub(crate) struct Shared {
 
 /// What one lane is built from beside what it shares: it starts in the shared mode and choice.
 pub(crate) struct Seat {
-    pub context: String,
+    pub context: Late,
     pub session: Session,
     /// The session's writer, the lane's while it lasts (K8).
     pub record: Box<dyn Record>,

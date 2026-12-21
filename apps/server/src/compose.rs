@@ -164,7 +164,7 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         gate: base.gate,
         hidden: &hidden,
         stopped: base.stopped,
-        context: fresh,
+        context: fresh.get(),
         max_turns: options.max_turns.unwrap_or(usize::MAX),
         window: &window,
         model: &model,

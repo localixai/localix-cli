@@ -8,6 +8,9 @@
 //! A plugin that fails its manifest is rejected whole; a component type, a server, a handler or a
 //! skill that fails is skipped alone; each is reported ([`Problem`]) and the rest loads (G7).
 
+// S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
+#![forbid(unsafe_code)]
+
 pub mod answer;
 mod check;
 mod expand;

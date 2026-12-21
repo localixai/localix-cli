@@ -7,7 +7,7 @@
 
 use std::borrow::Cow;
 
-use contracts::chat::{Calling, Completion, Ending, Message, Request, TaskId, ToolCall};
+use contracts::chat::{Calling, Completion, Ending, Request, TaskId, ToolCall};
 use contracts::shape::Shape;
 use contracts::tool::{ToolError, ToolOutput, ToolSpec};
 
@@ -67,7 +67,7 @@ impl Agent<'_> {
             }
             if !came.is_empty() {
                 self.refuse(call, NOT_YET, run);
-                Self::deliver(run, came);
+                self.deliver(run, came);
                 return Returned::Again;
             }
             let Err(why) = self.answer_result(call, schema, run) else {
@@ -123,7 +123,7 @@ impl Agent<'_> {
         let Some(schema) = self.schema else {
             return;
         };
-        run.conversation.push(Message::User(DATA_NOW.into()));
+        self.note(run, DATA_NOW.into());
         let mut problems = String::from("no `result` call came");
         for _ in 0..=MAX_FIXES {
             let request = Request {
@@ -151,7 +151,7 @@ impl Agent<'_> {
                         .as_deref()
                         .is_some_and(|text| !text.is_empty())
                 {
-                    run.conversation.push(Message::User(DATA_NOW.into()));
+                    self.note(run, DATA_NOW.into());
                 }
                 continue;
             };

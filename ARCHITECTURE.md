@@ -122,13 +122,12 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
 
 - **C8**: callers decide, functions act: branches go up to the caller, loops down into
   functions that take the batch.
-- **C9** _checked_: a decision model advises the loop only at a task's edges, through the
-  `Advisor` port, where a few typed questions cost less than a model turn. As a conversation's
-  first task starts: the level it thinks at (under `auto`; it stays the conversation's, so the
-  prompt cache is never broken mid-way; a follow-up and a fork keep it, and are not asked). When
-  the main session's model answers: whether the answer ends the task, else one line to go on
-  with, at most twice a task and never on its last turn. It never writes a call, never changes
-  the tools, the prompt or the mode; each question is bounded to a few seconds. With no advisor (no decision model reachable, `--no-advice`), or one that fails or
+- **C9** _checked_: a decision model advises the loop only as a conversation's first task starts,
+  through the `Advisor` port, where a typed question costs less than a model turn: the level it
+  thinks at (under `auto`; it stays the conversation's, so the prompt cache is never broken
+  mid-way; a follow-up and a fork keep it, and are not asked). It never judges an answer: a
+  message with no call ends the task (owner, 2026-12-21: a push to go on after the model answered
+  is retired). It never writes a call, never changes the tools, the prompt or the mode; each question is bounded to a few seconds. With no advisor (no decision model reachable, `--no-advice`), or one that fails or
   is late, the loop runs exactly as it does without one: the requests a scripted model receives
   are the same.
 

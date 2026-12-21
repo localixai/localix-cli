@@ -716,3 +716,63 @@ fn a_local_hosts_stream_is_read_with_its_usage_and_what_it_took_from_its_cache()
     assert_eq!(completion.usage.cached_tokens, 3_900);
     assert_eq!(completion.ending, Ending::Whole);
 }
+
+#[test]
+fn a_host_whose_settings_say_its_output_keeps_the_levels_bound() {
+    // A benchmark's proxy names the model's longest reply (here most of its window): a reply
+    // that long would outlast the request's time, and thinking that runs away is paid whole.
+    let model = |output| contracts::catalog::ModelEntry {
+        id: "org/Model-1.0:prov".into(),
+        name: "org/Model-1.0:prov".into(),
+        efforts: Effort::ALL.to_vec(),
+        default: Effort::Off,
+        context: 123_457,
+        output,
+        marks: false,
+    };
+    let at = |output| {
+        Selection::new(model(output))
+            .with_effort(Effort::High)
+            .unwrap()
+    };
+    let long = limited(Wire::Plain, &at(76_543));
+    assert_eq!(long["max_tokens"], json!(32_000));
+    assert_eq!(long["reasoning_effort"], json!("high"));
+    // A limit under the bound is the model's own, sent as said.
+    assert_eq!(limited(Wire::Plain, &at(8_192))["max_tokens"], json!(8_192));
+}
+
+fn limited(wire: Wire, selection: &Selection) -> Value {
+    let conversation = [Message::User("goal".into())];
+    let request = Request {
+        conversation: &conversation,
+        tools: &[],
+        calling: Calling::Any,
+        deadline: None,
+        effort: None,
+        task: TaskId::NONE,
+        words: &contracts::chat::Unread,
+    };
+    body(wire, selection, &request, Switch::Named)
+}
+
+#[test]
+fn the_reasoning_a_reply_counts_apart_and_who_served_it_are_read() {
+    let reply = json!({"model": "m", "provider": "DeepInfra",
+        "choices": [{"message": {"content": "ok"}}],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 40,
+                  "completion_tokens_details": {"reasoning_tokens": 25}}});
+    let usage = read(&reply, "m", 0).unwrap().usage;
+    assert_eq!(
+        (usage.reasoning_tokens, usage.provider.as_str()),
+        (Some(25), "DeepInfra")
+    );
+    // A host that does not count it apart says nothing of it, rather than zero.
+    let plain = json!({"choices": [{"message": {"content": "ok"}}],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 40}});
+    let usage = read(&plain, "m", 0).unwrap().usage;
+    assert_eq!(
+        (usage.reasoning_tokens, usage.provider.as_str()),
+        (None, "")
+    );
+}

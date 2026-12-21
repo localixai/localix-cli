@@ -70,11 +70,16 @@ AGENTS = ["llx", "claude", "codex", "opencode", "pi", "gemini", "copilot"]
 
 
 class Screen(pyte.Screen):
-    """pyte's screen, ignoring the private SGR (`CSI > … m`, key reporting) some agents send."""
+    """pyte's screen, ignoring the private sequences some agents send: the private SGR
+    (`CSI > … m`, key reporting) and the private status report (`CSI ? … n`)."""
 
     def select_graphic_rendition(self, *attrs, private=False):
         if not private:
             super().select_graphic_rendition(*attrs)
+
+    def report_device_status(self, mode, private=False):
+        if not private:
+            super().report_device_status(mode)
 
 
 def processes() -> dict[int, tuple[int, int, str]]:

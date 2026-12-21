@@ -102,7 +102,9 @@ independent work; if there is none, respond without a tool call and wait.";
 fn started(job: &Adopted, file: Option<&Path>) -> String {
     let mut out = vec![format!(
         "Running in the background: job `{}` ({}); its end comes back to you on its own as a \
-         <background> message. {IDLE} `jobs stop` ends it.",
+         <background> message. {IDLE} `jobs stop` ends it. It is stopped at its limit and when \
+         the session ends: what must keep running after the task is not a job, but started \
+         detached in an ordinary command.",
         job.name, job.id
     )];
     out.extend(whole(file));

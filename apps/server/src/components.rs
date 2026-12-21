@@ -1,9 +1,10 @@
 //! Which parts of Generative Markdown (flowdown's components: cards, figures, controls) the model
-//! is taught to answer with. The person chooses them as `widgets` in `settings.json`: `false` for
-//! none, `true` or nothing for the default, or a list of sections by name (`colors`, `layout`,
-//! `figures`, `input`, `forms`, `state`, `logic`, `actions`, `practice`). A session's interface
-//! works every one; an answer printed once to a terminal is not worked, so it is taught only the
-//! parts that draw without a hand on them.
+//! is taught to answer with. The person chooses them as `widgets` in `settings.json`: `true` for
+//! every one, a list of sections by name (`colors`, `layout`, `figures`, `input`, `forms`,
+//! `state`, `logic`, `actions`, `practice`), or `false` or nothing for none: their tags are a
+//! long part of every request's prompt, so they are taught only when asked for. A session's
+//! interface works every one; an answer printed once to a terminal is not worked, so it is taught
+//! only the parts that draw without a hand on them.
 
 use flowdown_widgets::{Section, Sections};
 use serde_json::Value;
@@ -21,13 +22,13 @@ const STILL: [Section; 5] = [
 /// answer a person works (`worked`) or one printed once.
 pub(crate) fn chosen(setting: Option<&Value>, worked: bool) -> Sections {
     let named: Vec<Section> = match setting {
-        Some(Value::Bool(false)) => vec![],
+        Some(Value::Bool(true)) => Section::ALL.to_vec(),
         Some(Value::Array(names)) => names
             .iter()
             .filter_map(Value::as_str)
             .filter_map(Section::from_name)
             .collect(),
-        Some(_) | None => Section::ALL.to_vec(),
+        Some(_) | None => vec![],
     };
     let kept = named
         .into_iter()

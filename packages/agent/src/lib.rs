@@ -10,6 +10,9 @@
 //! - `schema`: the `result` call of `--schema`, offered with every request and forced after an
 //!   answer in words, with its data.
 
+// S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
+#![forbid(unsafe_code)]
+
 pub mod agent;
 mod calls;
 pub mod conversation;

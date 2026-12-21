@@ -1,6 +1,9 @@
 //! A history store: each session one JSON Lines file in a folder the app chooses, `<id>.jsonl`,
 //! appended to by its one writer as it goes (`journal`, ARCHITECTURE.md K8).
 
+// S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
+#![forbid(unsafe_code)]
+
 mod journal;
 
 use std::path::PathBuf;

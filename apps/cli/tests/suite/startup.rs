@@ -186,3 +186,21 @@ fn exec_decodes_only_the_provider_it_thinks_with() {
         extra / MB
     );
 }
+
+#[test]
+fn a_session_is_ready_to_type_before_git_has_answered() {
+    // The repository's state is asked of git for the model's context, and git can be slow (a
+    // large tree, a cold disk): a person types while it answers. Here git never does, and is
+    // stopped at its deadline of 3 s; the prompt must not wait for that.
+    use std::os::unix::fs::PermissionsExt as _;
+    let bin = std::env::temp_dir().join(format!("llx-slow-git-{}", std::process::id()));
+    std::fs::create_dir_all(&bin).unwrap();
+    let git = bin.join("git");
+    std::fs::write(&git, "#!/bin/sh\nsleep 30\n").unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let model = Model::start(vec![]);
+    let term = crate::common::term::Term::spawn(&model, &[], &[("PATH", &path)]);
+    term.wait_for("❯", Duration::from_millis(1500));
+    let _ = std::fs::remove_dir_all(&bin);
+}

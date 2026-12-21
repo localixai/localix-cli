@@ -155,7 +155,7 @@ pub(super) fn drive(
         if shared.asks && ui.as_ref().is_none_or(Ui::opens_idle_work) {
             schedule(scope, base, lane);
         }
-        let advisor = (lane.kit.advice).map(|advice| advice.advisor(crate::advice::Role::Main));
+        let advisor = (lane.kit.advice).map(|advice| advice.advisor());
         // The main agent's exchanges, kept for the agents it forks.
         let recording = Recording {
             inner: base.brake,
@@ -169,7 +169,7 @@ pub(super) fn drive(
             let agent = Agent {
                 chat: &recording,
                 tools: &tools,
-                context: &context,
+                context: context.get(),
                 max_turns: lane.kit.max_turns,
                 observer: base.output,
                 schema: schema.as_ref().map(|schema| schema as &dyn Shape),

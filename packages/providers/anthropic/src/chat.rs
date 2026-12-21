@@ -181,6 +181,9 @@ fn read(
             cached_tokens: read,
             written_tokens: written,
             output_tokens: tokens("output_tokens"),
+            // The Messages API counts thinking in the output, never apart.
+            reasoning_tokens: None,
+            provider: String::new(),
         },
         ending,
     })

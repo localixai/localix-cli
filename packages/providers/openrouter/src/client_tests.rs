@@ -210,6 +210,7 @@ fn openrouter_at_another_address_is_still_sent_openrouters_fields() {
         client,
         selection: Selection::new(model),
         switch: crate::level::Switch::Named,
+        routing: None,
     };
     let conversation = [Message::User("goal".into())];
     let request = Request {
@@ -296,6 +297,7 @@ fn a_conversations_own_level_goes_out_where_the_model_offers_it() {
         client,
         selection: Selection::new(model),
         switch: crate::level::Switch::Named,
+        routing: None,
     };
     let conversation = [Message::User("goal".into())];
     for effort in [Effort::Low, Effort::Medium] {
@@ -514,4 +516,44 @@ fn a_streamed_replys_words_reach_the_reader_and_a_reply_asked_again_starts_them_
         heard.into_inner().unwrap(),
         ["More(\"Half\")", "Again", "More(\"Whole\")"]
     );
+}
+
+#[test]
+fn openrouters_routing_goes_only_to_openrouter() {
+    let reply = r#"{"choices":[{"message":{"content":"hi"}}]}"#;
+    let routing = json!({"only": ["deepinfra/fp8"], "allow_fallbacks": false});
+    let sent_by = |client: OpenRouter| {
+        let (client, sent) = scripted(client, vec![Ok((200, reply))]);
+        let model = ModelEntry {
+            id: "lab/model".into(),
+            name: "Model".into(),
+            efforts: vec![],
+            default: Effort::Off,
+            context: 1000,
+            output: 0,
+            marks: false,
+        };
+        let chat = crate::chat::ChatModel {
+            client,
+            selection: Selection::new(model),
+            switch: crate::level::Switch::Named,
+            routing: Some(routing.clone()),
+        };
+        let conversation = [Message::User("goal".into())];
+        let request = Request {
+            conversation: &conversation,
+            tools: &[],
+            calling: Calling::Any,
+            deadline: None,
+            effort: None,
+            task: TaskId::NONE,
+            words: &contracts::chat::Unread,
+        };
+        chat.complete(request).unwrap();
+        sent.lock().unwrap()[0].clone()
+    };
+    let local = OpenRouter::standing_in("http://127.0.0.1:1", "k".into(), APP);
+    assert_eq!(sent_by(local)["provider"], routing);
+    // Another host would refuse a field it does not know.
+    assert_eq!(sent_by(lab()).get("provider"), None);
 }

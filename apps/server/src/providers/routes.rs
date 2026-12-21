@@ -121,6 +121,9 @@ impl Provider {
             client: client.with_headers(headers),
             switch: self.switch(&id),
             selection,
+            routing: (self.0 == "openrouter")
+                .then(super::openrouter_routing)
+                .flatten(),
         })
     }
 }

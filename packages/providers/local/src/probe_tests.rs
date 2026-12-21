@@ -184,3 +184,16 @@ fn a_local_hosts_reply_is_held_to_what_the_settings_say() {
     };
     assert_eq!(models(&host, &http).unwrap()[0].output, 2_000);
 }
+
+#[test]
+fn a_host_with_reasoning_offers_every_effort_level() {
+    let any = Host {
+        kind: Kind::Any,
+        models: vec!["org/Model-1.0:prov".into()],
+        reasoning: true,
+        ..host("http://h/v1")
+    };
+    let found = models(&any, &Fake::default()).unwrap();
+    assert_eq!(found[0].efforts, Effort::ALL);
+    assert_eq!(found[0].default, Effort::Off);
+}

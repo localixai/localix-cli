@@ -112,6 +112,12 @@ pub struct Usage {
     /// than the input's price): counted in `input_tokens` too.
     pub written_tokens: u64,
     pub output_tokens: u64,
+    /// Of `output_tokens`, the model's reasoning, where the provider counts it apart; `None` where
+    /// it does not (a trajectory then cannot split what the model wrote from what it thought).
+    pub reasoning_tokens: Option<u64>,
+    /// Who served the completion, where a router says it (the host behind it);
+    /// empty where the host serves it itself.
+    pub provider: String,
 }
 
 /// What a model spent over a run: its calls' usage, summed.

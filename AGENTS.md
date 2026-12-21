@@ -62,6 +62,33 @@ Code:
 - The project stays under 50,000 lines of working code (`apps/cli/tests/suite/repo/budget.rs`; build scripts count; tests, comments and blanks do not). This is the maximum. New code is paid for first by cutting or simplifying existing code. If a change still cannot fit, stop and ask the owner before going over: say how many lines it needs, what was already cut, why the rest cannot be, and the alternatives. Never raise the limit on your own.
 - English only, in code, comments and docs.
 
+## Lab ids
+
+The lab's engineering standard names the same rules across repositories; a change cites both,
+`P6 (LS-ERR-3)`. This repository's ids (ARCHITECTURE.md) and the lab's:
+
+| Here | Lab id |
+| --- | --- |
+| L1–L7 | LS-ARCH-1, LS-ARCH-2 |
+| L10 | LS-ARCH-6 |
+| C1, C2 | LS-CORE-2, LS-CORE-3 |
+| C3, S10 | LS-TYPE-3 |
+| C5 | LS-SEC-1 |
+| P1 | LS-CORE-4 |
+| P2, P5, R5, K6 | LS-ERR-2 |
+| P3, P4 | LS-TYPE-2, LS-TYPE-6 |
+| P6 | LS-ERR-3 |
+| A7 | LS-DEP-1 |
+| A1, B3 | LS-SEC-4 |
+| R1, R2, R6, R7, R8 | LS-RS-4, LS-EVID-5 |
+| R3, R9 | LS-EVT-6, LS-EVT-1 |
+| R4, S4 | LS-ERR-1, LS-GATE-5 |
+| R10 | LS-SEC-5 |
+| S1, S2 | LS-REPO-1, LS-REPO-6 |
+| S3, S6 | LS-REPO-3, LS-DOC-3 |
+| S5, S11 | LS-SEC-3 (the compiler too: `#![forbid(unsafe_code)]` in every crate that calls no OS) |
+| S7, S8 | LS-DOC-7, LS-EVID-7 |
+
 ## Tests first (TDD)
 
 Every change is red, green, refactor:

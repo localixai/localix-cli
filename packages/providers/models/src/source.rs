@@ -31,7 +31,7 @@ fn paths(app: App) -> Option<(PathBuf, PathBuf)> {
 pub fn load(app: App) -> Catalog {
     let fetched = paths(app)
         .and_then(|(cache, _)| store::read(&cache))
-        .and_then(|text| Catalog::parse(&text).ok());
+        .and_then(|text| Catalog::read(&text).ok());
     match fetched {
         Some(fetched) => fetched.over_built_in(),
         None => Catalog::built_in(),
@@ -76,8 +76,9 @@ fn settle(
     if fresh {
         return Ok(false);
     }
-    // The ETag stands for the copy kept: one that does not read (cut short) is asked for whole.
-    let whole = store::read(cache).is_some_and(|text| Catalog::parse(&text).is_ok());
+    // The ETag stands for the copy kept as lines: one that is not (cut short, or kept by an
+    // earlier llx as one document, read whole at every start) is asked for whole.
+    let whole = store::read(cache).is_some_and(|text| Catalog::is_kept(&text));
     let etag = store::read(etag_path).filter(|_| whole);
     let reply = fetch(etag.as_deref())?;
     match reply.status {

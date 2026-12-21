@@ -154,7 +154,7 @@ impl<'e> Desk<'e> {
                 match seat.and_then(|session| shared.seat(session, Some(ui.clone()))) {
                     Ok(mut seat) => {
                         let root = shared.workspace.root();
-                        seat.context = crate::context::resumed(&shared.fresh, &seat.session, root);
+                        seat.context = shared.fresh.resumed(&seat.session, root);
                         self.open(scope, seat, None, false);
                     }
                     Err(why) => ui.send(Event::Error(format!("llx: {why}"))),

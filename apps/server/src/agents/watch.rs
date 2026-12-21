@@ -4,9 +4,9 @@
 //! it, so the person knows which agent asks.
 
 use agent::observer::Observer;
-use contracts::chat::{ToolCall, Usage, Words};
+use contracts::chat::{Ending, ToolCall, Usage, Words};
 use contracts::gate::{Effect, Gate, Verdict};
-use contracts::tool::{ToolError, ToolOutput};
+use contracts::tool::{ToolError, ToolOutput, ToolSpec};
 
 use crate::output::{Output, Written, logged};
 use crate::server::label::label;
@@ -78,11 +78,25 @@ impl Observer for Watch<'_> {
 
     fn said(&self, text: &str) {
         logged::said(self.id, text);
-        self.output.record(
-            self.name,
-            || serde_json::json!({"kind": "said", "text": text}),
-        );
+        self.output.recorded_said(self.name, text);
         self.show(Event::Answer(text.to_string()));
+    }
+
+    fn thought(&self, text: &str) {
+        self.output.recorded_thought(self.name, text);
+    }
+
+    fn offered(&self, system: &str, context: &str, tools: &[ToolSpec]) {
+        self.output
+            .recorded_offered(self.name, system, context, tools);
+    }
+
+    fn told(&self, text: &str) {
+        self.output.recorded_told(self.name, text);
+    }
+
+    fn ended(&self, ending: Ending) {
+        self.output.recorded_ended(self.name, ending);
     }
 
     fn turn(&self, usage: &Usage) {

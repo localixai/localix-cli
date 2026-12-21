@@ -7,41 +7,20 @@ use std::time::{Duration, Instant};
 use contracts::gate::{Effect, Gate, Needs, Subject};
 use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::SHELL;
-use super::background::{self, Background, Hand, Handed, MAX_BACKGROUND_MS, WAIT_MS};
+use super::background::{self, Background, Hand, Handed};
+use super::output;
 use super::process::{self, Ending, Finished, Job};
 use super::sandbox::{self, Scope};
 use crate::workspace::Workspace;
 
+mod spec;
+
 const NAME: &str = "bash";
 const DEFAULT_TIMEOUT_MS: u64 = 120_000;
 const MAX_TIMEOUT_MS: u64 = 600_000;
-
-/// What the model reads of the tool; `{shell}` is the shell this system runs commands with.
-const DESCRIPTION: &str = "Run a shell command (`{shell}`) in the workspace root, or in `workdir`, \
-and return its exit code, wall time and output: stdout and stderr together, in the order written, \
-as a terminal shows them (no colours, a line redrawn in place at its last state, a line repeated \
-shown once with its count). Use it for builds, tests, git, package managers and searching (`rg` \
-and `rg --files` where installed, `grep`, `find`), and for reading files (`cat`, `sed -n`, \
-`head`). Each call is a fresh shell: `cd` and variables do not carry over, so pass `workdir` or \
-chain with `&&`. Input is closed and there is no terminal: never start an interactive program \
-(an editor, a pager, a prompt); pass flags like `--yes` or `--no-pager`. A command still running \
-after 120 s (or `timeout_ms`, if less) is not killed: it moves to the background as a job of \
-`jobs`, and its end comes back to you on its own as a `<background>` message; \
-`run_in_background` starts one there at once (a server, a long build or test run), named by \
-`description`. Do not poll or sleep for it, and do not start a second copy: `jobs stop` ends it. \
-A command that should end quickly and has not is more likely stuck (a loop, a wait) than slow: \
-find why before waiting again. Where the session keeps no jobs (an agent's), the command is \
-killed with everything it started after `timeout_ms` (default 120000, at most 600000). The output of a command that succeeds keeps \
-about 80000 characters (some 20000 tokens), so files of up to some 1500 lines in all read whole \
-in one command; that of one that fails, about 40000. Past that, the start and the end are kept, \
-and in any output, lines over 2000 characters are shortened; the result names a file with the \
-whole output and the command that reads the cut part: read that file rather than running the \
-command again. A non-zero exit is reported as output, not as a failure. Where the context says \
-commands run in a sandbox, one that must write outside the workspace, reach the network or open \
-a socket (a server) sets `escalate`: the person is asked to let it run as it is.";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -73,8 +52,8 @@ impl Tool for BashTool<'_> {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: NAME.into(),
-            description: DESCRIPTION.replace("{shell}", SHELL),
-            input: Input::Json(parameters()),
+            description: spec::description(SHELL, output::SHOWN),
+            input: Input::Json(spec::parameters()),
         }
     }
 
@@ -221,33 +200,6 @@ and open no network. If the command needs more, run it again with \
 /// An empty command, as models send one now and then for a pause: answered, not failed, so the
 /// turn's later calls still run (Codex runs it as `zsh -lc ''`).
 const EMPTY: &str = "Exit code: 0\nOutput:\n(the command was empty: nothing ran)";
-
-/// The arguments of a command run to its end.
-fn parameters() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "command": {"type": "string", "minLength": 1, "description": "The command to run."},
-            "timeout_ms": {"type": "integer", "minimum": 1, "maximum": MAX_BACKGROUND_MS,
-                "description": format!("How long to wait for it, in milliseconds, at most \
-                    {WAIT_MS} where the session keeps jobs (then it moves to the background), \
-                    else {MAX_TIMEOUT_MS} (then it is killed); with `run_in_background`, how \
-                    long the job may run (at most {MAX_BACKGROUND_MS}).")},
-            "run_in_background": {"type": "boolean",
-                "description": "Start it in the background at once, as a job whose end comes \
-                    back to you on its own."},
-            "description": {"type": "string",
-                "description": "A few words naming it, as its job is listed."},
-            "workdir": {"type": "string",
-                "description": "The directory to run it in, relative to the workspace root."},
-            "escalate": {"type": "boolean",
-                "description": "Run it outside the sandbox, as it is, once the person allows it: \
-                    only for a command that must write outside the workspace or reach the network."},
-        },
-        "required": ["command"],
-        "additionalProperties": false,
-    })
-}
 
 /// The whole command as the gate shows it, on one line: each line break becomes a return sign,
 /// and nothing else is left out, so what is approved is what runs.

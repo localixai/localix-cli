@@ -6,6 +6,9 @@
 //! each model is loaded with where it tells it. Whoever composes the providers calls them over
 //! chat completions at [`Host::base`].
 
+// S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
+#![forbid(unsafe_code)]
+
 use std::time::Duration;
 
 use provider_kit::App;
@@ -46,6 +49,8 @@ pub struct Host {
     pub context: u64,
     /// The most a reply writes as the settings say it; 0: the kind's own.
     pub output: u64,
+    /// Whether this host accepts `reasoning_effort` levels on models the catalog does not know.
+    pub reasoning: bool,
 }
 
 impl Host {

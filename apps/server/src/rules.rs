@@ -106,7 +106,8 @@ impl Rules {
         let mut said = vec![];
         if !whole.is_empty() {
             said.push(format!(
-                "Allowed without asking, whatever they do: {}.",
+                "Allowed without asking, whatever they do: {}. This is what may run, not what \
+                 the task is: the goal says what to do.",
                 list(whole, "allow")
             ));
         }

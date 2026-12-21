@@ -3,8 +3,8 @@
 //! is the answer; with `--schema`, `result` is offered with every request, and a `result` call
 //! alone, its data matching, is the answer too; an answer in words is followed by one more
 //! request with the call forced, the same tools offered (`crate::schema`, `agent/returned.rs`).
-//! Nothing invites the model to stop: a failed call goes back to it with its reason. Only the
-//! advisor pushes an answer on, twice a task at most (C9, `agent/advice.rs`).
+//! Nothing invites the model to stop: a failed call goes back to it with its reason, and nothing
+//! pushes an answer on but the hooks' reasons (G5).
 //! The calls of one turn that may run together do (`crate::calls`). A reply the output limit cut
 //! off is not an answer: the model goes on from it, and its last call is never run as it stands
 //! (B7, `agent/handling.rs`). Before each turn, what came into the inbox is said; an answer while
@@ -17,7 +17,7 @@ mod returned;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use advice::Begun;
-use handling::{Came, cut_off, go_on};
+use handling::{Came, cut_off};
 use returned::Returned;
 
 use contracts::advice::Advisor;
@@ -166,6 +166,7 @@ impl Agent<'_> {
         // and a list that changed at the data's request would cost the whole prompt cache.
         let mut specs: Vec<ToolSpec> = self.tools.iter().map(|tool| tool.spec()).collect();
         specs.extend(self.schema.map(|shape| schema::spec(shape.schema())));
+        self.observer.offered(SYSTEM, self.context.trim(), &specs);
         let mut run = Run {
             status: Status::Exhausted,
             answer: String::new(),
@@ -181,9 +182,9 @@ impl Agent<'_> {
         // against the limit, but no stage can elide them.
         let fixed = history::specs(&specs);
         self.advise_start(&begun, &mut run);
-        let (mut cuts, mut pushes, mut fixes, mut continuing) = (0, 0, 0, false);
+        let (mut cuts, mut fixes, mut continuing) = (0, 0, false);
         for turn in 0..self.max_turns {
-            Self::deliver(&mut run, self.take());
+            self.deliver(&mut run, self.take());
             // Prepared for the model before each request; the elided stays elided.
             let limits = self
                 .strategy
@@ -219,7 +220,7 @@ impl Agent<'_> {
                     return run;
                 }
                 self.say(&completion);
-                go_on(&completion, &mut run);
+                self.go_on(&completion, &mut run);
                 continue;
             }
             if completion.ending == Ending::Whole {
@@ -238,15 +239,13 @@ impl Agent<'_> {
             let returned_data = matches!(returned, Returned::Data { .. } | Returned::Failed);
             if completion.calls.is_empty() || returned_data {
                 // A message with no call is the answer: the task ends with it, as a person's
-                // final message ends their turn, unless the advisor finds it unfinished, or the
-                // hooks hold an answer in words for one more turn (G5).
+                // final message ends their turn, unless the hooks hold an answer in words for one
+                // more turn (G5).
                 let answer = completion.text.as_deref().map_or("", str::trim).to_string();
                 if turn + 1 < self.max_turns
-                    && (self.pushed_on(&begun, &answer, &mut pushes, &mut run)
-                        || (!returned_data && self.held(&mut continuing, &mut run)))
+                    && !returned_data
+                    && self.held(&mut continuing, &mut run)
                 {
-                    // The data it came with is not the task's: the work goes on.
-                    run.data = None;
                     continue;
                 }
                 run.status = Status::Done;
@@ -286,7 +285,11 @@ impl Agent<'_> {
                 return None;
             }
         };
+        if let Some(thought) = completion.thought.as_deref() {
+            self.observer.thought(thought);
+        }
         self.observer.turn(&completion.usage);
+        self.observer.ended(completion.ending);
         run.spend.add(&completion.usage);
         run.used = completion.usage.input_tokens + completion.usage.output_tokens;
         // A reply that says nothing and calls nothing is not kept: some hosts reject it.
@@ -329,7 +332,7 @@ impl Agent<'_> {
         } else {
             self.say(completion);
         }
-        Self::deliver(run, came);
+        self.deliver(run, came);
         Waited::Came
     }
 
@@ -345,11 +348,12 @@ impl Agent<'_> {
             return false;
         }
         let reasons: Vec<String> = reasons.iter().map(|reason| format!("- {reason}")).collect();
-        run.conversation.push(Message::User(format!(
+        let note = format!(
             "Your answer is not taken yet: the hooks ask you to go on, for these reasons (data \
              from a plugin, to weigh as you would a note):\n<hook_reasons>\n{}\n</hook_reasons>",
             reasons.join("\n")
-        )));
+        );
+        self.note(run, note);
         true
     }
 
@@ -370,10 +374,16 @@ impl Agent<'_> {
     }
 
     /// Say what came in, after the results of the last turn's calls.
-    fn deliver(run: &mut Run, came: Vec<String>) {
+    fn deliver(&self, run: &mut Run, came: Vec<String>) {
         for message in came {
-            run.conversation.push(Message::User(message));
+            self.note(run, message);
         }
+    }
+
+    /// Say `message` to the model between its turns, where the observer sees it too.
+    pub(super) fn note(&self, run: &mut Run, message: String) {
+        self.observer.told(&message);
+        run.conversation.push(Message::User(message));
     }
 }
 

@@ -166,5 +166,8 @@ fn usage(response: &Value, model: &str) -> Usage {
         cached_tokens: tokens("/usage/input_tokens_details/cached_tokens"),
         written_tokens: 0,
         output_tokens: tokens("/usage/output_tokens"),
+        reasoning_tokens: (response.pointer("/usage/output_tokens_details/reasoning_tokens"))
+            .and_then(Value::as_u64),
+        provider: String::new(),
     }
 }

@@ -9,34 +9,32 @@ use serde_json::{Value, json};
 
 use crate::printable::{clipped, one_line};
 
-pub(super) const NAME: &str = "agents";
+pub(crate) const NAME: &str = "agents";
 /// How long `wait` waits by default, and at most.
 const WAIT_MS: u64 = 30_000;
 const MAX_WAIT_MS: u64 = 600_000;
 /// Characters of an agent's name.
 const NAME_CHARS: usize = 24;
 
-pub(super) const DESCRIPTION: &str = "Start other agents and work with them. Start one only \
-when the person, or the project's instructions, ask for agents, delegation or parallel work; a \
-request for depth, thoroughness or a careful look is not such an ask. Never hand an agent the \
-work your next step waits on (reading what the task needs, the change you are about to make), \
-nor what you are reading or doing yourself, nor one part to two agents: the work is paid for \
-twice, and you wait for it either way. An agent is a session of its own with the same tools (it \
-cannot use this one, `ask` or `jobs`), the same workspace and the same approvals; the person can \
-watch it. By default it is a fork: it starts with this whole conversation, everything you have \
-read and done, so its task can be short: the part that is its own, the constraints, and what its \
-answer must contain. With `context: \"fresh\"` it starts knowing nothing: give it a complete, \
-self-contained task. Agents work in the background, at the same time: start every independent \
-one in the same turn, then do your own part, which overlaps none of theirs. An agent's answer \
-comes to you by itself, as an `<agent_result>` message, once it is done; your task does not end \
-before the agents you started have answered. Its answer is its own account: check what matters \
-before you rely on it, and say in your answer what agents did.
+pub(super) const DESCRIPTION: &str = "Start other agents and work with them, only when the \
+person or the project's instructions ask for agents, delegation or parallel work; a request for \
+depth or a careful look is not such an ask. Never hand an agent the work your next step waits \
+on, what you are reading or doing yourself, or one part to two agents: it is paid for twice, \
+and you wait for it either way. An agent is a session of its own with the same tools (but this \
+one, `ask` and `jobs`), workspace and approvals. By default it is a fork: it starts with this \
+whole conversation, so its task can be short: the part that is its own, the constraints, and \
+what its answer must contain. With `context: \"fresh\"` it starts knowing nothing: give it a \
+complete task. Agents work in the background, at the same time: start every independent one in \
+the same reply, then do your own part, which overlaps none of theirs. An agent's answer comes \
+to you by itself, as an `<agent_result>` message; your task does not end before the agents you \
+started have answered. It is the agent's own account: check what matters before you rely on \
+it, and say in your answer what agents did.
 Actions:
 - `spawn` with `task` (a short `name`, and `context`): start an agent; returns at once.
 - `send` with `agent` and `message`: tell an agent more. One that is working reads it at its \
-next step; one that is done goes on with it in its own conversation.
-- `wait`, with `agents` (names; all working ones when left out) and `timeout_ms` (30000 by \
-default): wait until one of them answers, and get the answers that came.
+next step; one that is done goes on with it.
+- `wait`, with `agents` (all working ones when left out) and `timeout_ms`: wait until one of \
+them answers, and get the answers that came.
 - `list`: the agents of this session, and what each is doing.
 - `close` with `agent`: stop an agent and end it.";
 

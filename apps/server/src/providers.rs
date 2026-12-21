@@ -300,6 +300,26 @@ pub(crate) fn openrouter_client(key: String, vars: Vars) -> openrouter::client::
     }
 }
 
+/// OpenRouter's routing for the main model's requests, as `settings.json` says it under
+/// `openrouter.provider` (OpenRouter's own object: `only`, `order`, `allow_fallbacks`…); the
+/// decision model keeps OpenRouter's choice, as a provider pinned for one model may serve no other.
+pub(crate) fn openrouter_routing() -> Option<serde_json::Value> {
+    // A unit test reads no settings of the machine it runs on.
+    if cfg!(test) {
+        return None;
+    }
+    let text =
+        crate::choice::settings_path().and_then(|path| std::fs::read_to_string(path).ok())?;
+    let settings: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let routing = settings.get("openrouter")?.get("provider")?;
+    // A pin written wrong would route anywhere, unnoticed and at another price: the log says so.
+    if !routing.is_object() {
+        log::warn!("settings: `openrouter.provider` is not an object, so no routing is sent");
+        return None;
+    }
+    Some(routing.clone())
+}
+
 /// What `llx decide` and `llx doctor` say with no key for the decision model, read
 /// off no catalog.
 pub(crate) fn how_to_decide() -> String {

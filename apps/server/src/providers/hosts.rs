@@ -61,6 +61,7 @@ fn custom(settings: Option<&str>) -> Vec<Custom> {
                 .collect(),
             context: host["context"].as_u64().unwrap_or(0),
             output: host["output"].as_u64().unwrap_or(0),
+            reasoning: host["reasoning"].as_bool().unwrap_or(false),
         })
     };
     named("local", Kind::Local)
@@ -86,7 +87,9 @@ pub(super) fn running(host: &Host) -> Option<Vec<ModelEntry>> {
     // A catalog provider under another name is not asked: the catalog says what it serves, and
     // its key signs in to it.
     if let Some(provider) = stands_for(host) {
-        let named = host.models.iter().map(|id| provider.entry(id)).collect();
+        let named = (host.models.iter())
+            .map(|id| said(host, provider.entry(id)))
+            .collect();
         let models = match host.models.is_empty() {
             true => provider.models(),
             false => named,
@@ -117,10 +120,27 @@ pub(super) fn running(host: &Host) -> Option<Vec<ModelEntry>> {
 /// it loads when asked), its context what the settings say, else unknown.
 pub(super) fn entry(host: &Host, id: &str) -> ModelEntry {
     if let Some(provider) = stands_for(host) {
-        return provider.entry(id);
+        return said(host, provider.entry(id));
     }
     let listed = running(host).and_then(|models| models.into_iter().find(|m| m.id == id));
     listed.unwrap_or_else(|| cataloged(host, local::entry(host, id, host.context)))
+}
+
+/// `model` of a host at a catalog provider's address with what the settings say of the host's
+/// models over it: their context, a reply's most, and every level where the host takes
+/// `reasoning_effort`. A model released since the catalog was fetched (or, on a new machine, built
+/// in) is known by nothing else.
+fn said(host: &Host, model: ModelEntry) -> ModelEntry {
+    let own = |said: u64, other: u64| if said == 0 { other } else { said };
+    ModelEntry {
+        context: own(host.context, model.context),
+        output: own(host.output, model.output),
+        efforts: match host.reasoning {
+            true => contracts::catalog::Effort::ALL.to_vec(),
+            false => model.efforts,
+        },
+        ..model
+    }
 }
 
 /// `model` of a host anywhere as the catalog knows it under any provider (its levels, its
@@ -133,9 +153,14 @@ fn cataloged(host: &Host, model: ModelEntry) -> ModelEntry {
         return model;
     };
     let own = |said: u64, catalog: u64| if said == 0 { catalog } else { said };
+    let efforts = match host.reasoning {
+        true => contracts::catalog::Effort::ALL.to_vec(),
+        false => known.efforts,
+    };
     ModelEntry {
         context: own(model.context, known.context),
         output: own(model.output, known.output),
+        efforts,
         ..known
     }
 }

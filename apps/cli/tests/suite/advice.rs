@@ -1,6 +1,6 @@
-//! The decision model's advice at a task's edges (C9), as the chat model receives it: nothing
+//! The decision model's advice as a task starts (C9), as the chat model receives it: nothing
 //! changes with none (no decision, `--no-advice`), a level picked under `auto` goes out with the
-//! conversation's every request, and an answer found unfinished goes on.
+//! conversation's every request, and an answer is never judged: the task ends with it.
 
 use serde_json::{Value, json};
 
@@ -51,59 +51,27 @@ fn a_level_picked_under_auto_goes_out_with_every_request_of_the_conversation() {
         .map(|r| r["reasoning"].clone())
         .collect();
     assert_eq!(levels, [json!({"effort": "low"}), json!({"effort": "low"})]);
-    // A level the person names is theirs: nothing is asked as the task starts, so its first
-    // request waits for no decision; only the answer is looked at.
+    // A level the person names is theirs: nothing is asked, so the first request waits for no
+    // decision, and the answer ends the task as it is.
     let home = Home::new();
-    let model = Model::start(vec![
-        Reply::done("Done."),
-        Reply::decided("done", &[("done", 1.0)]),
-    ]);
+    let model = Model::start(vec![Reply::done("Done.")]);
     let out = home.exec(&model, &["exec", "--reasoning", "high", "x"], "");
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     assert_eq!(chats(&model)[0]["reasoning"], json!({"effort": "high"}));
-    let asked: Vec<Value> = (model.advised().iter())
-        .map(|decision| {
-            json!(
-                decision["questions"]
-                    .as_object()
-                    .map(|q| q.keys().collect::<Vec<_>>())
-            )
-        })
-        .collect();
-    assert_eq!(asked, [json!(["verdict"])]);
-}
-
-#[test]
-fn an_answer_found_unfinished_goes_on_with_the_review() {
-    let home = Home::new();
-    let model = Model::start(vec![
-        Reply::done("Half of it is done; the rest is left."),
-        Reply::decided(
-            "unfinished",
-            &[("unfinished", 0.9), ("done", 0.05), ("blocked", 0.05)],
-        ),
-        Reply::done("All of it is done."),
-    ]);
-    let out = home.exec(&model, &["exec", "x"], "");
-    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert_eq!(text(&out.stdout).trim(), "All of it is done.");
-    let chats = chats(&model);
-    assert_eq!(chats.len(), 2);
-    let told = chats[1]["messages"].to_string();
-    assert!(told.contains("A review of your answer"), "{told}");
+    assert!(model.advised().is_empty());
 }
 
 #[test]
 fn what_the_advice_costs_counts_toward_the_budget() {
     let home = Home::new();
-    // A completion costs 0.0001 and a decision 0.00002: the review takes the task past 0.00011,
-    // so it does not go on.
+    // A completion costs 0.0001 and a decision 0.00002: with the level's decision the first turn
+    // takes the task past 0.00011, so its second request is never sent.
     let model = Model::start(vec![
-        Reply::done("Half of it is done; the rest is left."),
-        Reply::decided("unfinished", &[("unfinished", 1.0)]),
-        Reply::done("All of it is done."),
+        Reply::decided("low", &[("low", 1.0)]),
+        Reply::call("bash", json!({"command": "echo hi"})),
+        Reply::done("Done."),
     ]);
-    let out = home.exec(&model, &["exec", "--budget", "0.00011", "x"], "");
+    let out = home.exec(&model, &["exec", "-y", "--budget", "0.00011", "x"], "");
     let stderr = text(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("the budget ran out"), "{stderr}");

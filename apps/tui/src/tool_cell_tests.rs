@@ -417,3 +417,25 @@ fn what_the_person_said_is_drawn_with_a_tab_as_one_space() {
     );
     assert!(asked.ends_with("How? → use make"), "{asked}");
 }
+
+#[test]
+fn a_tab_in_what_a_call_printed_or_changed_is_air_to_its_next_column() {
+    // The bug: each was drawn as the two characters `\t`.
+    let printed =
+        done("Exit code: 0\nWall time: 0.1 seconds\nOutput:\nok\tpkg\t0.1s\n\tmodified: a.go");
+    let changed = done_shown(
+        "Success. Updated the following files:\nM a.go",
+        "Diff of a.go:\n@@ -1,1 +1,1 @@\n-\treturn\n+\treturn 1\t// one",
+    );
+    insta::assert_snapshot!([
+        shown("bash", said("Running", "Ran", "go test"), State::Done(&printed), 60),
+        shown("apply_patch", said("Patching", "Patched", "a.go"), State::Done(&changed), 60),
+    ].join("\n"), @r"
+    • Ran go test
+      └ ok  pkg 0.1s
+            modified: a.go
+    • Patched a.go
+          1     -     return
+              1 +     return 1    // one
+    ");
+}

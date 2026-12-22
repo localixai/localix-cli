@@ -221,7 +221,8 @@ fn row(node: Node<'_>, width: usize, w: &mut Widgets) -> Rows {
         w.drawing.truncate(before.0);
         w.at.submits.truncate(before.1);
     }
-    let Some(each) = columns(kids.len(), width, 3, 12) else {
+    let each = columns(kids.len(), width, 3, 12);
+    let Some(each) = each.filter(|&each| whole(w, &kids, each)) else {
         return parts::stacked(w, node, width);
     };
     let cells: Vec<Rows> = kids
@@ -232,14 +233,22 @@ fn row(node: Node<'_>, width: usize, w: &mut Widgets) -> Rows {
     besides(&cells, &vec![each; cells.len()], 3)
 }
 
+/// Whether each button of `kids` keeps its words and its `]` in a column `each` wide.
+fn whole(w: &mut Widgets, kids: &[parts::Part<'_>], each: usize) -> bool {
+    kids.iter()
+        .all(|kid| buttons::widest_in(w, kid, each) <= each)
+}
+
 /// Grid items, `columns` to a row of the grid, each with the air of a page between.
 fn grid(node: Node<'_>, width: usize, w: &mut Widgets) -> Rows {
     let wanted = attr(w, node, "columns").map_or(2.0, |v| v.number());
     let count = cells(if wanted.is_finite() { wanted } else { 2.0 }).clamp(1, 12);
     let gap = 2;
-    let one = columns(count, width, gap, 4).unwrap_or(width);
-    let per = ((width + gap) / (one + gap)).clamp(1, count);
     let items = parts::shown_children(node);
+    let one = columns(count, width, gap, 4)
+        .filter(|&one| whole(w, &items, one))
+        .unwrap_or(width);
+    let per = ((width + gap) / (one + gap)).clamp(1, count);
     let lead = width.saturating_sub(per * one + gap * (per - 1)) / 2;
     w.at.wide += 1;
     let mut out: Rows = vec![];

@@ -53,6 +53,11 @@
 - **The cursor of an answer's field is where the next letter goes**: on the row the text wrapped to,
   and after a space just typed.
 - **A `{value}` in a card's table, figures or sources is shown.** Its place was left empty.
+- **A button of an answer's keeps its words and its `]`.** In a narrow terminal a row of buttons
+  went into columns narrower than their words, and one read `[ Deploy it n`. They now go one under
+  another, and one longer than the terminal or its card goes on in the next row.
+- **A tab in what a command printed, in a patch or in `/diff` is drawn as air**, to the next fourth
+  column, as in an answer's code. `make`, `go test` and code indented with tabs were full of `\t`.
 
 ## 0.14.0
 

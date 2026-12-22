@@ -18,7 +18,7 @@ use ratatui::text::{Line, Span};
 use super::markdown;
 use super::screen::Block;
 use super::style;
-use super::wrap::{cut, line_width, width as text_width, wrap};
+use super::wrap::{cut, line_width, untabbed, width as text_width, wrap};
 use crate::printable::{printable, typed};
 
 /// What the person typed.
@@ -117,7 +117,7 @@ pub(crate) fn error(text: &str, width: usize) -> Vec<Line<'static>> {
 pub(crate) fn note(text: &str, width: usize) -> Vec<Line<'static>> {
     let mut out = vec![];
     for row in text.trim_matches('\n').lines() {
-        let row = printable(row.trim_end());
+        let row = printable(&untabbed(row.trim_end()));
         match text_width(&row) <= width {
             true => out.push(Line::from(Span::styled(row, style::dim()))),
             false => {

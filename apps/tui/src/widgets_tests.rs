@@ -302,16 +302,43 @@ fn tab_walks_each_button_once_where_a_row_of_them_goes_one_under_another() {
         drawn(text, width, &mut w);
         w.enter();
         for words in ["Deploy it now", "Run the tests", "Show the plan"] {
-            // In columns narrower than its words, a button shows how they begin.
-            let next = pressed_next(text, width, &mut w);
-            assert!(
-                !next.is_empty() && words.starts_with(&next),
-                "{next} at {width}"
-            );
+            assert_eq!(pressed_next(text, width, &mut w), words, "at {width}");
             w.walk(true);
         }
         assert!(!w.focused(), "Tab past the last leaves the answer: {width}");
     }
+}
+
+#[test]
+fn a_row_of_buttons_that_do_not_fit_their_columns_goes_one_under_another() {
+    // The bug: in columns narrower than its words, a button lost their end and its `]`.
+    let at = |text: &str, width| drawn(text, width, &mut Widgets::default());
+    let buttons = "<button send=\"one\">Deploy it now</button>\n\
+        <button send=\"two\">Run the tests</button>\n\
+        <button send=\"three\">Show the plan</button>\n";
+    let row = format!("<row>\n{buttons}</row>\n");
+    assert_eq!(
+        at(&row, 45),
+        [
+            "[ Deploy it now ]",
+            "",
+            "[ Run the tests ]",
+            "",
+            "[ Show the plan ]"
+        ]
+    );
+    assert_eq!(at(&row, 55).len(), 1);
+    // A grid's too, where its columns are narrower than that.
+    let grid = format!("<grid columns=3>\n{buttons}</grid>\n");
+    assert_eq!(at(&grid, 45).len(), 3, "{:?}", at(&grid, 45));
+    assert!(at(&grid, 45)[2].contains("[               Show the plan               ]"));
+    assert_eq!(at(&grid, 55).len(), 1);
+    // Longer than all there is, it goes on in the next row.
+    let card = "<card>\n<button send=\"one\">Deploy it now</button>\n</card>\n";
+    assert_eq!(
+        at(card, 18)[1..3],
+        ["│ [ Deploy it no │", "│ w ]            │"]
+    );
 }
 
 #[test]

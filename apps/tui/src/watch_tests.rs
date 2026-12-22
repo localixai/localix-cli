@@ -53,13 +53,13 @@ fn enter_on_a_commands_row_shows_what_it_prints_as_it_prints() {
     assert_eq!(commands(&mut app), [], "not twice in a second");
     let output = Event::JobOutput {
         job: "job-1".into(),
-        text: "tick\ntick".into(),
+        text: "tick\ntick\n\tcc\ta.c".into(),
     };
     app.frame(in_session("watch-lane", output), now);
     let screen = term.draw(&mut app, now);
     assert!(screen.contains("$ nap · running · "), "{screen}");
     assert!(screen.contains("while :; do echo tick"), "{screen}");
-    assert!(screen.contains("tick\ntick"), "{screen}");
+    assert!(screen.contains("tick\ntick\ncc a.c"), "{screen}");
     assert!(screen.ends_with("x stop · esc back"), "{screen}");
     assert!(!screen.contains("Type a task"), "{screen}");
     app.poll(now + std::time::Duration::from_secs(1));

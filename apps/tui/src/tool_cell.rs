@@ -23,7 +23,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
 use super::style;
-use super::wrap::{cut, wrap};
+use super::wrap::{cut, untabbed, wrap};
 use crate::printable::{printable, typed};
 
 mod edit_diff;
@@ -288,7 +288,7 @@ fn bash_rows(report: &str) -> Vec<(String, Style)> {
 fn rows<'a>(lines: impl Iterator<Item = &'a str>) -> impl Iterator<Item = (String, Style)> {
     lines
         .filter(|line| !line.trim().is_empty())
-        .map(|line| (printable(line.trim_end()), style::dim()))
+        .map(|line| (printable(&untabbed(line.trim_end())), style::dim()))
 }
 
 /// Whether `bash`'s report is of a command it ran: it has the `Output:` its header ends at, which an

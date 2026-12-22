@@ -534,6 +534,21 @@ fn the_trace_on_stderr_shows_each_call_each_turn_and_how_the_task_ended() {
 }
 
 #[test]
+fn a_tab_a_command_prints_is_air_in_the_trace_and_a_tab_to_the_model() {
+    let (home, model) = (
+        Home::new(),
+        Model::start(vec![
+            Reply::call("bash", json!({"command": "printf 'ok\\tpkg\\n'"})),
+            Reply::done("All good."),
+        ]),
+    );
+    let out = home.exec(&model, &["exec", "-y", "check it"], "");
+    let stderr = text(&out.stderr);
+    assert!(stderr.contains("  └ ok  pkg\n"), "{stderr}");
+    assert!(model.requests()[1].to_string().contains(r"ok\tpkg"));
+}
+
+#[test]
 fn the_trace_is_coloured_where_colour_is_forced() {
     let trace = traced(&[("CLICOLOR_FORCE", "1")]).replace('\x1b', "␛");
     insta::assert_snapshot!(trace, @"

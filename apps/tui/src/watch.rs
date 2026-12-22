@@ -14,7 +14,7 @@ use super::event::Out;
 use super::printable::printable;
 use super::style;
 use super::time::now_ms;
-use super::wrap::{cut, wrap};
+use super::wrap::{cut, untabbed, wrap};
 
 /// How often what it printed is asked for while it is open.
 const EVERY: Duration = Duration::from_secs(1);
@@ -163,7 +163,14 @@ pub(crate) fn render(app: &App, width: usize) -> Vec<Line<'static>> {
     let last = lines.len().saturating_sub(room);
     let indent = Line::default();
     let mut printed: Vec<Line<'static>> = (lines.get(last..).unwrap_or_default().iter())
-        .flat_map(|line| wrap(&Line::from(printable(line)), width, &indent, &indent))
+        .flat_map(|line| {
+            wrap(
+                &Line::from(printable(&untabbed(line))),
+                width,
+                &indent,
+                &indent,
+            )
+        })
         .collect();
     if printed.is_empty() {
         let none = if watching.asked.is_some() {

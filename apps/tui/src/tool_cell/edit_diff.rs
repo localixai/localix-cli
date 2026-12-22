@@ -4,7 +4,7 @@ use ratatui::text::{Line, Span};
 
 use crate::printable::printable;
 use crate::style;
-use crate::wrap::{fit, hard, width as columns};
+use crate::wrap::{fit, hard, untabbed, width as columns};
 
 /// `diff`'s hunks as rows of at most `width`: each line after its old and new numbers, its sign
 /// and code coloured, a long one broken under its own start; `…` between two hunks.
@@ -37,7 +37,7 @@ pub(super) fn render(diff: &str, width: usize) -> Vec<Line<'static>> {
                 (' ', style::dim())
             }
             _ => {
-                for text in hard(&printable(line), width.saturating_sub(4).max(1)) {
+                for text in hard(&printable(&untabbed(line)), width.saturating_sub(4).max(1)) {
                     out.push(Line::from(vec![
                         Span::raw("    "),
                         Span::styled(text, style::dim()),
@@ -58,7 +58,10 @@ pub(super) fn render(diff: &str, width: usize) -> Vec<Line<'static>> {
         let indent = columns(&numbers) + columns(&sign);
         let room = width.saturating_sub(indent).max(1);
         let text = line.get(1..).unwrap_or_default();
-        for (at, text) in hard(&printable(text), room).into_iter().enumerate() {
+        for (at, text) in hard(&printable(&untabbed(text)), room)
+            .into_iter()
+            .enumerate()
+        {
             let row = if at == 0 {
                 Line::from(vec![
                     Span::styled(std::mem::take(&mut numbers), style::dim()),

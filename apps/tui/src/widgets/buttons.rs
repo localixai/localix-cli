@@ -8,9 +8,10 @@ use ratatui::text::{Line, Span};
 
 use super::controls::focus;
 use super::layout::{Rows, air, centred, framed};
-use super::{Control, Widgets, draw, parts};
+use super::parts::{self, Part};
+use super::{Control, Widgets, draw};
 use crate::style;
-use crate::wrap::line_width;
+use crate::wrap::{fit, line_width};
 
 /// A button: `[ words ]`, the whole width in a grid cell or a form; one plate under focus.
 pub(super) fn button(w: &mut Widgets, node: Node<'_>, width: usize) -> Rows {
@@ -69,7 +70,24 @@ pub(super) fn button(w: &mut Widgets, node: Node<'_>, width: usize) -> Rows {
         None => span,
     }));
     spans.push(Span::styled("]", edge));
-    vec![Line::from(spans)]
+    // Longer than there is room for, it goes on in the next row: a column would cut its end.
+    fit(Line::from(spans), width)
+}
+
+/// The columns the widest button in `part` takes with its words on one row; 0 with none in it.
+pub(super) fn widest_in(w: &mut Widgets, part: &Part<'_>, width: usize) -> usize {
+    let Part::Block(node) = part else {
+        return 0;
+    };
+    let (mut widest, mut todo) = (0, vec![*node]);
+    while let Some(next) = todo.pop() {
+        if next.name() == "button" {
+            widest = widest.max(line_width(&parts::line(w, next, width)) + 4);
+        } else {
+            todo.extend(next.children());
+        }
+    }
+    widest
 }
 
 /// An area pressed as a whole: what it holds centred in a frame, in the accent under focus.

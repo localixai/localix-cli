@@ -174,3 +174,10 @@ fn the_persons_words_stand_out_in_bold() {
         "{words:?}"
     );
 }
+
+#[test]
+fn a_tab_in_a_row_shown_as_it_is_is_air_to_its_next_column() {
+    // The bug: `/diff` of a file indented with tabs drew each as the two characters `\t`.
+    let rows = note("+\tcc\ta.c\n", 40);
+    assert_eq!(style::plain(&rows[0]), "+   cc  a.c");
+}

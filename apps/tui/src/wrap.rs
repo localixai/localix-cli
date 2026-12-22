@@ -148,7 +148,7 @@ fn runs(words: &[Word]) -> Vec<usize> {
     runs
 }
 
-/// A line of code with each tab run out to the next fourth column: a terminal's own stops are
+/// A line of code or of output with each tab run out to the next fourth column: a terminal's own stops are
 /// eight wide, and an escaped tab is not what was written.
 pub(crate) fn untabbed(line: &str) -> String {
     let mut out = String::with_capacity(line.len());

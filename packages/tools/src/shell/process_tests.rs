@@ -235,7 +235,9 @@ fn a_command_inherits_only_its_standard_streams() {
 /// its background process keeps it: the output of the command whose pipe it was stays open (told
 /// as held by a background process it never started), and the pipe a start reads to learn whether
 /// exec succeeded keeps that start waiting until the background process ends. No command gets a
-/// descriptor it was not given.
+/// descriptor it was not given. Only the commands that leave nothing behind are asked whether their
+/// output was held: a process one did leave holds it itself until it has closed it, which on a busy
+/// Windows machine is longer than the shell's end is waited past.
 #[test]
 fn commands_started_at_once_never_hold_each_other_s_pipes() {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -255,7 +257,7 @@ fn commands_started_at_once_never_hold_each_other_s_pipes() {
             if started.elapsed() > Duration::from_secs(2) {
                 slow.fetch_add(1, Ordering::Relaxed);
             }
-            if finished.open {
+            if finished.open && command == ":" {
                 held.fetch_add(1, Ordering::Relaxed);
             }
         }

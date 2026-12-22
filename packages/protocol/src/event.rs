@@ -152,8 +152,6 @@ pub enum Outcome {
     },
     /// The model is told why; `declined` when the person refused the call.
     Failed { why: String, declined: bool },
-    /// The run ends on it.
-    Fatal { why: String },
 }
 
 /// A task of a session as the transcript shows it again.

@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 use contracts::catalog::Selection;
 use contracts::chat::{Calling, Chat, Message, Request, TaskId};
 
-use super::Update;
 use crate::choice::Choice;
 use crate::compose::Rig;
 use crate::printable::{one_line, printable};
@@ -53,7 +52,7 @@ pub(crate) fn namer(vars: crate::providers::Vars) -> Namer {
 
 /// Name the session of `rig` from `goal` on a thread of its own, in the interface only (one task
 /// of `exec` is not listed), when its lane has a [`Namer`], it has no title and none is being
-/// asked for. The title goes to the interface and to the saved session as an [`Update`].
+/// asked for. The title goes to the saved session, then to the interface.
 pub(crate) fn start(rig: &mut Rig, goal: &str) {
     let Some(ui) = rig.ui.clone() else { return };
     let Some(namer) = rig.titling.namer.clone() else {
@@ -72,10 +71,8 @@ pub(crate) fn start(rig: &mut Rig, goal: &str) {
         let Some(title) = ask(chat.as_ref(), &goal) else {
             return;
         };
-        let update = Update { title: Some(title) };
-        let event = Event::Updated(crate::server::wire::update(&update));
-        kept.post(&update);
-        ui.send(event);
+        kept.title(&title);
+        ui.send(Event::Updated(protocol::Update { title: Some(title) }));
     });
     // No thread: the session stays untitled, and the naming ends with the closure, as on a
     // failed request.

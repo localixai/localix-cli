@@ -1,9 +1,8 @@
 //! What is known of a session beside its tasks, and changes while it runs: its title now. A
-//! change is an [`Update`]: it reaches the interface as `Event::Updated`, and the session's file
-//! through the lane's [`Kept`], the session's one writer (ARCHITECTURE.md K8), which appends each
-//! task and each change as it comes, so neither the lane nor the title's thread writes over the
-//! other. Whatever makes an update (the title's request) runs on a thread of its own: a task never
-//! waits on it.
+//! change reaches the interface as `Event::Updated`, and the session's file through the lane's
+//! [`Kept`], the session's one writer (ARCHITECTURE.md K8), which appends each task and each title
+//! as it comes, so neither the lane nor the title's thread writes over the other. The title's
+//! request runs on a thread of its own: a task never waits on it.
 
 pub(crate) mod title;
 
@@ -12,13 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use contracts::history::{HistoryError, Record, Session, Turn};
 
-/// A change to a session's facts; a field left `None` stays as it is.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Update {
-    pub title: Option<String>,
-}
-
-/// A lane's session as it is written: its writer, shared with the threads that make its updates.
+/// A lane's session as it is written: its writer, shared with the threads that ask for its title.
 #[derive(Clone)]
 pub(crate) struct Kept(Arc<Shared>);
 
@@ -46,9 +39,8 @@ impl Kept {
         written
     }
 
-    /// `update` written; one the store cannot write is logged, and the interface still shows it.
-    pub(crate) fn post(&self, update: &Update) {
-        let Some(title) = &update.title else { return };
+    /// `title` written; one the store cannot write is logged, and the interface still shows it.
+    pub(crate) fn title(&self, title: &str) {
         self.0.titled.store(true, Ordering::SeqCst);
         if let Err(error) = self.0.record.title(title) {
             log::warn!("the session's title was not saved: {error}");

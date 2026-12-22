@@ -15,7 +15,11 @@ pub(crate) fn outcome(outcome: &Result<ToolOutput, ToolError>) -> protocol::Outc
             declined: why.contains(crate::gate::DECLINED),
             why: why.clone(),
         },
-        Err(ToolError::Fatal(why)) => protocol::Outcome::Fatal { why: why.clone() },
+        // The run ends on it, which the task's end says; the call itself failed.
+        Err(ToolError::Fatal(why)) => protocol::Outcome::Failed {
+            declined: false,
+            why: why.clone(),
+        },
     }
 }
 
@@ -25,12 +29,6 @@ pub(crate) fn turn(turn: &contracts::history::Turn) -> protocol::Turn {
         goal: shown(&turn.goal),
         answer: turn.answer.clone(),
         status: turn.status.clone(),
-    }
-}
-
-pub(crate) fn update(update: &crate::meta::Update) -> protocol::Update {
-    protocol::Update {
-        title: update.title.clone(),
     }
 }
 

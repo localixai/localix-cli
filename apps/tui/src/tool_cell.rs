@@ -73,12 +73,10 @@ pub(crate) fn declined(label: &Label, said: &str, width: usize) -> Vec<Line<'sta
         "" => "You said no".to_string(),
         said => format!("You said no: {}", typed(said)),
     };
-    let line = Line::from(Span::styled(text, style::waiting()));
-    out.extend(wrap(
-        &line,
+    out.extend(rows_block(
+        vec![(text, style::waiting())],
         width,
-        &Line::from(Span::styled("  └ ", style::dim())),
-        &Line::from("    "),
+        Fold::Open,
     ));
     out
 }
@@ -117,9 +115,10 @@ pub(crate) fn body(name: &str, outcome: &Outcome, width: usize, fold: Fold) -> V
     {
         let diffs: Vec<&str> = diffs.split("\n\nDiff of ").collect();
         // One file changed: the head names it and the diff says how.
-        let mut rows = output_rows(name, report);
-        rows.retain(|_| diffs.len() > 1);
-        let mut out = rows_block(rows, width, fold);
+        let mut out = match diffs.len() > 1 {
+            true => rows_block(output_rows(name, report), width, fold),
+            false => vec![],
+        };
         for each in &diffs {
             let (file, diff) = each.split_once(":\n").unwrap_or((each, ""));
             // Which file a diff is of, when there are several.
@@ -132,33 +131,21 @@ pub(crate) fn body(name: &str, outcome: &Outcome, width: usize, fold: Fold) -> V
             }
             // One file made or deleted: said in a word, as any other call's row is.
             match diffs.len() == 1 && !diff.starts_with("@@") {
-                true => out.extend(rows_block(self::rows(diff.lines()).collect(), width, fold)),
+                true => out.extend(rows_block(rows(diff.lines()).collect(), width, fold)),
                 false => out.extend(edit_diff::render(diff, width)),
             }
         }
         return out;
     }
     let rows = match outcome {
-        Outcome::Failed { why, .. } | Outcome::Fatal { why } => {
+        Outcome::Failed { why, .. } => {
             vec![(printable(why), style::failed())]
         }
         // Each question with its answer, as the person reads them, where the tool said so.
-        // The person's own answers, whole: each wrapped under its question.
+        // The person's own answers, whole in the trace too: each wrapped under its question.
         Outcome::Done { shown, .. } if name == "ask" && !shown.is_empty() => {
             let shown = shown.replace('\t', " ");
-            let answers = rows(shown.lines())
-                .enumerate()
-                .flat_map(|(at, (text, look))| {
-                    let first = if at == 0 { "  └ " } else { "    " };
-                    let first = Line::from(Span::styled(first, style::dim()));
-                    wrap(
-                        &Line::from(Span::styled(text, look)),
-                        width,
-                        &first,
-                        &Line::from("    "),
-                    )
-                });
-            return answers.collect();
+            return rows_block(rows(shown.lines()).collect(), width, Fold::Open);
         }
         // What these say to the person, where they do: their report is written to the model.
         Outcome::Done { shown, .. } if matches!(name, "agents" | "jobs") && !shown.is_empty() => {
@@ -187,7 +174,8 @@ fn rows_block(rows: Vec<(String, Style)>, width: usize, fold: Fold) -> Vec<Line<
     let room = width.saturating_sub(4).max(1);
     let rows = match fold {
         Fold::Open => rows,
-        Fold::Cut | Fold::Folded => shorten(rows, fold),
+        Fold::Cut => shorten(rows, ""),
+        Fold::Folded => shorten(rows, " (ctrl+o to open)"),
     };
     for (at, (text, style)) in rows.into_iter().enumerate() {
         let prefix = if at == 0 { "  └ " } else { "    " };
@@ -219,13 +207,13 @@ fn done<'a>(name: &str, label: &'a Label, outcome: &Outcome) -> &'a str {
         Outcome::Done { report, .. } if name == "bash" && backgrounded(report).is_some() => {
             "Started"
         }
-        Outcome::Done { .. } | Outcome::Failed { .. } | Outcome::Fatal { .. } => &label.done,
+        Outcome::Done { .. } | Outcome::Failed { .. } => &label.done,
     }
 }
 
 fn failed(name: &str, outcome: &Outcome) -> bool {
     match outcome {
-        Outcome::Failed { .. } | Outcome::Fatal { .. } => true,
+        Outcome::Failed { .. } => true,
         Outcome::Done { report, .. } => {
             name == "bash" && ran(report) && !exit_zero(report) && backgrounded(report).is_none()
         }
@@ -315,17 +303,13 @@ fn exit_zero(report: &str) -> bool {
     report.lines().next() == Some("Exit code: 0")
 }
 
-/// At most `HEAD + TAIL + 1` rows: the first, `… +N lines`, the last.
-fn shorten(rows: Vec<(String, Style)>, fold: Fold) -> Vec<(String, Style)> {
+/// At most `HEAD + TAIL + 1` rows: the first, `… +N lines` and `how` to open them, the last.
+fn shorten(rows: Vec<(String, Style)>, how: &str) -> Vec<(String, Style)> {
     if rows.len() <= HEAD + TAIL + 1 {
         return rows;
     }
     let hidden = rows.len() - HEAD - TAIL;
     let mut out: Vec<(String, Style)> = rows[..HEAD].to_vec();
-    let how = match fold {
-        Fold::Folded => " (ctrl+o to open)",
-        Fold::Cut | Fold::Open => "",
-    };
     out.push((format!("… +{hidden} lines{how}"), style::dim()));
     out.extend_from_slice(&rows[rows.len() - TAIL..]);
     out

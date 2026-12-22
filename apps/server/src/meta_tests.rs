@@ -9,12 +9,6 @@ fn store(scratch: &Scratch) -> session::Sessions {
     }
 }
 
-fn titled(title: &str) -> Update {
-    Update {
-        title: Some(title.into()),
-    }
-}
-
 fn turn(goal: &str) -> Turn {
     Turn {
         goal: goal.into(),
@@ -32,7 +26,7 @@ fn a_title_made_before_or_after_a_task_is_kept_with_every_task() {
     let mut session = history.start();
     let kept = Kept::new(history.hold(&session).unwrap());
     // Made on its own thread while the first task ran: before the task is written.
-    kept.post(&titled("Fix the parser"));
+    kept.title("Fix the parser");
     kept.turn(&mut session, turn("fix the parser")).unwrap();
     kept.turn(&mut session, turn("and the lexer")).unwrap();
     let saved = history.load(&session.id).unwrap();
@@ -62,6 +56,6 @@ fn a_session_asks_for_its_title_until_it_has_one_and_once_at_a_time() {
         ..Session::default()
     };
     assert!(kept.begin(&named).is_none(), "a title is never replaced");
-    kept.post(&titled("Made"));
+    kept.title("Made");
     assert!(kept.begin(&untitled).is_none(), "made once");
 }

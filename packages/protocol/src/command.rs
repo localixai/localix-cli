@@ -51,8 +51,8 @@ pub enum Target {
     Saved(String),
 }
 
-/// Something running that quitting stops: its kind (`session`, `monitor`, `schedule`) and its
-/// name (a session's title, a job's name).
+/// Something running that quitting stops: its kind (`session`, `monitor`, `schedule`, `command`)
+/// and its name (a session's title, a job's name).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Running {
     pub kind: String,

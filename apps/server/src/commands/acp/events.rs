@@ -312,9 +312,7 @@ pub(super) fn tool_result(id: &str, outcome: Outcome, cancelled: bool) -> Value 
         Outcome::Done { report, shown } => {
             ("completed", if shown.is_empty() { report } else { shown })
         }
-        Outcome::Failed { why, .. } | Outcome::Fatal { why } => {
-            (if cancelled { "cancelled" } else { "failed" }, why)
-        }
+        Outcome::Failed { why, .. } => (if cancelled { "cancelled" } else { "failed" }, why),
     };
     json!({"sessionUpdate":"tool_call_update","toolCallId":id,"status":status,
         "content":[{"type":"content","content":prompt::text(&text)}]})

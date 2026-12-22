@@ -21,7 +21,7 @@ pub enum Asked {
         marked: Option<usize>,
     },
     /// A choice with a value adjusted inline for each row, its rows in `groups` when it has
-    /// any (an interface that does not know them shows one list).
+    /// any.
     ChooseAdjustable {
         title: String,
         options: Vec<(String, String)>,

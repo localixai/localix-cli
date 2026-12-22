@@ -8,6 +8,16 @@ fn what_came_back_from_the_background_reads_as_where_it_came_from() {
 }
 
 #[test]
+fn a_call_the_run_ends_on_failed_and_was_not_refused() {
+    let gone = outcome(&Err(ToolError::Fatal("the shell is gone".into())));
+    let failed = protocol::Outcome::Failed {
+        why: "the shell is gone".into(),
+        declined: false,
+    };
+    assert_eq!(gone, failed);
+}
+
+#[test]
 fn init_reads_as_the_command_the_person_typed() {
     assert_eq!(shown(crate::commands::extras::INIT), "/init");
 }

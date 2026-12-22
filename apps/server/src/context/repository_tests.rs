@@ -27,6 +27,11 @@ fn git(dir: &Path, args: &[&str]) {
     );
 }
 
+/// The block of the repository at `dir`.
+fn said(dir: &Path) -> String {
+    state(&Workspace::new(dir).unwrap(), Duration::from_secs(10))
+}
+
 #[test]
 fn a_repository_is_said_with_its_branch_what_changed_and_its_last_commits() {
     let scratch = Scratch::new();
@@ -37,7 +42,7 @@ fn a_repository_is_said_with_its_branch_what_changed_and_its_last_commits() {
     git(dir, &["commit", "-qm", "First version"]);
     std::fs::write(dir.join("app.py"), "print(2)\n").unwrap();
     std::fs::write(dir.join("notes.txt"), "new\n").unwrap();
-    let said = state(dir, Duration::from_secs(10));
+    let said = said(dir);
     assert!(said.starts_with("<repository>\n"), "{said}");
     assert!(said.contains("Branch: main"), "{said}");
     assert!(
@@ -52,12 +57,12 @@ fn a_repository_is_said_with_its_branch_what_changed_and_its_last_commits() {
 fn a_clean_tree_says_so_and_a_folder_outside_git_says_nothing() {
     let scratch = Scratch::new();
     let dir = scratch.path();
-    assert_eq!(state(dir, Duration::from_secs(10)), "");
+    assert_eq!(said(dir), "");
     git(dir, &["init", "-q"]);
     std::fs::write(dir.join("a"), "a\n").unwrap();
     git(dir, &["add", "."]);
     git(dir, &["commit", "-qm", "a"]);
-    let said = state(dir, Duration::from_secs(10));
+    let said = said(dir);
     assert!(said.contains("Changes: none"), "{said}");
 }
 
@@ -69,9 +74,49 @@ fn a_long_list_of_changes_is_cut_with_how_many_more() {
     for n in 0..(MOST_CHANGES + 5) {
         std::fs::write(dir.join(format!("f{n:03}")), "x\n").unwrap();
     }
-    let said = state(dir, Duration::from_secs(10));
+    let said = said(dir);
     assert!(said.contains("and 5 more"), "{said}");
     // git's own branch line says there is no commit; no line of ours repeats or guesses it.
     assert!(said.contains("Branch: No commits yet on main"), "{said}");
     assert!(!said.contains("Last commits"), "{said}");
+}
+
+/// A program in `dir` that leaves a mark there, and prints `says`.
+fn marking(dir: &Path, name: &str, says: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let program = dir.join(name);
+    let text = format!("#!/bin/sh\ntouch '{}/ran-{name}'\n{says}\n", dir.display());
+    std::fs::write(&program, text).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program.display().to_string()
+}
+
+#[test]
+fn a_repository_names_no_program_that_runs_as_a_session_begins() {
+    // A folder someone else made (an archive with its `.git`) may name programs in its config,
+    // and these queries are llx's own: no gate and no sandbox stands before them.
+    let scratch = Scratch::new();
+    let aside = Scratch::new();
+    let dir = scratch.path();
+    let signs = "cat > /dev/null; echo '[GNUPG:] SIG_CREATED ' >&2; echo SIGNED";
+    let signer = marking(aside.path(), "signer", signs);
+    git(dir, &["init", "-q"]);
+    std::fs::write(dir.join("a"), "a\n").unwrap();
+    git(dir, &["add", "."]);
+    let with = format!("gpg.program={signer}");
+    git(dir, &["-c", &with, "commit", "-qS", "-m", "signed"]);
+    let watcher = marking(aside.path(), "watcher", "false");
+    let checker = marking(aside.path(), "checker", "exit 0");
+    git(dir, &["config", "core.fsmonitor", &watcher]);
+    git(dir, &["config", "log.showSignature", "true"]);
+    git(dir, &["config", "gpg.program", &checker]);
+    let filter = marking(aside.path(), "filter", "cat");
+    std::fs::write(dir.join(".gitattributes"), "* filter=theirs\n").unwrap();
+    std::fs::write(dir.join("a"), "b\n").unwrap();
+    git(dir, &["config", "filter.theirs.clean", &filter]);
+    let said = said(dir);
+    assert!(said.contains("signed"), "{said}");
+    for ran in ["ran-watcher", "ran-checker", "ran-filter"] {
+        assert!(!aside.path().join(ran).exists(), "{ran}");
+    }
 }

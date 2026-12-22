@@ -14,6 +14,7 @@ use serde_json::Value;
 
 use super::{Provider, Vars, var};
 use crate::compose::APP;
+use crate::settings::Settings;
 
 /// How long what a host said is believed: one command (a session's start, `/model`) asks a host
 /// several things, and each would be a request of its own.
@@ -33,29 +34,27 @@ fn known(vars: Vars) -> Known {
 
 /// The hosts looked for: the well-known ones, then those the settings name, which stay.
 pub(crate) fn hosts(vars: Vars) -> Vec<Host> {
-    // A unit test looks at no port and no settings of the machine it runs on.
+    // A unit test looks at no port of the machine it runs on.
     if cfg!(test) {
         return vec![];
     }
     let ollama = var(vars, "OLLAMA_HOST");
-    let settings = crate::choice::settings_path().and_then(|p| std::fs::read_to_string(p).ok());
-    local::hosts(ollama.as_deref(), known(vars), &custom(settings.as_deref()))
+    let named = custom(&crate::settings::now());
+    local::hosts(ollama.as_deref(), known(vars), &named)
 }
 
 /// The hosts `settings.json` names: servers on this machine under `local`, any other under
 /// `hosts`, each `{"name": "box", "url": "http://box:8080"}` with a `key` when it asks for one,
 /// and what it does not say itself: its `models`, their `context`, a reply's most (`output`).
-fn custom(settings: Option<&str>) -> Vec<Custom> {
-    let settings = settings.and_then(|text| serde_json::from_str::<Value>(text).ok());
+fn custom(settings: &Settings) -> Vec<Custom> {
     let text = |host: &Value, field: &str| host[field].as_str().unwrap_or_default().to_string();
     let named = |key: &str, kind: Kind| {
-        let hosts = settings.as_ref().and_then(|s| s.get(key)?.as_array());
-        let hosts = hosts.map_or_else(Vec::new, Clone::clone).into_iter();
-        hosts.map(move |host| Custom {
-            name: text(&host, "name"),
+        let hosts = settings.get(key).and_then(Value::as_array);
+        hosts.into_iter().flatten().map(move |host| Custom {
+            name: text(host, "name"),
             kind,
-            url: text(&host, "url"),
-            key: text(&host, "key"),
+            url: text(host, "url"),
+            key: text(host, "key"),
             models: (host["models"].as_array().into_iter().flatten())
                 .filter_map(|model| model.as_str().map(str::to_string))
                 .collect(),

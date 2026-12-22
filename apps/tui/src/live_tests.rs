@@ -292,3 +292,17 @@ fn the_footer_counts_the_commands_and_monitors_the_session_shown_runs_in_the_bac
         "default mode · shift+tab to cycle · 1 monitor"
     );
 }
+
+#[test]
+fn an_agents_steps_are_not_said_under_a_command_that_is_not_its() {
+    let now = Instant::now();
+    let mut app = app();
+    app.event(Event::TaskStarted("go".into()), now);
+    app.event(call("c1", "bash", &label("Running", "Ran", "make")), now);
+    app.event(Event::Step("scout: Ran cargo test".into()), now);
+    let screen = shown(&app, now);
+    assert!(
+        screen.contains("Running make") && !screen.contains("scout"),
+        "{screen}"
+    );
+}

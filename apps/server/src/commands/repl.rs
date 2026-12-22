@@ -82,7 +82,7 @@ fn command(rig: &mut Rig, ui: &Ui, entry: Entry) -> Option<String> {
         Entry::Model => model::run_model(rig, ui),
         Entry::Rewind => crate::commands::rewind::run(rig, ui),
         Entry::Help => note(HELP),
-        Entry::Diff => note(&super::extras::diff(rig.shared.workspace.root())),
+        Entry::Diff => note(&super::extras::diff(&rig.shared.workspace)),
         Entry::Copy => {
             if let Some(said) = super::extras::copy(rig) {
                 note(said);

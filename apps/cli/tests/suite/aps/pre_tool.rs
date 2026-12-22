@@ -258,7 +258,7 @@ fn core_7_3_6_the_file_modification_profile_lists_every_operation() {
     let patch = "*** Begin Patch\n*** Add File: new.ts\n+new\n\
                  *** Update File: old.ts\n*** Move to: renamed.ts\n@@\n-old\n+changed\n\
                  *** Delete File: unused.ts\n*** End Patch";
-    let arguments = json!({ "source": patch });
+    let arguments = json!({ "input": patch });
     let model = Model::start(vec![
         Reply::call("apply_patch", arguments.clone()),
         Reply::done("Done."),
@@ -395,7 +395,8 @@ fn core_7_3_6_a_cut_call_is_hooked_as_it_is_carried_out() {
         ("PreToolUse", &pre, &Says::nothing()),
         ("PostToolUse", &post, &Says::nothing()),
     ]);
-    let written = r#"{"source": "*** Begin Patch\n*** Add File: first.md\n+one\n*** Add File: second.md\n+tw"#;
+    let written =
+        r#"{"input": "*** Begin Patch\n*** Add File: first.md\n+one\n*** Add File: second.md\n+tw"#;
     let model = Model::start(vec![
         Reply::cut("apply_patch", written),
         Reply::done("Done."),

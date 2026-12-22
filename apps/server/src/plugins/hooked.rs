@@ -176,7 +176,7 @@ fn profile(call: &ToolCall, root: &Path) -> Option<Profile> {
             Some(action) => called(&call.arguments, action),
         },
         "apply_patch" => {
-            let source = (call.arguments.as_str()).or_else(|| call.arguments["source"].as_str())?;
+            let source = (call.arguments.as_str()).or_else(|| call.arguments["input"].as_str())?;
             let operations = operations(source, root);
             (!operations.is_empty()).then(|| Profile::files(&operations))
         }

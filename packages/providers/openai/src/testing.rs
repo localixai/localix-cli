@@ -4,6 +4,7 @@
 use std::sync::Mutex;
 
 use provider_kit::http::{Http, HttpError, Reply};
+use provider_kit::waiting::Wait;
 use serde_json::{Value, json};
 
 /// A JWT with `claims` (the signature is not checked by the reader).
@@ -87,7 +88,7 @@ impl Http for Scripted {
         address: &str,
         headers: &[(&str, &str)],
         body: &str,
-        deadline: Option<std::time::Instant>,
+        wait: Wait<'_>,
     ) -> Result<Reply, HttpError> {
         self.sent.lock().unwrap().push(Sent {
             address: address.into(),
@@ -96,7 +97,7 @@ impl Http for Scripted {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
             body: body.into(),
-            deadline,
+            deadline: wait.until,
         });
         let next = self.replies.lock().unwrap().pop();
         next.unwrap_or_else(|| Err(HttpError::Unsent("no reply scripted".into())))

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -747,4 +749,30 @@ fn a_job_chosen_offers_only_what_its_row_does() {
     let mut app = a_job_chosen_in_the_last_of(&["tui-job-hint"], now);
     let screen = Term::new(&app).draw(&mut app, now);
     assert_eq!(hint(&screen), "x stop · esc back", "{screen}");
+}
+
+#[test]
+fn a_window_dragged_wider_draws_the_transcript_once_a_frame() {
+    // A terminal says every width it passes: drawn at each, a long session falls behind the hand.
+    let now = Instant::now();
+    let mut app = app();
+    let drawn = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&drawn);
+    app.push(
+        0,
+        Block::drawn(60, move |width| {
+            count.fetch_add(1, Ordering::SeqCst);
+            vec![Line::from(format!("{width} wide"))]
+        }),
+    );
+    let mut term = Term::new(&app);
+    term.draw(&mut app, now);
+    let before = drawn.load(Ordering::SeqCst);
+    for width in 61..90 {
+        app.input(Input::Resize(width, 20), now);
+    }
+    term.resize(&mut app, 90, 20, now);
+    let shown = term.draw(&mut app, now);
+    assert!(shown.contains("90 wide"), "{shown}");
+    assert_eq!(drawn.load(Ordering::SeqCst) - before, 1);
 }

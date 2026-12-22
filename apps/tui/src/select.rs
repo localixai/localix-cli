@@ -26,7 +26,7 @@ use super::search::{self, Search, Searched};
 use tabs::Tabs;
 
 mod preview;
-mod render;
+pub(crate) mod render;
 mod tabs;
 
 /// Options shown at once; a longer list scrolls with the marked one.

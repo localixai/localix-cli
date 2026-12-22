@@ -103,3 +103,20 @@ fn outside_git_a_linked_folder_is_one_entry_not_walked_into() {
     listed.sort_unstable();
     assert_eq!(listed, ["loop", "sub/b.txt"]);
 }
+
+#[test]
+fn a_repositorys_config_runs_nothing_as_its_files_are_listed() {
+    // A folder someone else made may name a watcher in its `.git/config`, which git runs.
+    let dir = super::super::test_support::Scratch::new();
+    let git = |args: &[&str]| {
+        let mut git = Command::new("git");
+        git.args(args).current_dir(dir.path());
+        assert!(within(git, GIT_WAIT).is_some());
+    };
+    git(&["init", "-q"]);
+    std::fs::write(dir.path().join("a.rs"), "a").unwrap();
+    let watcher = format!("touch '{}'; false", dir.path().join("ran").display());
+    git(&["config", "core.fsmonitor", &watcher]);
+    assert_eq!(list(dir.path()), ["a.rs"]);
+    assert!(!dir.path().join("ran").exists());
+}

@@ -8,6 +8,7 @@
 //! failure: the run goes on without it.
 
 use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -36,16 +37,11 @@ pub(super) fn write(dir: &Path, session: &str, agent: &str, mut event: Value) {
 }
 
 fn append(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut options = std::fs::OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true).mode(0o600);
     options.open(path)?.write_all(bytes)
 }
 

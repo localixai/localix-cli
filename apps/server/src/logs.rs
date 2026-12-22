@@ -11,7 +11,7 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 use log::{LevelFilter, Log, Metadata, Record};
 
@@ -185,16 +185,7 @@ impl Log for Logger {
 /// One event as a line: `[2026-10-27T14:55:01.123Z INFO  llx::session] pid=7 llx-lane: text`.
 /// The message's own line breaks are written `\n`, so a line is always one event.
 fn line(at: SystemTime, pid: u32, record: &Record) -> String {
-    let since = at.duration_since(UNIX_EPOCH).unwrap_or_default();
-    let secs = since.as_secs();
-    let stamp = format!(
-        "{}T{:02}:{:02}:{:02}.{:03}Z",
-        crate::context::date(secs),
-        secs / 3600 % 24,
-        secs / 60 % 60,
-        secs % 60,
-        since.subsec_millis()
-    );
+    let stamp = crate::clock::stamp(at);
     let thread = std::thread::current();
     let thread = thread.name().unwrap_or("-");
     let mut said = record.args().to_string().replace('\n', "\\n");

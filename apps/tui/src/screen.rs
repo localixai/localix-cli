@@ -3,8 +3,8 @@
 //! the terminal's and they survive the session. The live area (what runs now, the composer, a
 //! question) is the only part redrawn: a frame with something finished erases it, prints that, and
 //! draws it again; any other writes only the rows that changed. Each is one synchronized update,
-//! so the terminal never shows the half-drawn state.
-//! Every row is at most the width, so the rows drawn are the rows counted.
+//! so the terminal never shows the half-drawn state. Every row is at most the width, so the rows
+//! drawn are the rows counted.
 
 use std::fmt::Write as _;
 use std::io::{self, Write};

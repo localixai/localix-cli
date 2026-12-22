@@ -11,12 +11,12 @@ use std::collections::BTreeSet;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::check::{Check, MCP, SERVER};
 use crate::expand::expand;
-use crate::manifest::other_version;
-use crate::place::{self, Kind, Program};
+use crate::manifest::listed;
+use crate::place::{self, Program};
 
 /// An MCP server of a plugin, ready to reach.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +53,7 @@ pub(crate) fn read(
     check: &dyn Check,
     say: &mut dyn FnMut(String),
 ) -> Vec<Server> {
-    let servers = match top(root, check) {
+    let servers = match listed(root, "mcp", "mcpServers", &MCP, check) {
         Ok(Some(servers)) => servers,
         Ok(None) => return vec![],
         Err(why) => {
@@ -72,34 +72,6 @@ pub(crate) fn read(
         }
     }
     out
-}
-
-/// `mcpServers` of a valid `mcp.json`; `None` when there is none.
-fn top(root: &Path, check: &dyn Check) -> Result<Option<Map<String, Value>>, String> {
-    let Some(path) = place::fixed(root, "mcp.json", Kind::File)? else {
-        return Ok(None);
-    };
-    let text = std::fs::read(&path).map_err(|error| format!("mcp.json cannot be read: {error}"))?;
-    let value: Value =
-        serde_json::from_slice(&text).map_err(|error| format!("mcp.json is not JSON: {error}"))?;
-    let Value::Object(mut fields) = value else {
-        return Err("mcp.json does not hold a JSON object".into());
-    };
-    if let Some(why) = fields
-        .get("$schema")
-        .and_then(|s| other_version(s, "mcp", "mcp.json"))
-    {
-        return Err(why);
-    }
-    let servers = match fields.get_mut("mcpServers") {
-        Some(Value::Object(servers)) => std::mem::take(servers),
-        Some(_) | None => Map::new(),
-    };
-    let mismatches = check.mismatches(&MCP, &Value::Object(fields));
-    match mismatches.is_empty() {
-        true => Ok(Some(servers)),
-        false => Err(format!("mcp.json is not valid: {}", mismatches.join("; "))),
-    }
 }
 
 /// The server `key` configures as `entry`: `None` for a valid one of a transport llx does not

@@ -235,3 +235,37 @@ fn a_task_in_a_session_has_no_time_limit_unless_one_is_given_and_one_in_exec_has
     brake.arm(in_session);
     assert!(!brake.due());
 }
+
+/// A chat model that writes a first word, then waits until nobody wants its reply.
+struct Writing<'a>(&'a AtomicBool);
+
+impl Chat for Writing<'_> {
+    #[expect(
+        clippy::panic_in_result_fn,
+        reason = "a test's fake: a reply wanted at the wrong time fails the test"
+    )]
+    fn complete(&self, request: Request) -> Result<Completion, ChatError> {
+        request.words.more("Half");
+        assert!(!request.words.unwanted(), "wanted until the stop");
+        self.0.store(true, Ordering::SeqCst);
+        assert!(request.words.unwanted(), "the stop reaches it as it waits");
+        request.words.more(" more");
+        Err(ChatError::Unavailable("the connection was closed".into()))
+    }
+}
+
+#[test]
+fn a_stop_ends_the_request_in_flight_and_the_task_as_stopped() {
+    let stop = AtomicBool::new(false);
+    let chat = Writing(&stop);
+    let (stopped, open) = (|| stop.load(Ordering::SeqCst), || false);
+    let brake = Brake::new(&chat, &open, &stopped);
+    brake.arm(Limits::default());
+    let error = brake.complete(request(&[])).unwrap_err();
+    // Not the host's words for a connection closed under it; and what was written is not lost.
+    let ChatError::Stopped { why, said } = error else {
+        panic!("{error:?}");
+    };
+    assert_eq!((why.as_str(), said.as_str()), (STOPPED, "Half more"));
+    assert_eq!(brake.halted(), Some(Halt::Interrupted));
+}

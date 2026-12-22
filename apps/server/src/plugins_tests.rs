@@ -59,17 +59,14 @@ fn contexts_are_tagged_as_data() {
 
 #[test]
 fn the_settings_name_folders_the_home_expanded() {
-    let dir = std::env::temp_dir().join(format!("llx-plugin-settings-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("settings.json");
-    std::fs::write(&path, r#"{"plugins": ["/abs/one", "~/two", 3, "three"]}"#).unwrap();
-    let found = from_settings(&path);
+    let settings = serde_json::from_str(r#"{"plugins": ["/abs/one", "~/two", 3, "three"]}"#);
+    let found = from_settings(&settings.unwrap(), Path::new("/config/llx"));
     assert_eq!(found[0], PathBuf::from("/abs/one"));
     assert!(
         found[1].ends_with("two") && found[1].is_absolute(),
         "{found:?}"
     );
-    assert_eq!(found[2], dir.join("three"));
+    assert_eq!(found[2], PathBuf::from("/config/llx/three"));
     assert_eq!(found.len(), 3);
 }
 

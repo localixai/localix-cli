@@ -1,8 +1,8 @@
-//! How a command or a file change is approved at the terminal, and nothing once
-//! the task is stopped. Which effects are asked at all is the mode's (`mode::ModeGate`). The
-//! question goes to the terminal itself (`/dev/tty`), so it works while stdin is a pipe, stdout
-//! carries JSON and stderr goes to a file. What the question shows came from the model: its
-//! control characters are escaped, so it reads as what will run.
+//! How a command or a file change is approved at the terminal, and nothing once the task is
+//! stopped. Which effects are asked at all is the mode's (`mode::ModeGate`). The question goes to
+//! the terminal itself (`/dev/tty`), so it works while stdin is a pipe, stdout carries JSON and
+//! stderr goes to a file. What the question shows came from the model: its control characters are
+//! escaped, so it reads as what will run.
 
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};

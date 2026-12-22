@@ -109,6 +109,25 @@ fn the_header_stays_one_row_and_cuts_the_folder_from_the_start() {
 }
 
 #[test]
+fn a_header_too_narrow_for_its_folder_leaves_it_out_and_never_passes_the_width() {
+    let facts = [
+        "openrouter",
+        "deepseek/deepseek-v4.1-flash",
+        "auto",
+        "/tmp/ws",
+    ];
+    // No room for the folder: a lone `…` would say nothing, and wrap onto a row of its own.
+    let rows = header("0.12.0", &facts, 64);
+    assert_eq!(
+        shown(&rows),
+        "llx 0.12.0 · openrouter · deepseek/deepseek-v4.1-flash · auto"
+    );
+    // Narrower than the facts before it: the row ends where the terminal does.
+    let rows = header("0.12.0", &facts, 40);
+    assert_eq!(shown(&rows), "llx 0.12.0 · openrouter · deepseek/deep…");
+}
+
+#[test]
 fn the_end_rule_says_a_limit_ran_out_or_how_long_the_work_took() {
     let verb = |status: &str| {
         let rule = end(

@@ -3,27 +3,30 @@
 //! the output limit cut off keeps what its last call wrote: the call's input stays the text it is
 //! when it does not parse, for the tool that can tell what of it is whole (B7).
 
+use provider_kit::asking::Streamed;
 use provider_kit::reading::Said;
 use serde_json::{Map, Value, json};
 
 /// The message `body`'s events make, as one sent whole; `None` when it holds no event (it is not
-/// a stream). An error the host reports midway is the answer: `{"error": …}`, with
-/// `"written": true` when words or calls came before it (they were billed).
-pub(crate) fn assembled(body: &str) -> Option<Value> {
+/// a stream).
+pub(crate) fn assembled(body: &str) -> Option<Streamed> {
     let mut events = provider_kit::sse::events(body).peekable();
     events.peek()?;
     let mut whole = Whole::default();
     for mut event in events {
         if event["type"] == "error" {
-            let error = event["error"].take();
-            return Some(match whole.blocks.is_empty() {
-                true => json!({ "error": error }),
-                false => json!({ "error": error, "written": true }),
+            return Some(Streamed::Failed {
+                error: event["error"].take(),
+                written: !whole.blocks.is_empty(),
             });
         }
         whole.take(&mut event);
     }
-    Some(whole.message())
+    // No reason to stop said: the connection closed on the way, and this is no reply.
+    if whole.stop.is_null() {
+        return Some(Streamed::Cut);
+    }
+    Some(Streamed::Whole(whole.message()))
 }
 
 /// The text an event of the stream carries, as it arrives: a text block's delta, the answer's
@@ -103,7 +106,7 @@ impl Whole {
             .map(|(mut block, input)| {
                 if block["type"] == "tool_use" && !input.is_empty() {
                     // Input that does not parse is a call the limit cut off: kept as its text.
-                    block["input"] = serde_json::from_str(&input).unwrap_or(Value::String(input));
+                    block["input"] = provider_kit::arguments::read(&input);
                 }
                 block
             })

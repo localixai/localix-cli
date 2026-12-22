@@ -43,6 +43,11 @@ impl Words for Watch<'_> {
     fn again(&self) {
         self.written.again(|event| self.show(event));
     }
+
+    fn waits(&self, why: &str, pause: std::time::Duration) {
+        logged::waits(self.id, why, pause);
+        Written::waits(why, pause, |event| self.show(event));
+    }
 }
 
 impl Observer for Watch<'_> {
@@ -53,25 +58,25 @@ impl Observer for Watch<'_> {
     fn call(&self, call: &ToolCall) {
         logged::call(self.id, call);
         self.output.recorded_call(self.name, call);
-        let label = label(&call.name, &call.arguments);
-        let what = format!("{} {}", label.done, label.subject)
-            .trim()
-            .to_string();
         self.show(Event::Call {
             call: call.id.clone(),
             name: call.name.clone(),
-            label,
+            label: label(&call.name, &call.arguments),
         });
-        self.output.substep(format!("{}: {what}", self.name));
     }
 
     fn result(&self, call: &ToolCall, outcome: &Result<ToolOutput, ToolError>) {
         logged::result(self.id, call, outcome);
         self.output.recorded_result(self.name, call, outcome);
+        let label = label(&call.name, &call.arguments);
+        // Said once it is done, as it reads (`scout: Ran cargo test`): not while it runs still.
+        let what = format!("{} {}", label.done, label.subject);
+        self.output
+            .substep(format!("{}: {}", self.name, what.trim()));
         self.show(Event::Result {
             call: call.id.clone(),
             name: call.name.clone(),
-            label: label(&call.name, &call.arguments),
+            label,
             outcome: crate::server::wire::outcome(outcome),
         });
     }
@@ -129,3 +134,7 @@ impl Gate for Labeled<'_> {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "watch_tests.rs"]
+mod tests;

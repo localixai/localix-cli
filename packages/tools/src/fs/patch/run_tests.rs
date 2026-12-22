@@ -83,7 +83,7 @@ fn a_patch_updates_creates_deletes_and_moves_files() {
     assert!(!dir.path().join("gone.txt").exists());
     assert!(!dir.path().join("old/b.txt").exists());
     assert_eq!(read(&dir, "new/b.txt"), "keep\nyou\n");
-    // Codex's words: which files, and nothing of what changed in them.
+    // Which files, in the words models know, and nothing of what changed in them.
     assert_eq!(
         report,
         "Success. Updated the following files:\nM a.txt\nA sub/new.txt\nD gone.txt\n\
@@ -575,8 +575,8 @@ impl Gate for Questions {
     }
 }
 
-/// As Codex takes it: the link goes and what it points at stays as it was, as with `mv`, but the
-/// new name is a file of its own, with what the hunks make of the content read through the link.
+/// The link goes and what it points at stays as it was, as with `mv`, but the new name is a file
+/// of its own, with what the hunks make of the content read through the link.
 #[test]
 fn moving_a_symbolic_link_moves_the_link_and_keeps_what_it_points_at() {
     let dir = Scratch::new();
@@ -725,4 +725,14 @@ fn a_link_out_of_the_workspace_is_moved_and_one_to_the_apps_own_files_is_not() {
     assert!(message.contains("off limits"), "{message}");
     assert!(!inside.join("copy").exists());
     assert!(fs::symlink_metadata(inside.join("key-link")).is_ok());
+}
+
+#[test]
+fn a_file_made_or_gone_is_told_the_person_in_a_word_not_by_its_name_again() {
+    let dir = Scratch::new();
+    dir.file("gone.txt", "x\n");
+    let add = patch_output(&dir, &Open, "*** Add File: b.txt\n+1\n+2\n").unwrap();
+    assert_eq!(add.shown, "Diff of b.txt:\nNew file, 2 lines");
+    let delete = patch_output(&dir, &Open, "*** Delete File: gone.txt\n").unwrap();
+    assert_eq!(delete.shown, "Diff of gone.txt:\nDeleted, 1 line");
 }

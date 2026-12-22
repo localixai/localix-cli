@@ -135,8 +135,6 @@ impl Rig<'_> {
         if self.output.closed() { exit::OK } else { code }
     }
 
-    /// A task the plugins' hooks refused (§7.3.5): no model is asked and nothing is recorded; the
-    /// person is told why, and it ends as a failed task.
     /// Where the session's `SessionStart` stands for this task, which takes it: a session resumed,
     /// or one already talking, is no new one, so its start never runs (§7.3.4).
     fn opening(&mut self) -> Opening {
@@ -147,6 +145,8 @@ impl Rig<'_> {
         }
     }
 
+    /// A task the plugins' hooks refused (§7.3.5): no model is asked and nothing is recorded; the
+    /// person is told why, and it ends as a failed task.
     fn refused(&self, goal: &str, reason: &str, workspace: &str) -> i32 {
         self.output.started(&Start {
             goal,

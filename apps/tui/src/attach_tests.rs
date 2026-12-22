@@ -27,6 +27,11 @@ fn a_dropped_path_is_known_however_the_terminal_writes_it() {
     assert_eq!(resolve(&escaped), Some(Dropped::File(notes.clone())));
     let address = format!("file://{}", notes.display()).replace(' ', "%20");
     assert_eq!(resolve(&address), Some(Dropped::File(notes)));
+    // Every byte of a name an address escapes, a letter of two of them too.
+    let named = dir.path().join("caf\u{e9} 100%.txt");
+    std::fs::write(&named, "x").unwrap();
+    let address = format!("file://{}/caf%C3%A9%20100%25.txt", dir.path().display());
+    assert_eq!(resolve(&address), Some(Dropped::File(named)));
     assert_eq!(
         resolve(&dir.path().display().to_string()),
         Some(Dropped::File(dir.path().to_path_buf()))

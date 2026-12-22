@@ -3,6 +3,14 @@ use serde_json::json;
 use super::*;
 use crate::testing::stream;
 
+/// The message `body` makes, whole.
+fn whole(body: &str) -> Value {
+    match assembled(body) {
+        Some(Streamed::Whole(message)) => message,
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn a_stream_is_put_back_together_as_the_message_sent_whole() {
     let body = stream(&[
@@ -31,7 +39,7 @@ fn a_stream_is_put_back_together_as_the_message_sent_whole() {
             "usage": {"output_tokens": 40}}),
         json!({"type": "message_stop"}),
     ]);
-    let message = assembled(&body).unwrap();
+    let message = whole(&body);
     assert_eq!(message["model"], "claude-x");
     assert_eq!(message["stop_reason"], "tool_use");
     assert_eq!(
@@ -53,25 +61,21 @@ fn a_call_the_output_limit_cut_off_keeps_the_text_it_wrote() {
             "delta": {"type": "input_json_delta", "partial_json": "{\"source\": \"*** Begin"}}),
         json!({"type": "message_delta", "delta": {"stop_reason": "max_tokens"}}),
     ]);
-    let message = assembled(&body).unwrap();
+    let message = whole(&body);
     assert_eq!(message["content"][0]["input"], "{\"source\": \"*** Begin");
     assert_eq!(message["stop_reason"], "max_tokens");
 }
 
 #[test]
 fn an_error_midway_is_the_answer_and_says_whether_words_came_before_it() {
-    let error = json!({"type": "error", "error": {"type": "overloaded_error", "message": "busy"}});
-    let early = assembled(&stream(std::slice::from_ref(&error))).unwrap();
-    assert_eq!(
-        early,
-        json!({"error": {"type": "overloaded_error", "message": "busy"}})
-    );
-    let late = assembled(&stream(&[
-        json!({"type": "content_block_start", "index": 0,
-            "content_block": {"type": "text", "text": "Hal"}}),
-        error,
-    ]))
-    .unwrap();
-    assert_eq!(late["written"], true);
+    let event = json!({"type": "error", "error": {"type": "overloaded_error", "message": "busy"}});
+    let words = json!({"type": "content_block_start", "index": 0,
+        "content_block": {"type": "text", "text": "Hal"}});
+    let error = event["error"].clone();
+    for (events, written) in [(vec![event.clone()], false), (vec![words, event], true)] {
+        let error = error.clone();
+        let failed = Streamed::Failed { error, written };
+        assert_eq!(assembled(&stream(&events)), Some(failed));
+    }
     assert_eq!(assembled("{\"not\": \"a stream\"}"), None);
 }

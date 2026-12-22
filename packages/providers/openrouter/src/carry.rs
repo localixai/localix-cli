@@ -2,10 +2,12 @@
 //! reasoning (OpenRouter's `reasoning_details`, signed or sealed, else its text in the field it
 //! came in), an answer it gave in chunks (Mistral's, its thinking among them) as it came, and
 //! each call's own extra (Gemini's thought signature, refused with a 400 when it is missing).
+//! Reasoning goes back as it was written, but for a loop the model fell into (`repeat`).
 
 use serde_json::{Map, Value, json};
 
 use crate::chat::THOUGHT;
+use crate::repeat::unlooped;
 
 /// What goes back with the turn `message` is, from `model`: `None` when nothing does.
 pub(crate) fn carried(message: &Value, model: &str) -> Option<Value> {
@@ -14,7 +16,16 @@ pub(crate) fn carried(message: &Value, model: &str) -> Option<Value> {
         .get("reasoning_details")
         .filter(|details| details.as_array().is_some_and(|parts| !parts.is_empty()))
     {
-        fields.insert("reasoning_details".into(), details.clone());
+        let mut details = details.clone();
+        for part in details.as_array_mut().into_iter().flatten() {
+            // A signed part is checked against its signature: it goes back as it came.
+            if part["signature"].is_null()
+                && let Some(text) = part["text"].as_str().and_then(unlooped)
+            {
+                part["text"] = json!(text);
+            }
+        }
+        fields.insert("reasoning_details".into(), details);
     } else if let Some((field, text)) = THOUGHT.iter().find_map(|field| {
         let text = message
             .get(*field)?
@@ -22,7 +33,8 @@ pub(crate) fn carried(message: &Value, model: &str) -> Option<Value> {
             .filter(|text| !text.is_empty())?;
         Some((*field, text))
     }) {
-        fields.insert(field.into(), json!(text));
+        let kept = unlooped(text).unwrap_or_else(|| text.to_string());
+        fields.insert(field.into(), json!(kept));
     }
     if let Some(chunks) = message.get("content").filter(|content| content.is_array()) {
         fields.insert("content".into(), chunks.clone());

@@ -128,8 +128,8 @@ fn past_the_ceiling_but_under_the_models_limit_the_tail_stays() {
         tail: 8_000,
         ..Pipeline::default()
     };
-    // 15k of words and 10 reads (25k) against a ceiling of 20k, a limit of 40k. What the gate leaves
-    // (15k and a tail of 7k) is past the ceiling, not past the limit.
+    // 15k of words and 10 reads (25k) against a ceiling of 20k, a limit of 40k. What the gate
+    // leaves (15k and a tail of 7k) is past the ceiling, not past the limit.
     let mut conversation = heavy(10);
     pipeline.prepare(&mut conversation, WIDE, 1.0);
     let marks = elided(&conversation);

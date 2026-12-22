@@ -42,7 +42,7 @@ pub(crate) fn body(
     };
     let (system, mut messages) = conversation(request, model, forgotten);
     marked(&mut messages);
-    let mut body = json!({"model": model, "max_tokens": limit, "stream": true});
+    let mut body = json!({"model": model, "stream": true});
     if let Some(system) = system {
         // The tools come before it in the prompt: one mark here caches both.
         body["system"] = json!([{"type": "text", "text": system, "cache_control": ephemeral()}]);
@@ -57,6 +57,8 @@ pub(crate) fn body(
             Calling::Nothing => json!({"type": "none"}),
         };
     }
+    let limit = limit.min(provider_kit::window::room(selection.model().context, &body));
+    body["max_tokens"] = json!(limit);
     if let Some(thinking) = thinking
         && !selection.model().efforts.is_empty()
     {

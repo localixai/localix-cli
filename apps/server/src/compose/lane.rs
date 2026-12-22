@@ -18,7 +18,7 @@ pub(crate) struct Models<'a> {
     pub chat: &'a dyn Chat,
     /// Where `/login` puts the models it chose; `None` when they cannot change.
     pub live: Option<&'a LiveChat>,
-    /// The decision model that advises each task's edges (C9); `None`: no advice.
+    /// The decision model that picks a new conversation's level (C9); `None`: no advice.
     pub adviser: Option<&'a dyn Decider>,
     /// What the session's titles are asked of; `None` (every test lane but one that gives a
     /// fake): none is asked.

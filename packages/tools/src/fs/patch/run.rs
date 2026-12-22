@@ -85,8 +85,8 @@ fn carry_out(workspace: &Workspace, gate: &dyn Gate, patch: &str) -> Result<Tool
         disk::unchanged(file)?;
     }
     disk::write(&changed)?;
-    // The model reads which files, as Codex's `apply_patch` says them; the diff is for the person
-    // alone (`ToolOutput::shown`).
+    // The model reads which files, in the words models know this tool by; the diff is for the
+    // person alone (`ToolOutput::shown`).
     let marks: Vec<&str> = (steps.iter())
         .filter(|step| !step.done.is_empty())
         .map(|step| step.done.as_str())
@@ -124,6 +124,7 @@ fn plan(
             steps.push(Step {
                 summary: format!("create {} ({size})", file.shown),
                 done: format!("A {}", file.shown),
+                diff: format!("New file, {size}"),
                 ..Step::of(&file.shown)
             });
             file.now = Some(content.into_bytes());
@@ -133,21 +134,25 @@ fn plan(
             let Some(bytes) = file.now.take() else {
                 return Err(ToolError::Failed(format!("{} does not exist", file.shown)));
             };
-            let summary = match &file.link {
-                Some(target) => format!(
-                    "delete the symlink {} (to {})",
-                    file.shown,
-                    target.display()
+            let size = count(String::from_utf8_lossy(&bytes).lines().count());
+            let (summary, diff) = match &file.link {
+                Some(target) => (
+                    format!(
+                        "delete the symlink {} (to {})",
+                        file.shown,
+                        target.display()
+                    ),
+                    "Deleted, a symlink".to_string(),
                 ),
-                None => format!(
-                    "delete {} ({})",
-                    file.shown,
-                    count(String::from_utf8_lossy(&bytes).lines().count())
+                None => (
+                    format!("delete {} ({size})", file.shown),
+                    format!("Deleted, {size}"),
                 ),
             };
             steps.push(Step {
                 summary,
                 done: format!("D {}", file.shown),
+                diff,
                 ..Step::of(&file.shown)
             });
         }

@@ -53,6 +53,30 @@ pub(super) fn words(text: &str) -> Vec<String> {
     words
 }
 
+/// The words of `part` without its redirects (`2>&1`, `> file`), which may stand before the
+/// command or among its words; `None` when it has none.
+pub(super) fn undirected(part: &str) -> Option<String> {
+    let redirects = |word: &str| {
+        let operator = word.trim_start_matches(|c: char| c.is_ascii_digit() || c == '&');
+        operator.starts_with(['<', '>'])
+    };
+    let mut words = words(part).into_iter().peekable();
+    words.peek()?;
+    let (mut kept, mut found) = (vec![], false);
+    while let Some(word) = words.next() {
+        if !redirects(&word) {
+            kept.push(word);
+            continue;
+        }
+        found = true;
+        // An operator alone has its file in the next word.
+        if word.ends_with(['<', '>']) {
+            words.next();
+        }
+    }
+    found.then(|| kept.join(" "))
+}
+
 /// The words of a command that may be options, up to the `--` that ends them. A `--` right after
 /// an option is read as that option's value, as git and ripgrep read it (`rg -e -- --pre sh`
 /// searches for `--` and still runs `sh`), so the options go on past it.

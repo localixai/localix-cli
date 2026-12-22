@@ -94,11 +94,13 @@ def processes() -> dict[int, tuple[int, int, str]]:
 
 
 def left_running(root: int, before: set[int], marks: list[str]) -> dict[int, tuple[int, int, str]]:
-    """The processes the start left: the root's tree, and new detached ones that are the agent's."""
+    """The processes the start left: the root's tree, and new ones of the agent's that detached
+    from it. A detached one has no parent left (init's, 1): the same agent started meanwhile by
+    someone else (another session, a script) has its own, and is neither counted nor stopped."""
     table = processes()
     mine = {root} if root in table else set()
-    for pid, (_, _, command) in table.items():
-        if pid not in before and any(mark in command for mark in marks):
+    for pid, (ppid, _, command) in table.items():
+        if pid not in before and ppid == 1 and any(mark in command for mark in marks):
             mine.add(pid)
     grew = True
     while grew:

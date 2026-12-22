@@ -168,12 +168,19 @@ pub enum ChatError {
     Unavailable(String),
     /// It answered, but not with something usable.
     Invalid(String),
+    /// The conversation is longer than the model takes: a shorter one may be asked again.
+    TooLong(String),
+    /// The task was stopped, `why`, in the middle of the reply: what the reply had said by then.
+    Stopped { why: String, said: String },
 }
 
 impl std::fmt::Display for ChatError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unavailable(message) | Self::Invalid(message) => f.write_str(message),
+            Self::Unavailable(message)
+            | Self::Invalid(message)
+            | Self::TooLong(message)
+            | Self::Stopped { why: message, .. } => f.write_str(message),
         }
     }
 }
@@ -215,6 +222,13 @@ pub trait Words: Send + Sync {
     /// What came of the reply so far is void: the request is asked again from its start (a
     /// retry, a refresh), and its words come again.
     fn again(&self);
+    /// The request waits `pause` before it is asked again, because of `why`.
+    fn waits(&self, _why: &str, _pause: std::time::Duration) {}
+    /// Whether nobody wants the reply any more (the person stopped the task): the request is
+    /// given up where it is, its host's silence or its pause before another attempt cut short.
+    fn unwanted(&self) -> bool {
+        false
+    }
 }
 
 /// Words nobody reads: a check, a title, a decision.

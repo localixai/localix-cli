@@ -1,7 +1,6 @@
 use std::sync::{Arc, Mutex};
 
 use contracts::catalog::{Effort, ModelEntry, Selection};
-use provider_kit::http::Reply;
 use serde_json::{Value, json};
 
 use contracts::chat::{Calling, Ending, Message, TaskId, ToolCall};
@@ -84,13 +83,7 @@ impl Keep for Arc<Memory> {
 struct Shared(Arc<Scripted>);
 
 impl Http for Shared {
-    fn post(
-        &self,
-        a: &str,
-        h: &[(&str, &str)],
-        b: &str,
-        d: Option<Instant>,
-    ) -> Result<Reply, HttpError> {
+    fn post(&self, a: &str, h: &[(&str, &str)], b: &str, d: Wait<'_>) -> Result<Reply, HttpError> {
         self.0.post(a, h, b, d)
     }
 }
@@ -403,8 +396,8 @@ fn with_a_key_a_reply_that_fails_names_openai_not_chatgpt() {
 #[test]
 fn with_a_key_a_status_a_wait_may_mend_names_openai_once_the_tries_run_out() {
     let body = r#"{"error": {"message": "busy"}}"#.to_string();
-    let replies = [503, 503, 503, 429, 429, 429].map(|status| (status, body.clone()));
-    let http = Arc::new(Scripted::new(replies.to_vec()));
+    let busy = |status| vec![(status, body.clone()); 10];
+    let http = Arc::new(Scripted::new([busy(503), busy(429)].concat()));
     let model = ChatModel {
         pause: Duration::ZERO,
         ..ChatModel::keyed(
@@ -430,6 +423,36 @@ fn with_a_key_a_status_a_wait_may_mend_names_openai_once_the_tries_run_out() {
 }
 
 #[test]
+fn an_empty_account_is_said_at_once_and_a_rate_limits_own_wait_is_kept() {
+    let empty = json!({"error": {
+        "message": "You exceeded your current quota, please check your plan and billing details.",
+        "code": "insufficient_quota",
+    }});
+    let http = Arc::new(Scripted::new(vec![(429, empty.to_string()); 10]));
+    let model = ChatModel {
+        pause: Duration::ZERO,
+        ..ChatModel::keyed(
+            Box::new(Shared(Arc::clone(&http))),
+            APP,
+            "sk-key".into(),
+            "https://api.openai.com/v1/",
+            Selection::new(entry("gpt-6-sol")),
+            Texts::Functions,
+        )
+    };
+    let refused = model.complete(asking(&conversation(), Calling::Nothing));
+    assert!(refused.unwrap_err().to_string().contains("current quota"));
+    assert_eq!(http.sent().len(), 1, "no wait fills an account");
+    let limited = Reply {
+        status: 429,
+        headers: vec![("retry-after".into(), "7".into())],
+        body: r#"{"error": {"message": "Rate limit reached"}}"#.into(),
+    };
+    let after = model.refused(&limited);
+    assert!(matches!(after, Attempt::After(_, wait) if wait == Duration::from_secs(7)));
+}
+
+#[test]
 fn a_token_about_to_lapse_is_refreshed_and_kept_first() {
     let refreshed = json!({"access_token": access("acct-1", LATER), "refresh_token": "r2"});
     let replies = vec![
@@ -446,6 +469,37 @@ fn a_token_about_to_lapse_is_refreshed_and_kept_first() {
         Some(format!("Bearer {}", access("acct-1", LATER)).as_str())
     );
     assert_eq!(memory.load().map(|t| t.refresh), Some("r2".into()));
+}
+
+#[test]
+fn a_refresh_the_network_or_the_issuer_failed_is_tried_again_and_one_refused_is_not() {
+    // A laptop just awake: the token lapsed while it slept, and the network is not up yet.
+    let answered = |status, body: String| {
+        Ok(Reply {
+            status,
+            headers: vec![],
+            body,
+        })
+    };
+    let refreshed = json!({"access_token": access("acct-1", LATER), "refresh_token": "r2"});
+    let offline = Err(HttpError::Unsent("no route to host".into()));
+    for failed in [offline, answered(503, "{}".into())] {
+        let (model, http, _) = model_of(
+            Scripted::answering(vec![
+                failed,
+                answered(200, refreshed.to_string()),
+                answered(200, streamed(&[completed()])),
+            ]),
+            tokens(1),
+        );
+        model.complete(asking(&[], Calling::Nothing)).unwrap();
+        assert_eq!(http.sent().len(), 3);
+    }
+    let expired = json!({"error": {"code": "refresh_token_expired"}}).to_string();
+    let (model, http, _) = model(vec![(401, expired); 2], tokens(1));
+    let said = model.complete(asking(&[], Calling::Nothing)).unwrap_err();
+    assert!(said.to_string().contains("/login"), "{said}");
+    assert_eq!(http.sent().len(), 1, "only the person can sign in again");
 }
 
 #[test]
@@ -525,7 +579,7 @@ fn a_picture_goes_in_as_a_user_message_with_an_input_image() {
 }
 
 #[test]
-fn a_stream_that_went_out_unanswered_is_sent_once_more_and_no_further() {
+fn a_stream_that_went_out_unanswered_is_sent_a_few_times_more_and_no_further() {
     let request = asking(&[], Calling::Nothing);
     let (model, http, _) = model_of(
         Scripted::answering(vec![
@@ -543,17 +597,19 @@ fn a_stream_that_went_out_unanswered_is_sent_once_more_and_no_further() {
     let (model, http, _) = model_of(
         Scripted::answering(vec![
             Err(HttpError::Unanswered("timed out".into())),
-            Err(HttpError::Unanswered("timed out again".into())),
+            Err(HttpError::Unanswered("timed out".into())),
+            Err(HttpError::Unanswered("timed out".into())),
+            Err(HttpError::Unanswered("timed out at last".into())),
             Err(HttpError::Unanswered("never read".into())),
         ]),
         tokens(LATER),
     );
     let failed = model.complete(request).unwrap_err().to_string();
-    assert!(failed.contains("timed out again"), "{failed}");
+    assert!(failed.contains("timed out at last"), "{failed}");
     assert_eq!(
         http.sent().len(),
-        2,
-        "a reply may be billed: asked twice at most"
+        4,
+        "a reply may be billed: asked three times more at most"
     );
 }
 
@@ -781,7 +837,7 @@ fn a_streamed_custom_call_is_the_patch_as_the_model_wrote_it() {
 
 #[test]
 fn a_patch_called_as_a_function_is_the_text_of_its_one_argument() {
-    let arguments = json!({"source": "*** Begin Patch"}).to_string();
+    let arguments = json!({"input": "*** Begin Patch"}).to_string();
     let reply = streamed(&[
         json!({"type": "response.output_item.done", "item": {"type": "function_call",
             "call_id": "c1", "name": "apply_patch", "arguments": arguments}}),
@@ -1027,13 +1083,7 @@ struct CutOnce {
 }
 
 impl Http for CutOnce {
-    fn post(
-        &self,
-        _: &str,
-        _: &[(&str, &str)],
-        _: &str,
-        _: Option<Instant>,
-    ) -> Result<Reply, HttpError> {
+    fn post(&self, _: &str, _: &[(&str, &str)], _: &str, _: Wait<'_>) -> Result<Reply, HttpError> {
         Err(HttpError::Unsent("read as it arrives".into()))
     }
 
@@ -1042,7 +1092,7 @@ impl Http for CutOnce {
         _: &str,
         _: &[(&str, &str)],
         _: &str,
-        _: Option<Instant>,
+        _: Wait<'_>,
         arrived: &mut dyn FnMut(&[u8]),
     ) -> Result<Reply, HttpError> {
         let mut tries = self
@@ -1124,4 +1174,36 @@ fn the_words_arrive_as_written_and_a_stream_asked_again_starts_them_over() {
         .filter_map(|piece| piece.strip_prefix('+'))
         .collect();
     assert_eq!(again.concat(), "Whole answer.", "{heard:?}");
+}
+
+#[test]
+fn a_reply_that_broke_off_or_failed_after_its_first_words_is_asked_for_again() {
+    let words = json!({"type": "response.output_text.delta", "delta": "Half"});
+    let failed = json!({"type": "response.failed",
+        "response": {"error": {"code": "server_error", "message": "died"}}});
+    for broken in [
+        streamed(std::slice::from_ref(&words)),
+        streamed(&[words, failed]),
+    ] {
+        let replies = vec![(200, broken.clone()), (200, streamed(&[completed()]))];
+        let (chat, http, _) = model(replies, tokens(LATER));
+        assert!(chat.complete(asking(&[], Calling::Nothing)).is_ok());
+        assert_eq!(http.sent().len(), 2);
+        // What was written is billed: not for as long as an overload is.
+        let (chat, http, _) = model(vec![(200, broken); 9], tokens(LATER));
+        assert!(chat.complete(asking(&[], Calling::Nothing)).is_err());
+        assert_eq!(http.sent().len(), 4);
+    }
+}
+
+#[test]
+fn a_conversation_past_the_window_is_told_from_any_other_failure() {
+    let failed = streamed(&[json!({"type": "response.failed", "response": {"error": {
+        "code": "context_length_exceeded", "message": "too long"}}})]);
+    let refused = json!({"error": {"message": "Your input exceeds the context window"}});
+    for reply in [(200, failed), (400, refused.to_string())] {
+        let (chat, _, _) = model(vec![reply], tokens(LATER));
+        let error = chat.complete(asking(&[], Calling::Nothing)).unwrap_err();
+        assert!(matches!(error, ChatError::TooLong(_)), "{error:?}");
+    }
 }

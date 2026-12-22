@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use contracts::catalog::{Effort, ModelEntry, Selection};
 use contracts::chat::{Calling, Chat, Message, Request, TaskId};
-use provider_kit::http::Reply;
+use provider_kit::http::{HttpError, Reply};
 use serde_json::json;
 
 use super::*;
@@ -33,7 +33,7 @@ impl Http for Scripted {
         _: &str,
         _: &[(&str, &str)],
         body: &str,
-        _: Option<Instant>,
+        _: Wait<'_>,
     ) -> Result<Reply, HttpError> {
         let body = serde_json::from_str(body).unwrap_or(Value::Null);
         self.sent.lock().unwrap().push(body);
@@ -91,7 +91,7 @@ impl Http for Heard {
         _: &str,
         headers: &[(&str, &str)],
         _: &str,
-        _: Option<Instant>,
+        _: Wait<'_>,
     ) -> Result<Reply, HttpError> {
         let mut heard = self.0.lock().unwrap();
         heard.extend((headers.iter()).map(|(name, value)| (name.to_string(), value.to_string())));
@@ -134,45 +134,6 @@ fn openrouter_is_told_which_app_calls_it_and_another_host_is_not() {
 
 fn lab() -> OpenRouter {
     OpenRouter::at("http://lab.test", "k".into(), APP, "Lab")
-}
-
-#[test]
-fn an_overloaded_answer_is_retried_and_a_refused_key_is_not() {
-    let (client, sent) = scripted(lab(), vec![Ok((503, "{}")), Ok((200, r#"{"ok":1}"#))]);
-    assert_eq!(
-        client.post("/x", &json!({}), None).unwrap().0,
-        json!({"ok": 1})
-    );
-    assert_eq!(sent.lock().unwrap().len(), 2);
-
-    let refused = r#"{"error":{"message":"User not found."}}"#;
-    let (client, sent) = scripted(lab(), vec![Ok((401, refused))]);
-    let error = client.post("/x", &json!({}), None).unwrap_err();
-    assert_eq!(error, ApiError::Auth("User not found.".into()));
-    assert_eq!(sent.lock().unwrap().len(), 1);
-    assert_eq!(
-        format!("Lab {error}"),
-        "Lab refused the key: User not found.; type /login, or check the key's variable"
-    );
-    // A permission or a moderation flag, not a key refused: no /login to send the person to.
-    let flagged = r#"{"error":{"message":"Flagged by moderation."}}"#;
-    let (client, _) = scripted(lab(), vec![Ok((403, flagged))]);
-    let error = client.post("/x", &json!({}), None).unwrap_err();
-    assert_eq!(error, ApiError::Http(403, "Flagged by moderation.".into()));
-}
-
-#[test]
-fn a_request_sent_and_not_answered_is_not_sent_again_and_one_not_sent_is() {
-    // A reply being written is billed: sending it again pays for it twice.
-    let unanswered = HttpError::Unanswered("timed out".into());
-    let (client, sent) = scripted(lab(), vec![Err(unanswered)]);
-    let error = client.post("/x", &json!({}), None).unwrap_err();
-    assert_eq!(error, ApiError::Network("timed out".into()));
-    assert_eq!(sent.lock().unwrap().len(), 1, "sent once");
-    let unsent = HttpError::Unsent("connection refused".into());
-    let (client, sent) = scripted(lab(), vec![Err(unsent), Ok((200, "{}"))]);
-    assert_eq!(client.post("/x", &json!({}), None).unwrap().0, json!({}));
-    assert_eq!(sent.lock().unwrap().len(), 2, "sent again");
 }
 
 #[test]
@@ -258,8 +219,25 @@ fn cut_short() -> String {
 }
 
 #[test]
+fn a_server_on_the_persons_machine_that_is_not_there_is_said_at_once() {
+    // Nobody starts it while the task waits: the person does, once told.
+    let refused = HttpError::Unsent("connection refused".into());
+    let local = OpenRouter {
+        wire: Wire::Local,
+        ..lab()
+    };
+    let (client, sent) = scripted(local, vec![Err(refused), Ok((200, "{}"))]);
+    let error = client.post("/x", &json!({}), None).unwrap_err();
+    assert_eq!(error, ApiError::Network("connection refused".into()));
+    assert_eq!(sent.lock().unwrap().len(), 1);
+}
+
+#[test]
 fn an_answer_cut_short_is_said_so_not_taken_for_one_that_is_not_json() {
-    let client = OpenRouter::at(&cut_short(), "k".into(), APP, "Lab");
+    let client = OpenRouter {
+        resends: 0,
+        ..OpenRouter::at(&cut_short(), "k".into(), APP, "Lab")
+    };
     let error = client.post("/x", &json!({}), None).unwrap_err();
     let ApiError::Network(why) = &error else {
         panic!("{error:?}");
@@ -340,40 +318,21 @@ fn a_reply_with_a_null_error_is_the_completion_not_a_failure() {
 }
 
 #[test]
-fn a_stream_that_failed_after_its_first_words_is_not_sent_again_and_one_before_them_is() {
-    // Its words were written, and billed: sending it again would pay for them twice.
-    let midway = "data: {\"choices\":[{\"delta\":{\"content\":\"Half\"}}]}\n\n\
-        data: {\"error\":{\"code\":502,\"message\":\"upstream died\"}}\n\n";
-    let (client, sent) = scripted(lab(), vec![Ok((200, midway)), Ok((200, "{}"))]);
-    let error = client.post("/x", &json!({}), None).unwrap_err();
-    assert_eq!(error, ApiError::Http(502, "upstream died".into()));
-    assert_eq!(sent.lock().unwrap().len(), 1, "sent once");
-    let before = "data: {\"error\":{\"code\":502,\"message\":\"upstream died\"}}\n\n";
-    let (client, sent) = scripted(lab(), vec![Ok((200, before)), Ok((200, "{}"))]);
+fn a_stream_that_stops_before_its_reply_ends_is_not_taken_for_the_reply() {
+    // The connection closed in the middle: no reason to finish, no `[DONE]`.
+    let half = "data: {\"choices\":[{\"delta\":{\"content\":\"Half an ans\"}}]}\n\n";
+    let (client, sent) = scripted(lab(), vec![Ok((200, half)), Ok((200, "{}"))]);
     assert_eq!(client.post("/x", &json!({}), None).unwrap().0, json!({}));
-    assert_eq!(sent.lock().unwrap().len(), 2, "sent again");
-}
-
-#[test]
-fn a_spending_limit_of_a_moment_is_waited_out_and_one_of_the_account_is_not() {
-    // OpenRouter's in-flight budget answers 402 with a Retry-After; credits run out answer 402
-    // with none.
-    let limited = Reply {
-        status: 402,
-        headers: vec![("retry-after".into(), "0".into())],
-        body: r#"{"error":{"message":"in flight"}}"#.into(),
-    };
-    let fine = Reply {
-        status: 200,
-        headers: vec![],
-        body: r#"{"ok":1}"#.into(),
-    };
-    let (client, sent) = replying(lab(), vec![Ok(limited), Ok(fine)]);
-    assert!(client.post("/x", &json!({}), None).is_ok());
-    assert_eq!(sent.lock().unwrap().len(), 2);
-    let (client, sent) = scripted(lab(), vec![Ok((402, r#"{"error":{"message":"credits"}}"#))]);
-    assert!(client.post("/x", &json!({}), None).is_err());
-    assert_eq!(sent.lock().unwrap().len(), 1);
+    assert_eq!(sent.lock().unwrap().len(), 2, "asked for again");
+    // A host that says either of the two ended its reply.
+    let done = format!("{half}data: [DONE]\n\n");
+    let finished = "data: {\"choices\":[{\"delta\":{\"content\":\"Half an ans\"},\
+        \"finish_reason\":\"stop\"}]}\n\n";
+    for whole in [done.as_str(), finished] {
+        let (client, _) = scripted(lab(), vec![Ok((200, whole))]);
+        let (value, _) = client.post("/x", &json!({}), None).unwrap();
+        assert_eq!(value["choices"][0]["message"]["content"], "Half an ans");
+    }
 }
 
 #[test]
@@ -405,14 +364,14 @@ fn a_field_a_host_refuses_is_left_out_and_the_request_asked_again() {
     let (client, sent) = scripted(lab(), answers);
     let body = json!({"model": "m", "messages": [], "max_tokens": 9, "parallel_tool_calls": true});
     client
-        .asked("/x", body.clone(), None, &mut Reading::none())
+        .asked("/x", body.clone(), Wait::until(None), &mut Reading::none())
         .unwrap();
     // Asked without the field it refused, then with the limit under the name it takes.
     let mended = json!({"model": "m", "messages": [], "max_completion_tokens": 9});
     assert_eq!(sent.lock().unwrap()[2], mended);
     // And remembered: the next request goes out mended at once.
     client
-        .asked("/x", body, None, &mut Reading::none())
+        .asked("/x", body, Wait::until(None), &mut Reading::none())
         .unwrap();
     let sent = sent.lock().unwrap();
     assert_eq!((sent.len(), &sent[3]), (4, &mended));
@@ -424,7 +383,7 @@ fn a_refusal_that_names_no_field_of_the_request_is_the_answer() {
     let (client, sent) = scripted(lab(), vec![Ok((400, other))]);
     let body = json!({"model": "m", "messages": [], "stream": true});
     let error = client
-        .asked("/x", body, None, &mut Reading::none())
+        .asked("/x", body, Wait::until(None), &mut Reading::none())
         .unwrap_err();
     assert!(matches!(error, ApiError::Http(400, _)), "{error:?}");
     assert_eq!(
@@ -437,7 +396,12 @@ fn a_refusal_that_names_no_field_of_the_request_is_the_answer() {
     let (client, sent) = scripted(OpenRouter::new("k".into(), APP), vec![Ok((400, refused))]);
     assert!(
         client
-            .asked("/x", json!({"session_id": "s"}), None, &mut Reading::none())
+            .asked(
+                "/x",
+                json!({"session_id": "s"}),
+                Wait::until(None),
+                &mut Reading::none()
+            )
             .is_err()
     );
     assert_eq!(sent.lock().unwrap().len(), 1);
@@ -450,25 +414,10 @@ fn a_host_that_refuses_the_cache_marks_is_asked_again_without_them() {
     let part = json!({"type": "text", "text": "hi", "cache_control": {"type": "ephemeral"}});
     let body = json!({"model": "m", "messages": [{"role": "system", "content": [part]}]});
     client
-        .asked("/x", body, None, &mut Reading::none())
+        .asked("/x", body, Wait::until(None), &mut Reading::none())
         .unwrap();
     let plain = json!([{"role": "system", "content": [{"type": "text", "text": "hi"}]}]);
     assert_eq!(sent.lock().unwrap()[1]["messages"], plain);
-}
-
-#[test]
-fn a_rate_limit_that_is_an_empty_account_is_said_at_once() {
-    // Hosts answer 429 for a balance that ran out too: no wait mends it.
-    let empty = r#"{"error": {"message": "Insufficient balance or no resource package. Please recharge."}}"#;
-    let (client, sent) = scripted(lab(), vec![Ok((429, empty)), Ok((200, "{}"))]);
-    let error = client.post("/x", &json!({}), None).unwrap_err();
-    assert!(matches!(error, ApiError::Http(429, _)), "{error:?}");
-    assert_eq!(sent.lock().unwrap().len(), 1);
-    // A limit of a moment is still waited out.
-    let busy = r#"{"error": {"message": "Rate limit reached, try again in 1s"}}"#;
-    let (client, sent) = scripted(lab(), vec![Ok((429, busy)), Ok((200, "{}"))]);
-    client.post("/x", &json!({}), None).unwrap();
-    assert_eq!(sent.lock().unwrap().len(), 2);
 }
 
 #[test]
@@ -501,7 +450,7 @@ fn a_streamed_replys_words_reach_the_reader_and_a_reply_asked_again_starts_them_
         data: {\"error\":{\"code\":502,\"message\":\"upstream died\"}}\n\n";
     let whole = "data: {\"choices\":[{\"delta\":{\"content\":\"Whole\"}}]}\n\ndata: [DONE]\n\n";
     let resending = OpenRouter {
-        resend: Resend::Once,
+        resends: 1,
         ..lab()
     };
     let (client, _) = scripted(resending, vec![Ok((200, midway)), Ok((200, whole))]);
@@ -510,7 +459,9 @@ fn a_streamed_replys_words_reach_the_reader_and_a_reply_asked_again_starts_them_
         heard.lock().unwrap().push(format!("{piece:?}"));
     };
     let mut reading = Reading::new(crate::stream::text, &shown);
-    let (value, _) = client.asked("/x", json!({}), None, &mut reading).unwrap();
+    let (value, _) = client
+        .asked("/x", json!({}), Wait::until(None), &mut reading)
+        .unwrap();
     assert_eq!(value["choices"][0]["message"]["content"], "Whole");
     assert_eq!(
         heard.into_inner().unwrap(),
@@ -556,4 +507,44 @@ fn openrouters_routing_goes_only_to_openrouter() {
     assert_eq!(sent_by(local)["provider"], routing);
     // Another host would refuse a field it does not know.
     assert_eq!(sent_by(lab()).get("provider"), None);
+}
+
+#[test]
+fn a_conversation_too_long_for_the_host_is_told_from_any_other_refusal() {
+    use contracts::chat::ChatError;
+    let long = r#"{"error":{"message":"maximum context length is 8192 tokens"}}"#;
+    let other = r#"{"error":{"message":"no such model"}}"#;
+    for (body, too_long) in [(long, true), (other, false)] {
+        let (client, _) = scripted(lab(), vec![Ok((400, body))]);
+        let chat = crate::chat::ChatModel {
+            client,
+            selection: Selection::new(ModelEntry {
+                id: "lab/model".into(),
+                name: "Model".into(),
+                efforts: vec![],
+                default: Effort::Off,
+                context: 1000,
+                output: 0,
+                marks: false,
+            }),
+            switch: crate::level::Switch::Named,
+            routing: None,
+        };
+        let conversation = [Message::User("goal".into())];
+        let request = Request {
+            conversation: &conversation,
+            tools: &[],
+            calling: Calling::Any,
+            deadline: None,
+            effort: None,
+            task: TaskId::NONE,
+            words: &contracts::chat::Unread,
+        };
+        let error = chat.complete(request).unwrap_err();
+        assert_eq!(
+            matches!(error, ChatError::TooLong(_)),
+            too_long,
+            "{error:?}"
+        );
+    }
 }

@@ -103,6 +103,8 @@ The layers:
 - screen tests in the crate: the `App` driven by keys and events and drawn into a `vt100` screen (`apps/tui/src/test_support.rs`), asserting what the screen shows, never the app's fields;
 - one integration binary, `apps/cli/tests/all.rs` (`common/` for the harness, `suite/` for the tests): the real binary against a scripted model server that keeps every request (assert what the model received), and pty flows in `suite/tui/` that press keys and read the screen as a person does.
 
+A change to what a person sees is looked at before it is called done: `scripts/gallery` draws every screen of the interface (agents, background commands, monitors, schedules, questions, typing, the lists, a narrow terminal) as pictures on one page, `target/llx-gallery/index.html`, in about ten seconds and with no network (`scripts/gallery agents` for one scene; the screens as text are beside the pictures). A new screen or state gets a scene in `apps/cli/tests/suite/gallery/`.
+
 ## When changing behaviour
 
 Update these together:

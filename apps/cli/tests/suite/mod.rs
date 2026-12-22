@@ -9,6 +9,8 @@ mod aps;
 mod decide;
 mod doctor;
 mod exec;
+mod faults;
+mod gallery;
 #[cfg(target_os = "linux")]
 mod hardening;
 mod logs;

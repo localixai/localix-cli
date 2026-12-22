@@ -103,7 +103,7 @@ fn input_left_unread_by_what_the_command_started_never_holds_it() {
 fn a_fed_command_that_prints_more_than_is_kept_has_no_answer() {
     // A plugin's handler (Agent Plugins §7.3.2-3): output past the client's limit makes the
     // invocation a failure, never an answer read from what was kept of it.
-    let printed = format!("printf '{{}}'; head -c {} /dev/zero | tr '\\0' ' '", MOST);
+    let printed = format!("printf '{{}}'; yes ' ' | head -c {MOST}");
     let failed = fed(shell(&printed), Some(b"{}"), WAIT, &|| false).err();
     let failed = failed.map(|why| why.to_string());
     assert_eq!(failed.as_deref(), Some("printed more than 64 MiB"));

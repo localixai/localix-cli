@@ -156,8 +156,13 @@ pub(crate) fn render(app: &App, width: usize) -> Vec<Line<'static>> {
         )),
         Line::default(),
     ];
+    // The end of it, as a terminal shows a command running: the window's height less the rest. A
+    // line takes a row at least, so no more lines than rows are worth wrapping.
+    let room = app.height.saturating_sub(10).max(3);
+    let lines: Vec<&str> = watching.text.lines().collect();
+    let last = lines.len().saturating_sub(room);
     let indent = Line::default();
-    let mut printed: Vec<Line<'static>> = (watching.text.lines())
+    let mut printed: Vec<Line<'static>> = (lines.get(last..).unwrap_or_default().iter())
         .flat_map(|line| wrap(&Line::from(printable(line)), width, &indent, &indent))
         .collect();
     if printed.is_empty() {
@@ -168,8 +173,6 @@ pub(crate) fn render(app: &App, width: usize) -> Vec<Line<'static>> {
         };
         printed.push(Line::from(Span::styled(none.to_string(), style::dim())));
     }
-    // The end of it, as a terminal shows a command running: the window's height less the rest.
-    let room = app.height.saturating_sub(10).max(3);
     out.extend(printed.split_off(printed.len().saturating_sub(room)));
     out.push(Line::default());
     let keys = match row.ended {

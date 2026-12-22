@@ -13,6 +13,9 @@ use super::wait::find;
 use super::{Child, MAX_OPEN, MAX_WORKING, Registry, child, unique};
 use protocol::Event;
 
+/// What the person reads of an agent given a task: its row under the prompt says the rest.
+const WORKS: &str = "Working in the background";
+
 pub(crate) struct AgentsTool<'scope, 'env> {
     pub(crate) kit: &'env Kit<'env>,
     pub(crate) registry: &'env Registry,
@@ -80,10 +83,13 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
             });
         }
         self.start(&id, task)?;
-        Ok(ToolOutput::from(format!(
-            "Started `{name}` (session {id}): it works in the background. Its answer comes to \
-             you by itself once it is done; go on with other work, or `wait` when you need it."
-        )))
+        Ok(ToolOutput {
+            report: format!(
+                "Started `{name}` (session {id}): it works in the background. Its answer comes to \
+                 you by itself once it is done; go on with other work, or `wait` when you need it."
+            ),
+            shown: WORKS.into(),
+        })
     }
 
     /// Give the agent with session `id` its next task, on a thread of its own. When the OS
@@ -121,17 +127,24 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
         }
         if child.working {
             child.letters.post(message);
-            return Ok(ToolOutput::from(format!(
-                "Sent to `{name}`: it reads it at its next step. Its answer comes to you as \
-                 before."
-            )));
+            return Ok(ToolOutput {
+                report: format!(
+                    "Sent to `{name}`: it reads it at its next step. Its answer comes to you as \
+                     before."
+                ),
+                shown: "Read at its next step".into(),
+            });
         }
         let id = child.session.id.clone();
         drop(state);
         self.start(&id, message)?;
-        Ok(ToolOutput::from(format!(
-            "`{name}` goes on with it in the background; its answer comes to you once it is done."
-        )))
+        Ok(ToolOutput {
+            report: format!(
+                "`{name}` goes on with it in the background; its answer comes to you once it is \
+                 done."
+            ),
+            shown: WORKS.into(),
+        })
     }
 
     fn list(&self) -> ToolOutput {

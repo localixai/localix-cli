@@ -1,4 +1,4 @@
-//! `--allow` and `--deny`: rules on what runs without asking, read as Claude Code writes them
+//! `--allow` and `--deny`: rules on what runs without asking, each a tool and what of it is meant
 //! (`bash(cargo test *)`, `apply_patch(docs/**)`, `jobs`). A deny rule refuses what it names in
 //! every mode; an allow rule lets what it names run where the mode would ask or, with no one to
 //! ask, refuse. A read-only mode stays read-only whatever is allowed. They come from the command
@@ -8,6 +8,8 @@ mod command;
 mod git;
 mod glob;
 mod path;
+mod script;
+mod split;
 mod words;
 mod wrappers;
 
@@ -73,7 +75,19 @@ impl Rules {
         let runs_a_command = tool == "jobs" && matches!(subject, Subject::Command(_));
         let mut deny = (self.deny.iter().enumerate())
             .filter(|(_, rule)| rule.tool == tool || (runs_a_command && rule.tool == "bash"));
-        if let Some((at, rule)) = deny.find(|(_, rule)| denies(rule, subject)) {
+        // A command is read once, for the first rule that has to look into it.
+        let mut parts = None;
+        let denies = |(_, rule): &(usize, &Rule)| match (rule.pattern.as_deref(), subject) {
+            (None, _) => true,
+            (Some(pattern), Subject::Command(line)) => {
+                let parts = parts.get_or_insert_with(|| command::every(line));
+                parts.iter().any(|part| command::matches(pattern, part))
+            }
+            (Some(pattern), Subject::None | Subject::Path(_) | Subject::Address(_)) => {
+                names(pattern, subject)
+            }
+        };
+        if let Some((at, rule)) = deny.find(denies) {
             return Ruling::Denied(format!("refused by {}", rule.named("deny", at)));
         }
         match allows(&self.allow, tool, subject) {
@@ -131,9 +145,8 @@ impl Rules {
 
 impl Rule {
     /// Whether it names a server's address with a query, which may hold a key: its text is then
-    /// never shown, to the model or in a refusal.
-    /// A pattern that could match such an address counts too: one that names a scheme, or opens
-    /// with a wildcard, and holds a `?`.
+    /// never shown, to the model or in a refusal. A pattern that could match such an address
+    /// counts too: one that names a scheme, or opens with a wildcard, and holds a `?`.
     fn keyed(&self) -> bool {
         self.pattern.as_deref().is_some_and(|pattern| {
             (pattern.contains("://") || pattern.starts_with('*')) && pattern.contains('?')
@@ -157,23 +170,16 @@ impl Rule {
     }
 }
 
-/// Whether `pattern` names `subject`: a command when one of its parts matches, a path or a
-/// server's address when the whole of it does; with nothing to judge, none.
+/// Whether `pattern` names the whole of `subject`, a path or a server's address; a command is
+/// judged part by part, never whole, and with nothing to judge, no pattern names it.
 fn names(pattern: &str, subject: Subject<'_>) -> bool {
     match subject {
-        Subject::None | Subject::Command("") | Subject::Path("") | Subject::Address("") => false,
-        Subject::Command(line) => {
-            (command::every(line).iter()).any(|part| command::matches(pattern, part))
-        }
+        Subject::None | Subject::Command(_) | Subject::Path("") | Subject::Address("") => false,
         Subject::Path(path) => path::matches(pattern, path),
         Subject::Address(address) => {
             glob::matches(pattern.as_bytes(), address.as_bytes(), Wild::Star)
         }
     }
-}
-
-fn denies(rule: &Rule, subject: Subject<'_>) -> bool {
-    (rule.pattern.as_deref()).is_none_or(|pattern| names(pattern, subject))
 }
 
 /// Whether `tool` acting on `subject` is allowed: by a rule on the whole tool, or by its patterns;

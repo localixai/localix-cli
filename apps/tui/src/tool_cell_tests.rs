@@ -15,7 +15,7 @@ fn done_shown(report: &str, shown: &str) -> Outcome {
     reason = "a test helper takes its arguments as the tests write them, by value"
 )]
 fn shown(name: &str, label: Label, state: State, width: usize) -> String {
-    let lines = lines(name, &label, &state, width);
+    let lines = lines(name, &label, &state, width, Fold::Folded);
     lines
         .iter()
         .map(style::plain)
@@ -37,7 +37,7 @@ fn a_command_shows_the_ends_of_what_it_printed() {
     • Ran seq 12 | sed 's/^/line /'
       └ line 1
         line 2
-        … +7 lines
+        … +7 lines (ctrl+o to open)
         line 10
         line 11
         line 12
@@ -70,6 +70,7 @@ fn a_failing_command_ends_with_how_it_exited_in_red() {
         &said("Running", "Ran", "cargo build"),
         &State::Done(&outcome),
         80,
+        Fold::Folded,
     );
     insta::assert_snapshot!(lines.iter().map(style::plain).collect::<Vec<_>>().join("\n"), @r"
     • Ran cargo build
@@ -94,8 +95,8 @@ fn a_command_in_the_background_has_not_failed_and_says_so_in_a_few_words() {
          Output so far:\nrunning 12 tests",
     );
     let label = said("Running", "Ran", "cargo test");
-    let started_lines = lines("bash", &label, &State::Done(&started), 80);
-    let moved_lines = lines("bash", &label, &State::Done(&moved), 80);
+    let started_lines = lines("bash", &label, &State::Done(&started), 80, Fold::Folded);
+    let moved_lines = lines("bash", &label, &State::Done(&moved), 80, Fold::Folded);
     let plain = |lines: &[Line<'static>]| {
         lines
             .iter()
@@ -104,9 +105,9 @@ fn a_command_in_the_background_has_not_failed_and_says_so_in_a_few_words() {
             .join("\n")
     };
     insta::assert_snapshot!([plain(&started_lines), plain(&moved_lines)].join("\n"), @r"
-    • Ran cargo test
+    • Started cargo test
       └ Running in the background
-    • Ran cargo test
+    • Started cargo test
       └ running 12 tests
         Moved to the background after 120.0 s
     ");
@@ -128,6 +129,7 @@ fn a_running_call_has_a_dim_bullet_and_a_present_verb() {
         &said("Running", "Ran", "cargo test"),
         &State::Running,
         80,
+        Fold::Folded,
     );
     assert_eq!(style::plain(&lines[0]), "• Running cargo test");
     assert_eq!(lines.len(), 1);
@@ -163,6 +165,7 @@ fn edits_show_numbered_coloured_diff_with_context_and_wrapped_code() {
         &said("Patching", "Patched", "a.rs"),
         &State::Done(&outcome),
         60,
+        Fold::Folded,
     );
     let screen = rendered
         .iter()
@@ -191,6 +194,7 @@ fn edits_show_numbered_coloured_diff_with_context_and_wrapped_code() {
             &long,
         )),
         30,
+        Fold::Folded,
     );
     assert!(
         rendered
@@ -221,6 +225,7 @@ fn a_diff_colours_its_signs_and_code_only_never_a_band_and_dims_its_numbers() {
         &said("Patching", "Patched", "x"),
         &State::Done(&report),
         24,
+        Fold::Folded,
     );
     let spans: Vec<_> = rendered.iter().flat_map(|row| row.spans.iter()).collect();
     assert!(rendered.iter().all(|row| row.style.bg.is_none()));
@@ -352,4 +357,32 @@ fn a_long_answer_to_a_question_is_wrapped_not_cut() {
       └ When two values tie, how should it
         decide? → First seen in input
     ");
+}
+
+#[test]
+fn what_a_tool_says_to_the_person_is_shown_instead_of_what_the_model_reads() {
+    let outcome = done_shown(
+        "Started `scout` (session 1-a): its answer comes to you by itself.",
+        "Working in the background",
+    );
+    for name in ["agents", "jobs"] {
+        let label = said("Spawning", "Spawned", "scout · look");
+        assert_eq!(
+            shown(name, label, State::Done(&outcome), 80),
+            "• Spawned scout · look\n  └ Working in the background"
+        );
+    }
+}
+
+#[test]
+fn a_new_file_says_so_under_its_name() {
+    let one = done_shown(
+        "Success. Updated the following files:\nA a.rs",
+        "Diff of a.rs:\nNew file, 2 lines",
+    );
+    let label = said("Patching", "Patched", "a.rs");
+    assert_eq!(
+        shown("apply_patch", label, State::Done(&one), 80),
+        "• Patched a.rs\n  └ New file, 2 lines"
+    );
 }

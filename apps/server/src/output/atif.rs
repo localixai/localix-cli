@@ -249,15 +249,6 @@ fn object_args(value: &Value) -> Value {
     }
 }
 
-/// UTC ISO-8601 timestamp (`YYYY-MM-DDTHH:MM:SSZ`) built from the server clock without a date crate.
-fn iso_now() -> String {
-    let unix = crate::clock::now();
-    let (year, month, day) = crate::context::civil(unix / 86_400);
-    let rem = unix % 86_400;
-    let (hour, min, sec) = (rem / 3_600, (rem % 3_600) / 60, rem % 60);
-    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{min:02}:{sec:02}Z")
-}
-
 /// Whether a trajectory can be kept at `path`: its folder made, and a file beside it written and
 /// taken away again. Asked before the run, which would otherwise be paid for and leave no record;
 /// why not, as the person reads it.

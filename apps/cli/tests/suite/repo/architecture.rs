@@ -372,16 +372,22 @@ fn sources() -> Vec<PathBuf> {
     out
 }
 
-/// The files of the repository: those git tracks (files a run left in the tree are not the
-/// repository's until they are added), else, with no git or no checkout (a source archive),
-/// every file but the build's and git's own.
+/// The files of the repository: those git tracks and the new ones it does not ignore (a file not
+/// added yet is read before its commit, not after), else, with no git or no checkout (a source
+/// archive), every file but the build's and git's own.
 #[expect(
     clippy::disallowed_methods,
     reason = "a test's fixture: `git ls-files` ends by itself"
 )]
 fn repository_files() -> Vec<PathBuf> {
     let listed = std::process::Command::new("git")
-        .args(["ls-files", "-z"])
+        .args([
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ])
         .current_dir(root())
         .output();
     if let Ok(listed) = listed

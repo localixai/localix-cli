@@ -5,20 +5,26 @@
 //! request with the call forced, the same tools offered (`crate::schema`, `agent/returned.rs`).
 //! Nothing invites the model to stop: a failed call goes back to it with its reason, and nothing
 //! pushes an answer on but the hooks' reasons (G5).
+//!
 //! The calls of one turn that may run together do (`crate::calls`). A reply the output limit cut
-//! off is not an answer: the model goes on from it, and its last call is never run as it stands
-//! (B7, `agent/handling.rs`). Before each turn, what came into the inbox is said; an answer while
-//! something is still to come waits for it, and the run goes on.
+//! off, or one with nothing in it, is not an answer: the model goes on from it (`agent/stalls.rs`),
+//! and a cut one's last call is never run as it stands (B7, `agent/handling.rs`). Before each
+//! turn, what came into the inbox is said; an answer while something is still to come waits for
+//! it, and the run goes on.
 
 mod advice;
+mod fitting;
 mod handling;
 mod returned;
+mod stalls;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use advice::Begun;
-use handling::{Came, cut_off};
+use fitting::Fit;
+use handling::Came;
 use returned::Returned;
+use stalls::{empty, stalled};
 
 use contracts::advice::Advisor;
 use contracts::chat::{
@@ -31,7 +37,7 @@ use contracts::tool::{Image, Tool, ToolSpec};
 use serde_json::Value;
 
 use crate::conversation::Conversation;
-use crate::history::{self, Strategy, held};
+use crate::history::Strategy;
 use crate::observer::Observer;
 use crate::schema;
 
@@ -71,7 +77,8 @@ pub struct Agent<'a> {
     pub model: String,
     /// How the conversation is prepared for the model before each request.
     pub strategy: &'a dyn Strategy,
-    /// A decision model's word at the task's edges (C9); `None`: the loop as it is without one.
+    /// A decision model's word as a conversation starts (C9); `None`: the loop as it is without
+    /// one.
     pub advisor: Option<&'a dyn Advisor>,
     /// Plugins' hooks around each call and at an answer (G5); `None` for none.
     pub hooks: Option<&'a dyn Hooks>,
@@ -176,25 +183,12 @@ impl Agent<'_> {
             conversation,
             used: 0,
         };
-        // Real tokens per estimated one, from the last answer's usage, an earlier task's too.
-        let mut ratio = run.conversation.ratio();
-        // The specs go with every request: they count in the usage the ratio is taken from, and
-        // against the limit, but no stage can elide them.
-        let fixed = history::specs(&specs);
+        let mut fit = Fit::new(self.window, &specs, &run.conversation);
         self.advise_start(&begun, &mut run);
-        let (mut cuts, mut fixes, mut continuing) = (0, 0, false);
+        let (mut stalls, mut fixes, mut continuing) = (0, 0, false);
         for turn in 0..self.max_turns {
             self.deliver(&mut run, self.take());
-            // Prepared for the model before each request; the elided stays elided.
-            let limits = self
-                .strategy
-                .limits(self.window)
-                .less(held(fixed as f64 * ratio));
-            let report = self.strategy.prepare(&mut run.conversation, limits, ratio);
-            if !report.is_empty() {
-                self.observer.fitted(&report);
-            }
-            let estimate = run.conversation.tokens();
+            self.fit(&mut fit, &mut run.conversation);
             let request = Request {
                 conversation: run.conversation.messages(),
                 tools: &specs,
@@ -205,26 +199,26 @@ impl Agent<'_> {
                 words: self.observer.words(),
             };
             let answered = self.chat.complete(request);
+            if matches!(answered, Err(ChatError::TooLong(_))) && fit.refused() {
+                continue;
+            }
             let Some(completion) = self.kept(answered, &mut run) else {
                 return run;
             };
-            if completion.usage.input_tokens > 0 && estimate > 0 {
-                let input = completion.usage.input_tokens as f64;
-                ratio = (input / (estimate + fixed) as f64).clamp(0.3, 4.0);
-                run.conversation.measured(ratio);
-            }
+            fit.answered(completion.usage.input_tokens, &mut run.conversation);
             // A reply cut off with no call is not the answer: what it wrote stays, and the model
-            // goes on from it, as Claude Code's does, where Codex and opencode end the task.
+            // goes on from it.
             if completion.ending == Ending::Cut && completion.calls.is_empty() {
-                if cut_off(&mut cuts, &mut run) {
+                if stalled(&mut stalls, Ending::Cut, &mut run) {
                     return run;
                 }
                 self.say(&completion);
                 self.go_on(&completion, &mut run);
                 continue;
             }
-            if completion.ending == Ending::Whole {
-                cuts = 0;
+            let empty = empty(&completion);
+            if completion.ending == Ending::Whole && !empty {
+                stalls = 0;
             }
             // An answer waits for what is still to come (not on the last turn: then it stands).
             let mut said = false;
@@ -234,6 +228,14 @@ impl Agent<'_> {
                     Waited::Said => said = true,
                     Waited::No => {}
                 }
+            }
+            // A reply with nothing in it is no answer: taken for one, the task ends undone.
+            if empty {
+                if stalled(&mut stalls, Ending::Whole, &mut run) {
+                    return run;
+                }
+                self.go_on(&completion, &mut run);
+                continue;
             }
             let returned = self.returned(&completion, &mut fixes, &mut run);
             let returned_data = matches!(returned, Returned::Data { .. } | Returned::Failed);
@@ -262,10 +264,10 @@ impl Agent<'_> {
             self.say(&completion);
             match self.handle_all(&rest, ending, &specs, &mut run) {
                 Came::Ended => return run,
-                Came::Did => cuts = 0,
+                Came::Did => stalls = 0,
                 // A cut reply that did nothing counts as one with no call does.
                 Came::Nothing if completion.ending == Ending::Cut => {
-                    if cut_off(&mut cuts, &mut run) {
+                    if stalled(&mut stalls, Ending::Cut, &mut run) {
                         return run;
                     }
                 }
@@ -282,6 +284,7 @@ impl Agent<'_> {
             Ok(completion) => completion,
             Err(error) => {
                 run.status = Status::Error(error.to_string());
+                self.stopped(&error, run);
                 return None;
             }
         };

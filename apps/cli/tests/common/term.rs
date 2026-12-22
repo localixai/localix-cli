@@ -29,6 +29,10 @@ pub(crate) mod key {
     pub(crate) const CTRL_C: &str = "\x03";
     pub(crate) const CTRL_D: &str = "\x04";
     pub(crate) const CTRL_G: &str = "\x07";
+    pub(crate) const CTRL_O: &str = "\x0f";
+    pub(crate) const CTRL_R: &str = "\x12";
+    /// Shift+Left with Alt: the word before the cursor, selected.
+    pub(crate) const SELECT_WORD: &str = "\x1b[1;4D";
     pub(crate) const CTRL_Z: &str = "\x1a";
 }
 
@@ -37,7 +41,8 @@ pub(crate) struct Term {
     child: Child,
     input: File,
     screen: Arc<Mutex<vt100::Parser>>,
-    /// The home, shared by the terminals beside this one: it goes with the last of them (after its child, as fields drop after [`Drop::drop`]).
+    /// The home, shared by the terminals beside this one: it goes with the last of them (after its
+    /// child, as fields drop after [`Drop::drop`]).
     home: Arc<Home>,
 }
 
@@ -117,6 +122,23 @@ impl Term {
         Self::spawn_program(env!("CARGO_BIN_EXE_llx"), home, model, args, env)
     }
 
+    /// `llx` with `args` in a terminal of `cols` by `rows`, at its prompt.
+    pub(crate) fn sized(model: &Model, args: &[&str], (cols, rows): (u16, u16)) -> Self {
+        let size = [
+            ("LLX_TEST_COLS", cols.to_string()),
+            ("LLX_TEST_ROWS", rows.to_string()),
+        ];
+        let env: Vec<(&str, &str)> = size.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let term = Self::spawn(model, args, &env);
+        term.wait_for("❯", Duration::from_secs(10));
+        term
+    }
+
+    /// The screen as a picture (`shot::svg`).
+    pub(crate) fn svg(&self) -> String {
+        super::shot::svg(self.screen.lock().unwrap().screen())
+    }
+
     fn spawn_program(
         program: &str,
         home: Arc<Home>,
@@ -125,9 +147,16 @@ impl Term {
         env: &[(&str, &str)],
     ) -> Self {
         let (master, slave) = pty();
+        // A terminal of another size is asked for by `sized`, through the variables it sets.
+        let asked = |name: &str, or: u16| {
+            (env.iter().find(|(key, _)| *key == name))
+                .and_then(|(_, value)| value.parse().ok())
+                .unwrap_or(or)
+        };
+        let (cols, rows) = (asked("LLX_TEST_COLS", COLS), asked("LLX_TEST_ROWS", ROWS));
         let size = libc::winsize {
-            ws_row: ROWS,
-            ws_col: COLS,
+            ws_row: rows,
+            ws_col: cols,
             ws_xpixel: 0,
             ws_ypixel: 0,
         };
@@ -153,7 +182,7 @@ impl Term {
             .unwrap();
         drop(slave);
         let cells = |n: u16| std::num::NonZeroU16::new(n).unwrap_or(std::num::NonZeroU16::MIN);
-        let screen = Arc::new(Mutex::new(vt100::Parser::new(cells(ROWS), cells(COLS), 0)));
+        let screen = Arc::new(Mutex::new(vt100::Parser::new(cells(rows), cells(cols), 0)));
         let reading = Arc::clone(&screen);
         let mut output = File::from(master.try_clone().unwrap());
         let reader = std::thread::Builder::new().name("term-reader".into());

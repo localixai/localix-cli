@@ -287,3 +287,52 @@ fn a_reply_asked_again_forgets_what_it_thought() {
     ]);
     assert_eq!(screen.matches("Thought for").count(), 1, "{screen}");
 }
+
+#[test]
+fn ctrl_o_opens_what_the_commands_printed_and_folds_it_again() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let (mut app, now) = (app(), Instant::now());
+    let mut term = Term::new(&app);
+    let printed: Vec<String> = (1..=40).map(|n| format!("row {n}.")).collect();
+    let report = format!(
+        "Exit code: 0\nWall time: 0.4 seconds\nOutput:\n{}",
+        printed.join("\n")
+    );
+    let ran = ran("seq 40");
+    app.event(Event::TaskStarted("count".into()), now);
+    app.event(call("c1", "bash", &ran), now);
+    app.event(result("c1", "bash", &ran, done(&report)), now);
+    let screen = term.draw(&mut app, now);
+    assert!(screen.contains("+35 lines (ctrl+o to open)"), "{screen}");
+    assert!(!screen.contains("row 20."), "{screen}");
+    let ctrl_o = || crate::Input::Key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL));
+    app.input(ctrl_o(), now);
+    let screen = term.draw(&mut app, now);
+    assert!(screen.contains("row 20."), "open: {screen}");
+    assert!(!screen.contains("ctrl+o to open"), "{screen}");
+    assert_eq!(screen.matches("seq 40").count(), 1, "{screen}");
+    app.input(ctrl_o(), now);
+    let screen = term.draw(&mut app, now);
+    assert!(!screen.contains("row 20."), "folded again: {screen}");
+}
+
+#[test]
+fn a_request_that_waits_to_be_asked_again_says_why_and_for_how_long() {
+    let mut app = app();
+    let mut term = Term::new(&app);
+    let now = Instant::now();
+    app.event(Event::TaskStarted("explain".into()), now);
+    let waits = Writing::Waits {
+        why: format!("OpenRouter answered 429: slow down {}", "now ".repeat(30)),
+        millis: 6_000,
+    };
+    app.event(Event::Writing(waits), now);
+    let screen = term.draw(&mut app, now + Duration::from_millis(1_500));
+    let row = screen
+        .lines()
+        .find(|row| row.contains("429"))
+        .expect(&screen);
+    assert!(row.trim_end().ends_with("· asked again in Ns"), "{screen}");
+    let screen = term.draw(&mut app, now + Duration::from_millis(6_100));
+    assert!(!screen.contains("429"), "it is being asked: {screen}");
+}

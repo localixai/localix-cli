@@ -12,6 +12,7 @@
 use ratatui::text::{Line, Span};
 
 use super::Select;
+use super::render::coded;
 use crate::printable::printable;
 use crate::style;
 use crate::wrap::{cut, line_width, width as text_width, wrap};
@@ -86,7 +87,7 @@ impl Select {
 fn shown(preview: &str, detail: &str, width: usize) -> Vec<Line<'static>> {
     let mut out = boxed(preview, width);
     if !detail.is_empty() {
-        let line = Line::from(Span::styled(printable(detail), style::dim()));
+        let line = Line::from(coded(detail, style::dim()));
         out.extend(wrap(&line, width, &Line::default(), &Line::default()));
     }
     out

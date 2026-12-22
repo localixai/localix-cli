@@ -1,23 +1,42 @@
 //! What stands in the text for something else: a picture or file attached (`[image: shot.png]`,
-//! `[file: notes.md]`) and clipboard text hidden behind `[Paste]`, each turned back when sent.
+//! `[file: notes.md]`) and long clipboard text (`[Paste: 120 lines]`), each turned back when sent.
+//! A mark is one thing to the keys: the cursor goes over it and a deletion takes it whole, as a
+//! part of one would stand for nothing and be sent as it reads.
 
 use std::path::{Path, PathBuf};
 
 use super::Composer;
 use crate::attach::Dropped;
 
+/// A paste past either is hidden behind a mark; a shorter one is text to read and change.
+const LINES: usize = 5;
+const CHARS: usize = 500;
+
 impl Composer {
+    /// What the terminal pasted: text, or a mark where it is too long to read in the prompt.
+    pub(crate) fn paste_text(&mut self, text: &str) {
+        let long = text.lines().count() > LINES || text.chars().count() > CHARS;
+        match long {
+            true => self.paste_marked(text),
+            false => self.paste(text),
+        }
+    }
+
     /// Hide clipboard text behind a numbered mark; restore it when the entry is sent.
-    pub(crate) fn paste_marked(&mut self, text: &str) {
+    pub(super) fn paste_marked(&mut self, text: &str) {
         let cleaned = cleaned(text);
         if cleaned.is_empty() {
             return;
         }
-        let mut mark = "[Paste]".to_string();
+        let size = match cleaned.lines().count() {
+            1 => format!("{} characters", thousands(cleaned.chars().count())),
+            lines => format!("{} lines", thousands(lines)),
+        };
+        let mut mark = format!("[Paste: {size}]");
         let mut n = 2;
         let text = self.text();
         while text.contains(&mark) || self.pastes.iter().any(|(taken, _)| *taken == mark) {
-            mark = format!("[Paste #{n}]");
+            mark = format!("[Paste #{n}: {size}]");
             n += 1;
         }
         self.insert_mark(&mark);
@@ -31,6 +50,31 @@ impl Composer {
             self.insert(' ');
         }
         self.insert_str(&format!("{mark} "));
+    }
+
+    /// Every mark that stands for something now.
+    fn marks(&self) -> impl Iterator<Item = &str> {
+        let attached = self.attached.iter().map(|(mark, _)| mark.as_str());
+        attached.chain(self.pastes.iter().map(|(mark, _)| mark.as_str()))
+    }
+
+    /// Where the mark ending at `at` starts.
+    pub(super) fn mark_before(&self, at: usize) -> Option<usize> {
+        self.marks().find_map(|mark| {
+            let start = at.checked_sub(mark.chars().count())?;
+            (self.text[start..at].iter().copied())
+                .eq(mark.chars())
+                .then_some(start)
+        })
+    }
+
+    /// Where the mark starting at `at` ends.
+    pub(super) fn mark_after(&self, at: usize) -> Option<usize> {
+        self.marks().find_map(|mark| {
+            let end = at + mark.chars().count();
+            let held = self.text.get(at..end)?;
+            held.iter().copied().eq(mark.chars()).then_some(end)
+        })
     }
 
     /// Attach the picture at `path`: a mark for it goes in the text where the cursor is.
@@ -123,6 +167,19 @@ impl Composer {
         let text = unpasted(&text, &std::mem::take(&mut self.pastes));
         (text, images)
     }
+}
+
+/// `n` with its thousands apart: `5,000`.
+fn thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
 }
 
 /// Pasted text as it is typed: one kind of line ending, tabs as spaces, no control characters.

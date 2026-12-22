@@ -162,7 +162,7 @@ fn local(at: u64) -> Local {
 fn utc(at: u64) -> Local {
     let days = at / 86_400;
     let seconds = at % 86_400;
-    let (_, month, day) = crate::context::civil(days);
+    let (_, month, day) = crate::clock::civil(days);
     Local {
         minute: (seconds / 60 % 60) as u32,
         hour: (seconds / 3600) as u32,

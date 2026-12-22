@@ -317,8 +317,10 @@ fn a_call_the_person_refused_says_what_they_said_not_an_error() {
     app.input(key(KeyCode::Char('3')), now);
     typed(&mut app, "not this repository", now);
     app.input(key(KeyCode::Enter), now);
+    // The answer came seconds later: the row says no time, as the command took none.
+    let later = now + Duration::from_secs(4);
     let outcome = failed("not allowed: the person declined it", true);
-    app.event(result("c1", "bash", &git_log, outcome), now);
+    app.event(result("c1", "bash", &git_log, outcome), later);
     let lines = crate::test_support::rows(app.take_history());
     assert_eq!(lines[0].spans[0].style, style::waiting());
     insta::assert_snapshot!(lines.iter().map(style::plain).collect::<Vec<_>>().join("\n"), @r"
@@ -343,14 +345,30 @@ fn at_offers_files_and_enter_puts_the_path_in_without_sending() {
 }
 
 #[test]
-fn pasted_text_is_shown_as_a_mark_but_sent_as_text() {
+fn a_long_paste_is_shown_as_a_mark_but_sent_as_text() {
     let now = Instant::now();
     let mut app = app();
     typed(&mut app, "review ", now);
-    app.input(Input::Paste("first\r\nsecond".into()), now);
-    assert_eq!(app.composer.text(), "review [Paste] ");
+    let long: Vec<String> = (1..=1200).map(|n| format!("line {n}")).collect();
+    app.input(Input::Paste(long.join("\r\n") + "\r\n"), now);
+    assert_eq!(app.composer.text(), "review [Paste: 1,200 lines] ");
     app.input(key(KeyCode::Enter), now);
-    assert_eq!(sent_texts(&mut app), ["review first\nsecond "]);
+    let sent = sent_texts(&mut app).remove(0);
+    assert!(sent.starts_with("review line 1\nline 2\n"), "{sent}");
+    assert!(sent.trim_end().ends_with("line 1200"), "{sent}");
+    app.input(Input::Paste("x".repeat(2000)), now);
+    assert_eq!(app.composer.text(), "[Paste: 2,000 characters] ");
+}
+
+#[test]
+fn a_short_paste_is_text_the_person_can_read_and_change() {
+    let now = Instant::now();
+    let mut app = app();
+    typed(&mut app, "run ", now);
+    app.input(Input::Paste("cargo test -p tui".into()), now);
+    assert_eq!(app.composer.text(), "run cargo test -p tui");
+    app.input(Input::Paste("\r\nthen\r\nstop".into()), now);
+    assert_eq!(app.composer.text(), "run cargo test -p tui\nthen\nstop");
 }
 
 #[test]

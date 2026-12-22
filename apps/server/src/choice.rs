@@ -8,11 +8,9 @@ use contracts::catalog::{Effort, Selection};
 use serde_json::{Value, json};
 
 use crate::cli::ModelOptions;
-use crate::compose::APP;
 use crate::error::Failure;
 use crate::providers::Provider;
-
-const FILE: &str = "settings.json";
+use crate::settings::{self, Settings};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Choice {
@@ -66,16 +64,23 @@ impl Choice {
         )
     }
 
-    fn to_json(&self) -> Value {
-        json!({"provider": self.provider.id(), "model": self.model(),
-            "reasoning": self.level_name()})
+    /// Its fields, as the settings keep them.
+    fn fields(&self) -> Settings {
+        let fields = [
+            ("provider", self.provider.id()),
+            ("model", self.model()),
+            ("reasoning", self.level_name()),
+        ];
+        (fields.into_iter())
+            .map(|(name, value)| (name.to_string(), json!(value)))
+            .collect()
     }
 
-    /// A saved choice; a level its model no longer takes, or none, is `auto`.
-    fn from_json(value: &Value) -> Option<Self> {
-        let provider = Provider::named(value.get("provider")?.as_str()?)?;
-        let choice = Self::new(provider, value.get("model")?.as_str()?);
-        let effort = value
+    /// The choice the `settings` keep; a level its model no longer takes, or none, is `auto`.
+    fn kept(settings: &Settings) -> Option<Self> {
+        let provider = Provider::named(settings.get("provider")?.as_str()?)?;
+        let choice = Self::new(provider, settings.get("model")?.as_str()?);
+        let effort = settings
             .get("reasoning")
             .and_then(Value::as_str)
             .and_then(Effort::named);
@@ -91,35 +96,14 @@ impl Choice {
     }
 }
 
-/// `~/.config/llx/settings.json`: the saved choice and the person's modes.
-pub(crate) fn settings_path() -> Option<PathBuf> {
-    provider_kit::store::path(APP, FILE)
-}
-
-/// The settings file's text with `choice` put in, the rest (the person's modes) kept; text that
-/// is not a JSON object is replaced.
-fn merged(existing: Option<&str>, choice: &Choice) -> String {
-    let mut settings = existing
-        .and_then(|text| serde_json::from_str::<Value>(text).ok())
-        .filter(Value::is_object)
-        .unwrap_or_else(|| json!({}));
-    if let (Some(settings), Value::Object(chosen)) = (settings.as_object_mut(), choice.to_json()) {
-        settings.extend(chosen);
-    }
-    format!("{settings:#}\n")
-}
-
-/// The choice `/login` saved.
+/// The choice `/login` or `/model` saved.
 pub(crate) fn saved() -> Option<Choice> {
-    let text = std::fs::read_to_string(settings_path()?).ok()?;
-    Choice::from_json(&serde_json::from_str(&text).ok()?)
+    Choice::kept(&settings::now())
 }
 
+/// Keep `choice` for later sessions; where.
 pub(crate) fn save(choice: &Choice) -> std::io::Result<PathBuf> {
-    let path = settings_path().ok_or_else(|| std::io::Error::other("no home directory"))?;
-    let existing = std::fs::read_to_string(&path).ok();
-    provider_kit::store::save(&path, &merged(existing.as_deref(), choice))?;
-    Ok(path)
+    settings::save(|settings| settings.extend(choice.fields()))
 }
 
 /// The choice a run starts with: the options, else what was saved, else the first provider

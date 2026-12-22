@@ -115,7 +115,7 @@ fn the_conversation_goes_as_alternating_turns_with_each_calls_results_right_afte
     assert_eq!(said[1]["text"], "Looking.");
     assert_eq!(said[2]["input"], json!({"command": "ls"}));
     // The patch goes back in the one argument it was offered with.
-    assert_eq!(said[3]["input"]["source"], "*** Begin Patch\n*** End Patch");
+    assert_eq!(said[3]["input"]["input"], "*** Begin Patch\n*** End Patch");
     assert_eq!(said.len(), 4, "{said:?}");
     // Both results, then the picture, in the one user turn after the calls.
     let results = turns[2]["content"].as_array().unwrap();
@@ -302,7 +302,7 @@ fn a_call_asked_for_alone_is_left_to_the_model_as_the_current_models_refuse_a_fo
     );
     assert_eq!(
         offered["tools"][1]["input_schema"]["required"],
-        json!(["source"])
+        json!(["input"])
     );
     assert_eq!(offered["stream"], true);
 }

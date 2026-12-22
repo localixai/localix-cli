@@ -103,7 +103,7 @@ pub(super) fn deleted<'a>(
 }
 
 /// The file `*** Update File: name` with `*** Move to: to` takes away: the symlink itself when
-/// `name` is one, as `mv` and Codex take it, holding what it points at as the hunks before leave
+/// `name` is one, as `mv` takes it, holding what it points at as the hunks before leave
 /// it (read as any file may be, out of the workspace too, never the app's own), which stays as it
 /// is; with where the link points, for the gate. Else, and when `to` is the file the link points
 /// at (an update in place), the file, as [`load`] has it.

@@ -17,12 +17,12 @@ fn a_request_refused_was_not_sent_and_one_left_unanswered_was() {
         .local_addr()
         .unwrap();
     let web = Web::new(APP, Duration::from_millis(300));
-    let refused = web.post(&format!("http://{closed}/x"), &[], "{}", None);
+    let refused = web.post(&format!("http://{closed}/x"), &[], "{}", Wait::until(None));
     assert!(matches!(refused, Err(HttpError::Unsent(_))), "{refused:?}");
     // A server that takes the request and says nothing until the time runs out.
     let silent = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = silent.local_addr().unwrap();
-    let unanswered = web.post(&format!("http://{address}/x"), &[], "{}", None);
+    let unanswered = web.post(&format!("http://{address}/x"), &[], "{}", Wait::until(None));
     assert!(
         matches!(unanswered, Err(HttpError::Unanswered(_))),
         "{unanswered:?}"
@@ -43,7 +43,7 @@ fn a_connection_closed_after_the_request_went_out_is_unanswered() {
         })
         .unwrap();
     let web = Web::new(APP, Duration::from_secs(5));
-    let reply = web.post(&format!("http://{address}/x"), &[], "{}", None);
+    let reply = web.post(&format!("http://{address}/x"), &[], "{}", Wait::until(None));
     hangup.join().unwrap();
     assert!(matches!(reply, Err(HttpError::Unanswered(_))), "{reply:?}");
 }
@@ -88,7 +88,7 @@ fn a_deadline_ends_the_wait_for_an_answer() {
         &format!("http://{address}/x"),
         &[],
         "{}",
-        Some(started + Duration::from_millis(200)),
+        Wait::until(Some(started + Duration::from_millis(200))),
     );
     assert!(matches!(reply, Err(HttpError::Unanswered(_))), "{reply:?}");
     assert!(started.elapsed() < Duration::from_secs(2));
@@ -98,7 +98,12 @@ fn a_deadline_ends_the_wait_for_an_answer() {
 #[test]
 fn a_deadline_already_passed_sends_nothing() {
     let web = Web::new(APP, Duration::from_secs(30));
-    let reply = web.post("http://127.0.0.1:9/x", &[], "{}", Some(Instant::now()));
+    let reply = web.post(
+        "http://127.0.0.1:9/x",
+        &[],
+        "{}",
+        Wait::until(Some(Instant::now())),
+    );
     assert_eq!(reply, Err(HttpError::Unsent(OUT_OF_TIME.into())));
 }
 
@@ -118,9 +123,9 @@ fn a_stream_that_goes_quiet_is_given_up_after_its_idle_time() {
             let _ = ended.recv_timeout(Duration::from_secs(10));
         })
         .unwrap();
-    let web = Web::new(APP, Duration::from_secs(30)).idle(Duration::from_millis(300));
+    let web = Web::streaming(APP, Some(Duration::from_millis(300)));
     let started = Instant::now();
-    let reply = web.post(&format!("http://{address}/x"), &[], "{}", None);
+    let reply = web.post(&format!("http://{address}/x"), &[], "{}", Wait::until(None));
     assert!(matches!(reply, Err(HttpError::Unanswered(_))), "{reply:?}");
     assert!(started.elapsed() < Duration::from_secs(5));
     done.send(()).unwrap();
@@ -167,7 +172,12 @@ fn a_request_over_tls_fails_as_an_error_with_no_certificates_built_in() {
         .spawn(move || drop(server.accept().unwrap()))
         .unwrap();
     let web = Web::new(APP, Duration::from_secs(5));
-    let failed = web.post(&format!("https://{address}/x"), &[], "{}", None);
+    let failed = web.post(
+        &format!("https://{address}/x"),
+        &[],
+        "{}",
+        Wait::until(None),
+    );
     hangup.join().unwrap();
     assert!(failed.is_err(), "{failed:?}");
 }
@@ -219,7 +229,7 @@ fn a_streamed_answer_is_handed_on_before_it_ends() {
         &format!("http://{address}/x"),
         &[],
         "{}",
-        None,
+        Wait::until(None),
         &mut |piece| {
             if pieces.is_empty() {
                 read_first.send(()).unwrap();
@@ -254,4 +264,84 @@ fn whole_request(socket: &mut std::net::TcpStream) -> Vec<u8> {
         }
         seen.extend_from_slice(&piece[..read]);
     }
+}
+
+#[test]
+fn an_answer_nobody_wants_any_more_is_dropped_at_once() {
+    // One host silent before its first byte, one that stops in the middle of its stream.
+    for begun in [
+        "",
+        "HTTP/1.1 200 OK\r\nContent-Length: 90\r\n\r\ndata: 1\n\n",
+    ] {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let (hold, held) = std::sync::mpsc::sync_channel::<()>(1);
+        let host = std::thread::Builder::new()
+            .name("held".into())
+            .spawn(move || {
+                let (mut socket, _) = server.accept().unwrap();
+                whole_request(&mut socket);
+                std::io::Write::write_all(&mut socket, begun.as_bytes()).unwrap();
+                let _ = held.recv();
+                // The next request, on a connection of its own, is answered.
+                let (mut socket, _) = server.accept().unwrap();
+                whole_request(&mut socket);
+                std::io::Write::write_all(
+                    &mut socket,
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+                )
+                .unwrap();
+            })
+            .unwrap();
+        let web = Web::new(APP, Duration::from_secs(60));
+        let started = Instant::now();
+        let unwanted = || started.elapsed() > Duration::from_millis(150);
+        let wait = Wait {
+            until: None,
+            unwanted: Some(&unwanted),
+            pausing: None,
+        };
+        let url = format!("http://{address}/x");
+        let reply = web.post(&url, &[], "{}", wait);
+        let took = started.elapsed();
+        assert!(matches!(reply, Err(HttpError::Unanswered(_))), "{reply:?}");
+        assert!(took < Duration::from_secs(5), "{took:?}");
+        drop(hold);
+        let next = web.post(&url, &[], "{}", Wait::until(None)).unwrap();
+        assert_eq!(next.body, "ok", "the client goes on");
+        host.join().unwrap();
+    }
+}
+
+#[test]
+fn a_connection_is_kept_from_one_request_to_the_next() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = server.local_addr().unwrap();
+    let host = std::thread::Builder::new()
+        .name("kept".into())
+        .spawn(move || {
+            // One connection accepted: a second one would wait until the client gave up.
+            let (mut socket, _) = server.accept().unwrap();
+            for _ in 0..2 {
+                whole_request(&mut socket);
+                std::io::Write::write_all(
+                    &mut socket,
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+                )
+                .unwrap();
+            }
+        })
+        .unwrap();
+    let web = Web::new(APP, Duration::from_secs(5));
+    let never = || false;
+    let wait = Wait {
+        until: None,
+        unwanted: Some(&never),
+        pausing: None,
+    };
+    for _ in 0..2 {
+        let reply = web.post(&format!("http://{address}/x"), &[], "{}", wait);
+        assert_eq!(reply.unwrap().body, "ok");
+    }
+    host.join().unwrap();
 }

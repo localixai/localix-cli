@@ -1,6 +1,7 @@
 //! A choice drawn: its title wrapped, a window of its options with the marked one, the line being
 //! typed, and the hint for the keys.
 
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
 use super::{Choice, Select, Tabs, WINDOW};
@@ -103,7 +104,7 @@ impl Select {
                 Span::styled(printable(&choice.label), label_style),
             ]);
             let mut rows = wrap(&label, width, &Line::from(mark), &rest);
-            let detail = Line::from(Span::styled(printable(detail), style::dim()));
+            let detail = Line::from(coded(detail, style::dim()));
             rows.extend(wrap(&detail, width, &rest, &rest));
             return rows;
         }
@@ -114,10 +115,9 @@ impl Select {
             Span::styled(label, label_style),
         ]);
         if !detail.is_empty() {
-            line.spans.push(Span::styled(
-                format!("  {}", padded(detail, columns.1)),
-                style::dim(),
-            ));
+            line.spans.push(Span::raw("  "));
+            line.spans
+                .extend(coded(&padded(detail, columns.1), style::dim()));
         }
         // The value is adjusted on the marked row alone: its arrows there, and only there.
         if let Some(adjustment) = self.adjustments.as_ref().and_then(|rows| rows.get(at))
@@ -204,6 +204,24 @@ impl Select {
         };
         format!("  {}", keys.join(" · "))
     }
+}
+
+/// `text` made printable, in `style`, what it writes between backticks as code; a backtick with no
+/// pair stays as it is.
+pub(crate) fn coded(text: &str, style: Style) -> Vec<Span<'static>> {
+    let text = printable(text);
+    let mut spans = vec![];
+    let mut rest = text.as_str();
+    while let Some((before, (code, after))) =
+        (rest.split_once('`')).and_then(|(before, from)| Some((before, from.split_once('`')?)))
+    {
+        spans.push(Span::styled(before.to_string(), style));
+        spans.push(Span::styled(code.to_string(), style::code()));
+        rest = after;
+    }
+    spans.push(Span::styled(rest.to_string(), style));
+    spans.retain(|span| !span.content.is_empty());
+    spans
 }
 
 /// `text` made printable, and padded with spaces to `columns` when it is narrower.

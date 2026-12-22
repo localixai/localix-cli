@@ -1,10 +1,11 @@
 //! A reply's words as the model writes them, for the interface to draw while it writes
-//! (`Event::Writing`): each piece the provider hands on, a request asked again, and the reply's
-//! end once its turn is counted, so the `Answer` that follows names the words already shown.
-//! Only a run shown in an interface sends them: the trace, stdout and `--json` keep the answer
-//! whole, as their contract has it (K6).
+//! (`Event::Writing`): each piece the provider hands on, a request that waits to be asked again or
+//! is, and the reply's end once its turn is counted, so the `Answer` that follows names the words
+//! already shown. Only a run shown in an interface sends them: the trace, stdout and `--json` keep
+//! the answer whole, as their contract has it (K6).
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use protocol::{Event, Writing};
 
@@ -30,6 +31,14 @@ impl Written {
         if self.0.swap(false, Ordering::Relaxed) {
             send(Event::Writing(Writing::Again));
         }
+    }
+
+    /// The request waits `pause` before it is asked again, because of `why`.
+    pub(crate) fn waits(why: &str, pause: Duration, send: impl Fn(Event)) {
+        send(Event::Writing(Writing::Waits {
+            why: why.to_string(),
+            millis: u64::try_from(pause.as_millis()).unwrap_or(u64::MAX),
+        }));
     }
 
     /// The turn ended: its reply, when it sent words, is over.

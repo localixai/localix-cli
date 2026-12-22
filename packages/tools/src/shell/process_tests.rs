@@ -138,9 +138,23 @@ fn a_stop_kills_the_command_and_what_it_started() {
 
 /// A command's end is noticed when its output closes, not at the next look of a poll: let end
 /// right after the runner looked at it (as a poll would then sleep its longest), it is told at
-/// once.
+/// once. A busy machine is late now and then, a poll would be late every time.
 #[test]
 fn a_command_s_end_is_noticed_at_once() {
+    let mut late = vec![];
+    while late.len() < 5 {
+        let noticed = noticed_after_its_end();
+        if noticed < Duration::from_millis(25) {
+            return;
+        }
+        late.push(noticed);
+    }
+    panic!("noticed {late:?} after it ended");
+}
+
+/// How long after a command ended its runner said so, the end let come as the runner had just
+/// looked.
+fn noticed_after_its_end() -> Duration {
     let dir = Scratch::new();
     let fifo = dir.path().join("go");
     let made = Command::new("mkfifo").arg(&fifo).spawn().unwrap().wait();
@@ -163,10 +177,7 @@ fn a_command_s_end_is_noticed_at_once() {
     .unwrap();
     let noticed = ended.lock().unwrap().unwrap().elapsed();
     assert_eq!(finished.ending, Ending::Exit(0));
-    assert!(
-        noticed < Duration::from_millis(25),
-        "noticed {noticed:?} after it ended"
-    );
+    noticed
 }
 
 #[test]

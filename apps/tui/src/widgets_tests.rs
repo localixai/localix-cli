@@ -136,3 +136,29 @@ fn a_switch_and_a_radio_group_set_what_they_are_bound_to() {
         "{rows:#?}"
     );
 }
+
+#[test]
+fn no_component_brings_an_escape_to_the_terminal() {
+    // One written as it is in an attribute, and one a value holds, written by its name.
+    let answer = r#"<state said={"\u001b]0;theirs\u0007"} list={["\u001b[2Jitem"]} />
+
+<metric label="a!b" value={said} />
+
+<card>
+<title>{said}</title>
+<slider bind="x" min=1 max=40 label={said} />
+<input bind="y" label={said} placeholder={said} />
+<button send="plan">{said}</button>
+{#each list as item}
+<checkbox bind="z" value={item}>{item}</checkbox>
+{/each}
+</card>
+"#;
+    let mut w = Widgets::default();
+    let shown = drawn(&answer.replace('!', "\u{1b}[2J"), 60, &mut w).join("\n");
+    assert!(
+        shown.contains("theirs") && shown.contains("item"),
+        "{shown}"
+    );
+    assert!(!shown.contains(['\u{1b}', '\u{7}']), "{shown:?}");
+}

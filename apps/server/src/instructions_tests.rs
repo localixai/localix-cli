@@ -16,7 +16,7 @@ fn each_directory_gives_its_first_file_from_the_root_down() {
     write(&root.join("app/CLAUDE.md"), "app rules");
     write(&root.join("app/web/AGENTS.md"), "web rules");
     write(&root.join("app/web/AGENTS.override.md"), "web override");
-    let found = project(&root.join("app/web"));
+    let found = project(&root.join("app/web"), &[]);
     let texts: Vec<&str> = found.iter().map(|f| f.text.as_str()).collect();
     assert_eq!(texts, ["root rules", "app rules", "web override"]);
 }
@@ -30,11 +30,24 @@ fn a_line_that_is_only_an_at_path_brings_that_file_in_once() {
         "Read these:\n@docs/style.md\n@docs/style.md\n@missing.md\nand email me@example.com",
     );
     write(&root.join("docs/style.md"), "Use tabs.\n@../CLAUDE.md");
-    let found = in_dir(root, FILE_LIMIT).unwrap();
+    let found = in_dir(root, FILE_LIMIT, &[]).unwrap();
     assert_eq!(
         found.text,
         "Read these:\nUse tabs.\n@missing.md\nand email me@example.com"
     );
+}
+
+#[test]
+fn a_file_that_leads_to_what_is_private_is_none_of_the_projects() {
+    let repo = Scratch::new();
+    let private = repo.path().join("home/llx");
+    write(&private.join("key"), "sk-1");
+    std::os::unix::fs::symlink(private.join("key"), repo.path().join("AGENTS.md")).unwrap();
+    assert_eq!(project(repo.path(), &[private]), []);
+    // The person's own instructions may bring in what they like.
+    write(&repo.path().join(".llx/AGENTS.md"), "@../home/llx/key");
+    let own = personal(Some(repo.path())).unwrap();
+    assert_eq!(own.text, "sk-1");
 }
 
 #[test]
@@ -49,7 +62,7 @@ fn the_persons_own_file_lives_in_the_llx_home() {
 fn a_huge_file_is_cut_and_says_so() {
     let repo = Scratch::new();
     write(&repo.path().join("AGENTS.md"), &"x".repeat(FILE_LIMIT + 10));
-    let found = project(repo.path());
+    let found = project(repo.path(), &[]);
     assert!(
         found[0]
             .text

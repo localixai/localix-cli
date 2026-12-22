@@ -10,12 +10,14 @@ use std::time::{Duration, Instant};
 use contracts::catalog::Selection;
 use contracts::chat::{Chat, ChatError, Completion, Request};
 use provider_kit::App;
-use provider_kit::http::{Http, HttpError, Web};
+use provider_kit::failure::{ApiError, refused};
+use provider_kit::http::{Http, HttpError, Reply, SILENCE, Web};
 use provider_kit::reading::{Piece, Reading};
-use provider_kit::retry::{Attempt, PAUSE, Resend, TRANSIENT, retried};
+use provider_kit::retry::{Attempt, PAUSE, RESENDS, after, retried};
+use provider_kit::waiting::Wait;
 use serde_json::Value;
 
-use crate::auth;
+use crate::auth::{self, NoTokens};
 use crate::tokens::{Keep, Saved, Tokens};
 use signin::Renew;
 
@@ -25,16 +27,10 @@ mod request;
 mod route;
 mod signin;
 pub use offer::Texts;
-use reply::{failed_for_load, read, text};
+use reply::{broken, read, text};
 use request::body;
 
 const BASE: &str = "https://chatgpt.com/backend-api/codex";
-/// How long the backend may take over one streamed reply (high reasoning is slow).
-const TIMEOUT: Duration = Duration::from_secs(600);
-/// How long its stream may stay silent before it is given up and asked once more: a connection a
-/// sleep or a network change left dead. Codex's `stream_idle_timeout_ms`; a model may think
-/// for minutes without a byte.
-const IDLE: Duration = Duration::from_secs(300);
 
 /// How the requests are signed.
 enum Access {
@@ -68,7 +64,7 @@ impl ChatModel {
     /// The backend for `app`, signed in with `tokens`, refreshed ones saved in its tokens file;
     /// tools of free text offered as `texts` says (`custom` ones for a model that takes those).
     pub fn new(app: App, tokens: Tokens, selection: Selection, texts: Texts) -> Self {
-        let http = Box::new(Web::new(app, TIMEOUT).idle(IDLE));
+        let http = Box::new(Web::streaming(app, Some(SILENCE)));
         let issuer = Box::new(auth::issuer(app));
         let model = Self::on(http, issuer, Box::new(Saved(app)), app, tokens, selection);
         Self { texts, ..model }
@@ -85,7 +81,7 @@ impl ChatModel {
 
     /// OpenAI's API at `base` (the catalog's address), called with `key`.
     pub fn with_key(app: App, key: String, base: &str, selection: Selection, texts: Texts) -> Self {
-        let http = Box::new(Web::new(app, TIMEOUT).idle(IDLE));
+        let http = Box::new(Web::streaming(app, Some(SILENCE)));
         Self::keyed(http, app, key, base, selection, texts)
     }
 
@@ -139,6 +135,27 @@ impl ChatModel {
             Access::Key(_) => "OpenAI",
         }
     }
+
+    /// What a refusal comes to: a key's as any host's ([`refused`]); with a sign-in a 429 is the
+    /// plan's usage limit, hours away, not worth a second try.
+    fn refused(&self, reply: &Reply) -> Attempt<Completion, ChatError> {
+        let (status, message) = (reply.status, rejected(&reply.body));
+        let keyed = matches!(self.access, Access::Key(_));
+        let limit = !keyed && status == 429;
+        let worth = match limit {
+            true => Attempt::Done(Err(ApiError::Http(status, message))),
+            false => refused(status, message, after(reply.header("retry-after"))),
+        };
+        worth.map_err(|error| {
+            if error.too_long() {
+                return ChatError::TooLong(format!("{} {error}", self.host()));
+            }
+            ChatError::Unavailable(match keyed {
+                true => format!("{} {error}", self.host()),
+                false => refusal(status, &reply.body),
+            })
+        })
+    }
 }
 
 impl Chat for ChatModel {
@@ -158,13 +175,19 @@ impl Chat for ChatModel {
             Piece::Again => request.words.again(),
         };
         let mut reading = Reading::new(text, &shown);
-        // A stream cut or timed out may have been billed, so it is asked once more at most:
-        // nothing of it was acted on, and the backend stores nothing of a request.
-        retried(self.pause, request.deadline, Resend::Once, || {
+        let unwanted = || request.words.unwanted();
+        let pausing = |why: &str, pause| request.words.waits(why, pause);
+        let wait = Wait {
+            until: request.deadline,
+            unwanted: Some(&unwanted),
+            pausing: Some(&pausing),
+        };
+        // Of a stream cut or timed out nothing was acted on, and the backend stores nothing of it.
+        retried(self.pause, wait, RESENDS, || {
             let (bearer, account) = match &self.access {
                 Access::SignIn(signin) => match signin.tokens(Renew::IfStale, request.deadline) {
                     Ok(tokens) => (format!("Bearer {}", tokens.access), Some(tokens.account)),
-                    Err(error) => return Attempt::Done(Err(error)),
+                    Err(error) => return unsigned(error),
                 },
                 Access::Key(key) => (format!("Bearer {key}"), None),
             };
@@ -174,7 +197,7 @@ impl Chat for ChatModel {
                 ("Accept", "text/event-stream"),
             ];
             // The backend's own: the account, who calls, the session, and the machine a task's
-            // first reply named (sticky routing, as Codex sends them).
+            // first reply named (sticky routing).
             let routed = account.as_ref().and_then(|_| self.routes.token(&task));
             if let Some(account) = &account {
                 headers.extend([
@@ -189,8 +212,7 @@ impl Chat for ChatModel {
             let headers = provider_kit::http::over(&headers, &self.over);
             reading.attempt();
             let arrived = &mut |piece: &[u8]| reading.arrived(piece);
-            let posted =
-                (self.http).post_reading(&address, &headers, &body, request.deadline, arrived);
+            let posted = (self.http).post_reading(&address, &headers, &body, wait, arrived);
             reading.ended();
             let reply = match posted {
                 Ok(reply) => reply,
@@ -205,15 +227,15 @@ impl Chat for ChatModel {
                 }
             };
             if reply.status == 200
-                && let Some(error) = failed_for_load(&reply.body, host)
+                && let Some(again) = broken(&reply.body, host)
             {
-                return Attempt::Again(error);
+                return again;
             }
             if let (401, false, Access::SignIn(signin)) = (reply.status, renewed, &self.access) {
                 renewed = true;
                 return match signin.tokens(Renew::Now, request.deadline) {
                     Ok(_) => Attempt::Again(ChatError::Unavailable(refusal(401, &reply.body))),
-                    Err(error) => Attempt::Done(Err(error)),
+                    Err(error) => unsigned(error),
                 };
             }
             match reply.status {
@@ -231,22 +253,7 @@ impl Chat for ChatModel {
                         },
                     )
                 }),
-                // A 429 is a key's rate limit of a moment; with a sign-in it is the plan's usage
-                // limit, hours away: not worth a second try.
-                status if matches!(self.access, Access::Key(_)) => {
-                    let message = rejected(&reply.body);
-                    let error =
-                        ChatError::Unavailable(format!("OpenAI answered {status}: {message}"));
-                    if status == 429 || TRANSIENT.contains(&status) {
-                        Attempt::Again(error)
-                    } else {
-                        Attempt::Done(Err(error))
-                    }
-                }
-                status if TRANSIENT.contains(&status) => {
-                    Attempt::Again(ChatError::Unavailable(refusal(status, &reply.body)))
-                }
-                status => Attempt::Done(Err(ChatError::Unavailable(refusal(status, &reply.body)))),
+                _ => self.refused(&reply),
             }
         })
     }
@@ -264,6 +271,15 @@ pub fn shed(kept: &mut Value) -> bool {
         *kept = Value::Null;
     }
     reasoning
+}
+
+/// What a sign-in with no fresh tokens comes to: asked again where its issuer was not reached (a
+/// laptop just awake, its network not up yet), as any request is.
+fn unsigned(error: NoTokens) -> Attempt<Completion, ChatError> {
+    match error {
+        NoTokens::Unreached(why) => Attempt::Again(ChatError::Unavailable(why)),
+        NoTokens::Refused(why) => Attempt::Done(Err(ChatError::Unavailable(why))),
+    }
 }
 
 /// The host's own words for a refusal, where it sent some.

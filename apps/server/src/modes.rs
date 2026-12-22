@@ -7,6 +7,7 @@ use serde_json::Value;
 use crate::error::Failure;
 use crate::mode::{Mode, Reach};
 use crate::rules::Rules;
+use crate::settings::{self, Settings};
 
 /// What a mode's `reach` may be.
 const REACHES: &str = "`reach` is \"anything\", \"workspace\" or \"read-only\"";
@@ -56,17 +57,14 @@ impl Modes {
         Self(modes.collect())
     }
 
-    /// The built-in modes and the person's, from the settings file's text (`place` names the file
-    /// in an error). Settings that are not JSON, or hold no `modes`, add none.
-    fn with_settings(text: Option<&str>, place: &str) -> Result<Self, String> {
+    /// The built-in modes and those `settings` hold, if any (`place` names the file in an error).
+    fn with_settings(settings: &Settings, place: &str) -> Result<Self, String> {
         let mut modes = Self::built_in();
-        let settings: Option<Value> = text.and_then(|text| serde_json::from_str(text).ok());
-        let Some(theirs) = settings
-            .as_ref()
-            .and_then(|s| s.get("modes"))
-            .and_then(Value::as_object)
-        else {
-            return Ok(modes);
+        let theirs = match settings.get("modes") {
+            None => return Ok(modes),
+            Some(Value::Object(theirs)) => theirs,
+            // Passed over, what they deny would silently not hold.
+            Some(_) => return Err(format!("{place}: `modes` holds each mode by its name")),
         };
         for (name, mode) in theirs {
             let wrong = |why: &str| format!("{place}: the mode `{name}`: {why}");
@@ -102,14 +100,13 @@ impl Modes {
         Ok(modes)
     }
 
-    /// The modes this person has: [`Modes::with_settings`] from their settings file.
+    /// The modes this person has: [`Modes::with_settings`] from their settings file, refused when
+    /// it cannot be read.
     pub(crate) fn load() -> Result<Self, Failure> {
-        let path = crate::choice::settings_path();
-        let text = path
-            .as_ref()
-            .and_then(|path| std::fs::read_to_string(path).ok());
-        let place = path.map_or_else(|| "settings.json".into(), |path| path.display().to_string());
-        Self::with_settings(text.as_deref(), &place).map_err(Failure::Usage)
+        let place = settings::path().unwrap_or_default().display().to_string();
+        settings::read()
+            .and_then(|settings| Self::with_settings(&settings, &place))
+            .map_err(Failure::Usage)
     }
 
     /// Each mode with the command line's `rules` (`--allow`, `--deny`) after its own, joined once

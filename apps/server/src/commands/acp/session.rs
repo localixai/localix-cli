@@ -104,9 +104,11 @@ impl Lane {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let plugins = crate::plugins::Plugins::loaded(&options.plugin_dirs);
         let skills = plugins.skills();
-        let repository = crate::context::repository::state(&cwd, crate::context::REPOSITORY_WAIT);
+        let wait = crate::context::REPOSITORY_WAIT;
+        let repository = crate::context::repository::state(&workspace, wait);
         let environment = crate::context::Environment {
             root: &cwd,
+            private: &crate::commands::run::private(),
             mode: &crate::mode::describe(&mode, true, form),
             now: crate::clock::now(),
             runtimes: &crate::context::runtimes(&path),

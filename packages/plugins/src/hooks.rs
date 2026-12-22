@@ -5,12 +5,12 @@
 
 use std::path::Path;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::check::{self, Check, Definition, HANDLER, HOOKS};
 use crate::expand::expand;
-use crate::manifest::other_version;
-use crate::place::{self, Kind, Program};
+use crate::manifest::listed;
+use crate::place::{self, Program};
 
 /// The events Agent Plugins defines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -74,7 +74,7 @@ pub(crate) fn read(
     check: &dyn Check,
     say: &mut dyn FnMut(String),
 ) -> Vec<(Event, Handler)> {
-    let events = match top(root, check) {
+    let events = match listed(root, "hooks", "hooks", &HOOKS, check) {
         Ok(Some(events)) => events,
         Ok(None) => return vec![],
         Err(why) => {
@@ -112,36 +112,6 @@ pub(crate) fn read(
         }
     }
     out
-}
-
-/// `hooks` of a valid `hooks.json`; `None` when there is none.
-fn top(root: &Path, check: &dyn Check) -> Result<Option<Map<String, Value>>, String> {
-    let Some(path) = place::fixed(root, "hooks.json", Kind::File)? else {
-        return Ok(None);
-    };
-    let text =
-        std::fs::read(&path).map_err(|error| format!("hooks.json cannot be read: {error}"))?;
-    let value: Value = serde_json::from_slice(&text)
-        .map_err(|error| format!("hooks.json is not JSON: {error}"))?;
-    let Value::Object(mut fields) = value else {
-        return Err("hooks.json does not hold a JSON object".into());
-    };
-    if let Some(why) = (fields.get("$schema")).and_then(|s| other_version(s, "hooks", "hooks.json"))
-    {
-        return Err(why);
-    }
-    let events = match fields.get_mut("hooks") {
-        Some(Value::Object(events)) => std::mem::take(events),
-        Some(_) | None => Map::new(),
-    };
-    let mismatches = check.mismatches(&HOOKS, &Value::Object(fields));
-    match mismatches.is_empty() {
-        true => Ok(Some(events)),
-        false => Err(format!(
-            "hooks.json is not valid: {}",
-            mismatches.join("; ")
-        )),
-    }
 }
 
 /// The handler `entry` configures, or why it is skipped.

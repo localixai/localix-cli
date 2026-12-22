@@ -7,10 +7,12 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use provider_kit::App;
-use provider_kit::failure::{ApiError, message_of, reported, said, spent, transient};
-use provider_kit::http::{Http, HttpError, Web};
+use provider_kit::asking::Asking;
+use provider_kit::failure::ApiError;
+use provider_kit::http::{Http, SILENCE, Web};
 use provider_kit::reading::Reading;
-use provider_kit::retry::{Attempt, PAUSE, Resend, after, retried};
+use provider_kit::retry::{PAUSE, RESENDS};
+use provider_kit::waiting::Wait;
 use serde_json::Value;
 
 use crate::mend::Mend;
@@ -18,31 +20,25 @@ use crate::mend::Mend;
 pub const BASE_URL: &str = "https://openrouter.ai/api/v1";
 /// OpenAI's own API: it takes a prompt cache key, and its own name for the output limit.
 const OPENAI_HOST: &str = "api.openai.com";
-/// A long reply with high reasoning is slow.
-const TIMEOUT: Duration = Duration::from_secs(600);
-/// How long OpenRouter's stream may stay silent before it is given up: a connection a sleep or a
-/// network change left dead. It sends a comment while a model thinks, so a live one is not quiet
-/// this long; another host's answer is sent whole, silent until it is ready, and has no such limit.
-const IDLE: Duration = Duration::from_secs(300);
-/// A reply from a model on the person's own machine: a long prompt is read at a few hundred tokens
-/// a second, in silence, and a long reply written at tens. No silence limit: the host is not
-/// streaming while it reads.
-const LOCAL: Duration = Duration::from_secs(1800);
+/// How long the stream of a host other than OpenRouter may stay silent: it may send nothing while
+/// its model thinks (no comment, and a reasoning it keeps to itself), or hold a request in a queue
+/// before its first word.
+const QUIET: Duration = Duration::from_secs(600);
 /// A decision is short and cheap: one that hangs is given up on sooner, and asked once more.
 const DECIDING: Duration = Duration::from_secs(90);
 
 /// Which fields a host's chat completions take beside the common ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Wire {
-    /// OpenRouter: its `reasoning` object, its usage report, its sessions, cache marks on the
-    /// messages, and a streamed reply.
+    /// OpenRouter: its `reasoning` object, its usage report, its sessions and cache marks on the
+    /// messages.
     OpenRouter,
     /// OpenAI itself: `reasoning_effort`, `max_completion_tokens`, and the prompt cache's key.
     OpenAi,
     /// Any other host: `reasoning_effort` only; a field it does not know may be refused.
     Plain,
-    /// A server on the person's own machine (llama.cpp's, Ollama, LM Studio): the plain fields, a
-    /// streamed reply and its usage, which such a host reports only when the stream is asked.
+    /// A server on the person's own machine (llama.cpp's, Ollama, LM Studio): the plain fields,
+    /// and a reply waited for as long as such a host takes to read a long prompt.
     Local,
 }
 
@@ -59,9 +55,8 @@ pub struct OpenRouter {
     pub(crate) name: String,
     /// What this host refused of earlier requests: the next ones go out mended at once.
     refused: Mutex<Vec<Mend>>,
-    /// A request sent and not answered is sent once more (decisions); otherwise never: a reply
-    /// being written is billed, and asking again would pay for it twice.
-    resend: Resend,
+    /// How often a request sent and not answered is sent again.
+    resends: u32,
     /// The first pause before a request is asked again (C2: a test's is zero).
     pause: Duration,
     /// Headers laid over its own on every request: what a client set for the provider.
@@ -78,17 +73,18 @@ impl OpenRouter {
     pub fn standing_in(base: &str, key: String, app: App) -> Self {
         Self {
             wire: Wire::OpenRouter,
-            http: Box::new(Web::new(app, TIMEOUT).idle(IDLE)),
+            http: Box::new(Web::streaming(app, Some(SILENCE))),
             ..Self::at(base, key, app, crate::NAME)
         }
     }
 
     /// A server on the person's own machine at `base`, called `name`; `key` empty when it asks
-    /// for none.
+    /// for none. Its silence is no sign of death: it reads a long prompt, at a few hundred tokens a
+    /// second, before it streams.
     pub fn local(base: &str, key: String, app: App, name: &str) -> Self {
         Self {
             wire: Wire::Local,
-            http: Box::new(Web::new(app, LOCAL)),
+            http: Box::new(Web::streaming(app, None)),
             ..Self::at(base, key, app, name)
         }
     }
@@ -99,7 +95,7 @@ impl OpenRouter {
     pub fn deciding(self) -> Self {
         Self {
             http: Box::new(Web::new(self.app, DECIDING)),
-            resend: Resend::Once,
+            resends: 1,
             ..self
         }
     }
@@ -114,14 +110,14 @@ impl OpenRouter {
             Wire::Plain
         };
         Self {
-            http: Box::new(Web::new(app, TIMEOUT)),
+            http: Box::new(Web::streaming(app, Some(QUIET))),
             key,
             base,
             app,
             wire,
             name: name.to_string(),
             refused: Mutex::new(vec![]),
-            resend: Resend::Never,
+            resends: RESENDS,
             pause: PAUSE,
             over: vec![],
         }
@@ -164,14 +160,14 @@ impl OpenRouter {
         &self,
         path: &str,
         mut body: Value,
-        deadline: Option<Instant>,
+        wait: Wait<'_>,
         reading: &mut Reading<'_>,
     ) -> Result<(Value, u64), ApiError> {
         let mends = matches!(self.wire, Wire::Plain | Wire::Local);
         let refused = || self.refused.lock().unwrap_or_else(PoisonError::into_inner);
         refused().iter().for_each(|mend| mend.apply(&mut body));
         loop {
-            let answer = self.post_reading(path, &body, deadline, reading);
+            let answer = self.post_reading(path, &body, wait, reading);
             let mend = match &answer {
                 Err(ApiError::Http(400 | 422, message)) if mends => Mend::of(&body, message),
                 Ok(_) | Err(_) => None,
@@ -193,7 +189,7 @@ impl OpenRouter {
         body: &Value,
         deadline: Option<Instant>,
     ) -> Result<(Value, u64), ApiError> {
-        self.post_reading(path, body, deadline, &mut Reading::none())
+        self.post_reading(path, body, Wait::until(deadline), &mut Reading::none())
     }
 
     /// The same, a streamed reply's text handed to `reading` as it arrives.
@@ -201,82 +197,24 @@ impl OpenRouter {
         &self,
         path: &str,
         body: &Value,
-        deadline: Option<Instant>,
+        wait: Wait<'_>,
         reading: &mut Reading<'_>,
     ) -> Result<(Value, u64), ApiError> {
-        let started = Instant::now();
-        let url = format!("{}{path}", self.base);
+        let address = format!("{}{path}", self.base);
         let headers = self.headers();
         let headers: Vec<(&str, &str)> = (headers.iter())
             .map(|(name, value)| (*name, value.as_str()))
             .collect();
-        let headers = provider_kit::http::over(&headers, &self.over);
-        let body = body.to_string();
-        retried(self.pause, deadline, self.resend, || {
-            reading.attempt();
-            let arrived = &mut |piece: &[u8]| reading.arrived(piece);
-            let posted = self
-                .http
-                .post_reading(&url, &headers, &body, deadline, arrived);
-            reading.ended();
-            let (status, text, asked) = match posted {
-                // With the wait a rate limit or an overload asks for.
-                Ok(reply) => {
-                    let asked = after(reply.header("retry-after"));
-                    (reply.status, reply.body, asked)
-                }
-                Err(HttpError::Unanswered(why)) => {
-                    return Attempt::Unanswered(ApiError::Network(why));
-                }
-                // One that never got through is asked again.
-                Err(HttpError::Unsent(why)) => return Attempt::Again(ApiError::Network(why)),
-            };
-            // Sent whole, or streamed (OpenRouter's chat completions): the same completion.
-            let parsed: Option<Value> =
-                (serde_json::from_str(&text).ok()).or_else(|| crate::stream::assembled(&text));
-            let failed = |code: u16, message: String| {
-                // An account with nothing left answers as a rate limit does: said at once.
-                if spent(&message) {
-                    return Attempt::Done(Err(ApiError::Http(code, message)));
-                }
-                let error = ApiError::Http(code, message);
-                // A 402 with a wait is OpenRouter's in-flight budget, of a moment; one with none,
-                // the account's credits.
-                match (transient(code) || (code == 402 && asked.is_some()), asked) {
-                    (true, Some(wait)) => Attempt::After(error, wait),
-                    (true, None) => Attempt::Again(error),
-                    (false, _) => Attempt::Done(Err(error)),
-                }
-            };
-            if status == 200 {
-                // OpenRouter reports some upstream failures inside a 200 body.
-                if let Some(error) = parsed.as_ref().and_then(reported) {
-                    let code = error
-                        .get("code")
-                        .and_then(Value::as_u64)
-                        .and_then(|code| u16::try_from(code).ok())
-                        .unwrap_or(502);
-                    // A stream that failed after its first words was billed for them: sent again
-                    // only as `Resend` says, as one that went out unanswered.
-                    let written = parsed.as_ref().and_then(|value| value.get("written"));
-                    if written == Some(&Value::Bool(true)) && transient(code) {
-                        return Attempt::Unanswered(ApiError::Http(code, message_of(error)));
-                    }
-                    return failed(code, message_of(error));
-                }
-                let millis = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                return Attempt::Done(
-                    (parsed.map(|value| (value, millis)))
-                        .ok_or_else(|| ApiError::Invalid("not JSON".into())),
-                );
-            }
-            let message = said(parsed.as_ref(), &text);
-            match status {
-                // 403 is a permission, a guardrail or a moderation flag, not a key refused.
-                401 => Attempt::Done(Err(ApiError::Auth(message))),
-                _ => failed(status, message),
-            }
-        })
+        let asking = Asking {
+            http: self.http.as_ref(),
+            address: &address,
+            headers: &provider_kit::http::over(&headers, &self.over),
+            assembled: crate::stream::assembled,
+            patient: self.wire != Wire::Local,
+            resends: self.resends,
+            pause: self.pause,
+        };
+        asking.answer(&body.to_string(), wait, reading)
     }
 }
 

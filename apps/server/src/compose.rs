@@ -138,13 +138,13 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
     let window = AtomicU64::new(shared.choice.selection.model().context);
     let model = Mutex::new(shared.choice.model().to_string());
     // Each participant keeps its own conversation; one pipeline prepares them all, keeping the
-    // instruction files read as long as it can.
-    // and letting old turns' reasoning go first, as its provider says it may.
+    // instruction files read as long as it can and letting old turns' reasoning go first, as its
+    // provider says it may.
     let strategy = agent::history::Pipeline::shedding(
         Box::new(crate::instructions::reads_one),
         Box::new(crate::providers::shed),
     );
-    // The decision model advises each task's edges (C9).
+    // The decision model picks a new conversation's level (C9).
     let charge = |cost| base.brake.charge(cost);
     // The levels it may pick are set as each task starts (`Rig::task`), from the choice then.
     let advice = (base.adviser).map(|decider| crate::advice::Advice::new(decider, &charge));

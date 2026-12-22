@@ -8,8 +8,9 @@
 //! - a directory below the working directory may hold its own: the prompt says to read it before
 //!   working there, and the history keeps what such a read got back ([`reads_one`]).
 //!
-//! A line that is only `@path` brings in that file, as in CLAUDE.md. Everything is read once
-//! and only ever appended, so the conversation's prefix, and the prompt cache, stay as they were.
+//! A line that is only `@path` brings in that file, as in CLAUDE.md; the project's bring in none
+//! of llx's own keys and sessions, as no tool reads them. Everything is read once and only ever
+//! appended, so the conversation's prefix, and the prompt cache, stay as they were.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -50,12 +51,13 @@ pub(crate) fn reads_one(call: &ToolCall, output: &str) -> bool {
 /// The person's own instructions, for every project.
 pub(crate) fn personal(home: Option<&Path>) -> Option<Found> {
     let path = home?.join(".llx").join("AGENTS.md");
-    read(&path, FILE_LIMIT)
+    read(&path, FILE_LIMIT, &[])
 }
 
 /// The project's instructions for `root`: one file per directory from the repository's root
-/// down, within [`TOTAL_LIMIT`] bytes all together.
-pub(crate) fn project(root: &Path) -> Vec<Found> {
+/// down, within [`TOTAL_LIMIT`] bytes all together, with nothing under `private`: the repository
+/// may be anyone's.
+pub(crate) fn project(root: &Path, private: &[PathBuf]) -> Vec<Found> {
     let mut left = TOTAL_LIMIT;
     let mut out = vec![];
     for dir in chain(root) {
@@ -63,7 +65,7 @@ pub(crate) fn project(root: &Path) -> Vec<Found> {
             break;
         }
         let limit = FILE_LIMIT.min(left);
-        if let Some(found) = in_dir(&dir, limit) {
+        if let Some(found) = in_dir(&dir, limit, private) {
             // The note that a file was cut does not count against what is left.
             left -= found.text.len().min(limit);
             out.push(found);
@@ -72,29 +74,25 @@ pub(crate) fn project(root: &Path) -> Vec<Found> {
     out
 }
 
-/// The directories whose instructions apply to `root`: from the repository's root (the nearest
-/// ancestor with `.git`) down to `root`; only `root` outside a repository.
+/// The directories whose instructions apply to `root`: from the repository's top down to `root`;
+/// only `root` outside a repository.
 fn chain(root: &Path) -> Vec<PathBuf> {
-    let mut dirs = vec![];
-    for dir in root.ancestors() {
-        dirs.push(dir.to_path_buf());
-        if dir.join(".git").exists() {
-            dirs.reverse();
-            return dirs;
-        }
-    }
-    vec![root.to_path_buf()]
+    let top = crate::context::repository::top(root).unwrap_or(root);
+    let within = (root.ancestors()).take_while(|dir| dir.starts_with(top));
+    let mut dirs: Vec<PathBuf> = within.map(Path::to_path_buf).collect();
+    dirs.reverse();
+    dirs
 }
 
 /// The instruction file of `dir`, if it has one.
-fn in_dir(dir: &Path, limit: usize) -> Option<Found> {
-    NAMES.iter().find_map(|name| read(&dir.join(name), limit))
+fn in_dir(dir: &Path, limit: usize, private: &[PathBuf]) -> Option<Found> {
+    (NAMES.iter()).find_map(|name| read(&dir.join(name), limit, private))
 }
 
-fn read(path: &Path, limit: usize) -> Option<Found> {
-    let text = std::fs::read_to_string(path).ok()?;
+fn read(path: &Path, limit: usize, private: &[PathBuf]) -> Option<Found> {
+    let text = readable(path, private)?;
     let mut seen = HashSet::from([same(path)]);
-    let text = imported(&text, path.parent()?, &mut seen, IMPORT_DEPTH);
+    let text = imported(&text, path.parent()?, (&mut seen, private), IMPORT_DEPTH);
     let text = text.trim();
     if text.is_empty() {
         return None;
@@ -110,9 +108,25 @@ fn read(path: &Path, limit: usize) -> Option<Found> {
     })
 }
 
+/// The text of the file at `path`; `None` when there is none, when it is no file (a device never
+/// ends), or when it is, or a link leads it to, one under `private`.
+fn readable(path: &Path, private: &[PathBuf]) -> Option<String> {
+    let place = path.canonicalize().ok()?;
+    if !place.is_file() || private.iter().any(|own| place.starts_with(same(own))) {
+        return None;
+    }
+    std::fs::read_to_string(place).ok()
+}
+
 /// `text` with each line that is only `@path` replaced by that file (relative to `dir`, or
-/// `~/…`), to `depth` levels, each file once; a line naming no readable file stays as it is.
-fn imported(text: &str, dir: &Path, seen: &mut HashSet<PathBuf>, depth: usize) -> String {
+/// `~/…`), to `depth` levels, each file once (`seen`); a line naming no [`readable`] file stays as
+/// it is.
+fn imported(
+    text: &str,
+    dir: &Path,
+    (seen, private): (&mut HashSet<PathBuf>, &[PathBuf]),
+    depth: usize,
+) -> String {
     let mut out = String::new();
     for line in text.lines() {
         let target = line
@@ -131,13 +145,14 @@ fn imported(text: &str, dir: &Path, seen: &mut HashSet<PathBuf>, depth: usize) -
                 if seen.contains(&key) {
                     continue;
                 }
-                match std::fs::read_to_string(&path) {
-                    Ok(inner) => {
+                match readable(&path, private) {
+                    Some(inner) => {
                         seen.insert(key);
-                        let inner_dir = path.parent().unwrap_or(dir).to_path_buf();
-                        out.push_str(imported(&inner, &inner_dir, seen, depth - 1).trim_end());
+                        let inner_dir = path.parent().unwrap_or(dir);
+                        let within = (&mut *seen, private);
+                        out.push_str(imported(&inner, inner_dir, within, depth - 1).trim_end());
                     }
-                    Err(_) => out.push_str(line),
+                    None => out.push_str(line),
                 }
             }
             // Past the depth: its line goes.

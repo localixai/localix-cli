@@ -111,16 +111,24 @@ fn score(lower: &str, query: &str) -> Option<usize> {
 /// The workspace's files: what git tracks and would track, else a walk that skips hidden
 /// folders and build output.
 fn list(root: &Path) -> Vec<String> {
-    let mut git = Command::new("git");
-    git.args(["ls-files", "-co", "--exclude-standard"])
-        .current_dir(root);
-    if let Some(out) = within(git, GIT_WAIT) {
+    if let Some(out) = tracked(root) {
         let out = String::from_utf8_lossy(&out);
         return out.lines().take(MOST).map(str::to_string).collect();
     }
     let mut out = vec![];
     walk(root, root, &mut out);
     out
+}
+
+/// What git lists under `root`, a name a line; nothing outside a repository, where git is not run:
+/// on a Mac without the developer tools it opens a window that offers to install them.
+fn tracked(root: &Path) -> Option<Vec<u8>> {
+    root.ancestors().find(|dir| dir.join(".git").exists())?;
+    // The watcher a repository's config may name is a program, which git would run.
+    let listing = "-c core.fsmonitor=false ls-files -co --exclude-standard";
+    let mut git = Command::new("git");
+    git.args(listing.split(' ')).current_dir(root);
+    within(git, GIT_WAIT)
 }
 
 /// The files under `dir` onto `out`, as paths from `root`, until there are [`MOST`].

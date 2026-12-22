@@ -2,8 +2,9 @@
 //! the transcript after: a heading, `Thinking` with a light passing over it and how long, then
 //! its words, dim and slanted, set in under the heading. Folded (the default), the live area shows
 //! its latest rows and the transcript only the heading with its first line; open, both show all of
-//! it. Ctrl+O folds or opens every thought at once, the transcript printed again to match. Its
-//! words come at the answer's pace (`pace.rs`). It is never kept with the session.
+//! it. Ctrl+O folds or opens every thought at once, and what every call printed (`tool_cell.rs`),
+//! the transcript printed again to match. Its words come at the answer's pace (`pace.rs`). It is
+//! never kept with the session.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,15 +18,25 @@ use super::motion::Motion;
 use super::pace::Pace;
 use super::screen::Block;
 use super::style;
+use super::tool_cell::Fold;
 use super::wrap::cut;
 
-/// How the thoughts show: folded or open, shared with the blocks the transcript keeps.
+/// How the thoughts show, and what the calls printed: folded or open, shared with the blocks the
+/// transcript keeps.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Open(Arc<AtomicBool>);
 
 impl Open {
     pub(crate) fn is_open(&self) -> bool {
         self.0.load(Ordering::Relaxed)
+    }
+
+    /// The same, of what a call printed.
+    pub(crate) fn fold(&self) -> Fold {
+        match self.is_open() {
+            true => Fold::Open,
+            false => Fold::Folded,
+        }
     }
 
     /// Folded becomes open and open folded.

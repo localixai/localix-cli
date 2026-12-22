@@ -1,9 +1,8 @@
 //! A path as an `apply_patch` rule reads it: a glob from the workspace root, as `.gitignore`
-//! writes one.
-//! A pattern with no `/` names a file at any depth (`*.md`); one with a `/` is anchored at the
-//! root, `*` staying within a directory and `**` crossing any number of them. One that ends in
-//! `/` names a directory, read the same way, and every file under it (`docs/`: any directory
-//! `docs`).
+//! writes one. A pattern with no `/` names a file at any depth (`*.md`); one with a `/` is
+//! anchored at the root, `*` staying within a directory and `**` crossing any number of them. One
+//! that ends in `/` names a directory, read the same way, and every file under it (`docs/`: any
+//! directory `docs`).
 
 use super::glob::{self, Wild};
 

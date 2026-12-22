@@ -6,7 +6,7 @@ fn the_settings_name_hosts_with_a_key_or_none() {
         {"name": "box", "url": "http://box.lan:8080", "key": "k"},
         {"name": "mlx", "url": "http://127.0.0.1:9000/v1"},
         "not a host"]}"#;
-    let hosts = custom(Some(settings));
+    let hosts = custom(&serde_json::from_str(settings).unwrap());
     assert_eq!(hosts[0].name, "box");
     assert_eq!(hosts[0].url, "http://box.lan:8080");
     assert_eq!(hosts[0].key, "k");
@@ -14,8 +14,7 @@ fn the_settings_name_hosts_with_a_key_or_none() {
     // One with no name is dropped where the hosts are put together.
     assert_eq!(hosts[2], Custom::default());
     assert!(hosts.iter().all(|host| host.kind == Kind::Local));
-    assert_eq!(custom(Some("not json")), []);
-    assert_eq!(custom(None), []);
+    assert_eq!(custom(&Settings::new()), []);
 }
 
 #[test]
@@ -24,7 +23,7 @@ fn the_settings_name_hosts_anywhere_with_what_they_say_of_their_models() {
         "hosts": [{"name": "work", "url": "https://llm.example/v1", "key": "sk",
                    "models": ["big", 7], "context": 200000, "output": 16000,
                    "reasoning": true}]}"#;
-    let hosts = custom(Some(settings));
+    let hosts = custom(&serde_json::from_str(settings).unwrap());
     assert_eq!(hosts[0].kind, Kind::Local);
     let work = &hosts[1];
     assert_eq!((work.name.as_str(), work.kind), ("work", Kind::Any));

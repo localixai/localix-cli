@@ -40,11 +40,8 @@ pub(super) fn sign_in(
     };
     let key = store::as_key(&line).ok_or("that is not a key")?;
     let file = provider.save_key(key).map_err(|e| e.to_string())?;
-    let mut said = format!(
-        "Saved the key {}; saved in {}.",
-        store::masked(key),
-        file.display()
-    );
+    let file = super::sessions::home_relative(&file.display().to_string());
+    let mut said = format!("Saved the key {} in {file}.", store::masked(key));
     if provider.key_in_env(vars) {
         said.push_str(" Its variable is set, and it wins over the saved key.");
     }

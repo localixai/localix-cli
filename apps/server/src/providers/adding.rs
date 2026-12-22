@@ -58,22 +58,6 @@ impl Provider {
             let base = &host.base;
             return Err(format!("{base} does not answer (asked {base}/models)"));
         }
-        let path = crate::choice::settings_path().ok_or("no home directory")?;
-        let text = std::fs::read_to_string(&path).ok();
-        let mut settings = (text.and_then(|text| serde_json::from_str::<Value>(&text).ok()))
-            .filter(Value::is_object)
-            .unwrap_or_else(|| json!({}));
-        // One of its name, under either kind, is replaced.
-        for section in ["local", "hosts"] {
-            // `get_mut`, not an index: an index would write the missing section as `null`.
-            if let Some(named) = settings.get_mut(section).and_then(Value::as_array_mut) {
-                named.retain(|host| {
-                    host["name"]
-                        .as_str()
-                        .is_none_or(|n| !n.eq_ignore_ascii_case(name))
-                });
-            }
-        }
         let mut entry = json!({"name": name, "url": url});
         if !key.is_empty() {
             entry["key"] = json!(key);
@@ -82,11 +66,22 @@ impl Provider {
             Kind::Local => "local",
             Kind::Any => "hosts",
         };
-        match settings.get_mut(section).and_then(Value::as_array_mut) {
-            Some(named) => named.push(entry),
-            None => settings[section] = json!([entry]),
-        }
-        provider_kit::store::save(&path, &format!("{settings:#}\n")).map_err(|e| e.to_string())?;
-        Ok(Self(id))
+        let other = |host: &Value| {
+            let called = host["name"].as_str();
+            called.is_none_or(|called| !called.eq_ignore_ascii_case(name))
+        };
+        let saved = crate::settings::save(|settings| {
+            // One of its name, under either kind, is replaced.
+            for section in ["local", "hosts"] {
+                if let Some(named) = settings.get_mut(section).and_then(Value::as_array_mut) {
+                    named.retain(other);
+                }
+            }
+            match settings.get_mut(section).and_then(Value::as_array_mut) {
+                Some(named) => named.push(entry),
+                None => drop(settings.insert(section.into(), json!([entry]))),
+            }
+        });
+        saved.map(|_| Self(id)).map_err(|error| error.to_string())
     }
 }

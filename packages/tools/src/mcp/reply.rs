@@ -69,22 +69,21 @@ const THEMES: [&str; 2] = ["light", "dark"];
 /// place any secret covers, overlapping or next to one another, goes as one mark, and no mark is
 /// looked at again (a mark of marks could grow without end). `None` when it holds none.
 fn clean(text: &str, secrets: &Secrets) -> Option<String> {
+    let mut held = (secrets.0.iter())
+        .filter(|secret| !secret.is_empty() && text.contains(secret.as_str()))
+        .peekable();
+    held.peek()?;
     let mut covered = vec![false; text.len()];
-    let mut any = false;
-    for secret in secrets.0.iter().filter(|secret| !secret.is_empty()) {
+    for secret in held {
         let mut from = 0;
         while let Some(at) = text.get(from..).and_then(|rest| rest.find(secret.as_str())) {
             let start = from + at;
             let end = start + secret.len();
             (covered.get_mut(start..end).into_iter().flatten()).for_each(|byte| *byte = true);
-            any = true;
             // One character on: a secret may overlap itself.
             let step = text.get(start..).and_then(|rest| rest.chars().next());
             from = start + step.map_or(1, char::len_utf8);
         }
-    }
-    if !any {
-        return None;
     }
     let mut out = String::with_capacity(text.len());
     let mut marked = false;

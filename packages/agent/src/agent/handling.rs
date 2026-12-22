@@ -1,69 +1,19 @@
 //! A turn's calls carried out and answered in the conversation.
 
-use contracts::chat::{Completion, Ending, Message, ToolCall};
+use contracts::chat::{Ending, ToolCall};
 use contracts::tool::{Tool, ToolError, ToolSpec};
 
-use super::{Agent, Run, Status};
+use super::{Agent, Run, Status, stalls};
 use crate::calls::{self, Outcome};
 
 /// The answer to a call left unrun because one before it in its turn failed.
 const NOT_RUN: &str = "not run: a call before it in this turn failed, and this one was written \
     expecting that call to succeed";
 
-/// Replies cut off in a row, with nothing done, that a task goes on from; the next one ends it
-/// with an error. Claude Code allows as many.
-const MAX_CUTS: usize = 3;
-/// What the model is told when its output limit cut a reply off before it ended.
-const GO_ON: &str = "Your last reply was cut off at your output limit before it ended. Go on \
-from where it stopped, without repeating it; do a long piece of work in smaller steps.";
-/// The same, when it was cut off while it was still thinking, its thought kept before this.
-const GO_ON_THINKING: &str = "Your last reply was cut off at your output limit while you were \
-still thinking; what you had thought is above. Go on from it without thinking it through again, \
-and act: do a long piece of work in smaller steps.";
-
-/// One more reply cut off with nothing done; whether that is one too many in a row, the run
-/// ended with the error.
-pub(super) fn cut_off(cuts: &mut usize, run: &mut Run) -> bool {
-    *cuts += 1;
-    if *cuts <= MAX_CUTS {
-        return false;
-    }
-    run.status = Status::Error(format!(
-        "the model's replies were cut off at its output limit {cuts} times in a row"
-    ));
-    true
-}
-
-impl Agent<'_> {
-    /// A reply cut off with no call goes on: what it said is already kept, and when it said nothing,
-    /// what it thought is kept as its words. A host drops a reasoning that a user message follows, so
-    /// the model would think it all through again, to be cut off again. Words alone: the reasoning's
-    /// own parts, cut midway, may be refused when they go back.
-    /// The note to go on with reaches the model as the loop's own words (`Agent::note`).
-    pub(super) fn go_on(&self, completion: &Completion, run: &mut Run) {
-        let said = (completion.text.as_deref()).is_some_and(|text| !text.trim().is_empty());
-        let thought = (completion.thought.as_deref())
-            .map(str::trim)
-            .filter(|thought| !said && !thought.is_empty());
-        let note = match thought {
-            Some(thought) => {
-                run.conversation.push(Message::Assistant {
-                    text: Some(thought.into()),
-                    calls: vec![],
-                    carried: vec![],
-                });
-                GO_ON_THINKING
-            }
-            None => GO_ON,
-        };
-        self.note(run, note.into());
-    }
-}
-
 /// What a turn's calls came to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Came {
-    /// A fatal failure ended the run.
+    /// The run is over: a fatal failure, or the same calls again and again.
     Ended,
     /// At least one call did what it asked.
     Did,
@@ -124,6 +74,9 @@ impl Agent<'_> {
             self.observer.call(call);
             self.observer.result(call, &outcome);
             answer_call(run, call, outcome);
+        }
+        if stalls::looping(run) {
+            return Came::Ended;
         }
         if did { Came::Did } else { Came::Nothing }
     }

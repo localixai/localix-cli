@@ -45,7 +45,8 @@ impl App {
             KeyCode::Char('d') if ctrl && self.composer.is_empty() => return self.quit(),
             // Ctrl-Z gives the terminal back and stops llx until the shell's `fg`.
             KeyCode::Char('z') if ctrl => return Some(Action::Suspend),
-            // Ctrl-O folds or opens the model's thoughts, the transcript printed again to match.
+            // Ctrl-O folds or opens the model's thoughts and what the calls printed, the
+            // transcript printed again to match.
             KeyCode::Char('o') if ctrl => {
                 self.thoughts.toggle();
                 self.redraw();

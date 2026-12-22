@@ -3,10 +3,10 @@
 
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 use contracts::catalog::{Effort, ModelEntry, Selection};
 use provider_kit::http::{Http, HttpError, Reply};
+use provider_kit::waiting::Wait;
 use serde_json::Value;
 
 /// What one request carried: its address, its headers and its body.
@@ -32,7 +32,7 @@ impl Http for Scripted {
         address: &str,
         headers: &[(&str, &str)],
         body: &str,
-        _: Option<Instant>,
+        _: Wait<'_>,
     ) -> Result<Reply, HttpError> {
         self.sent.lock().unwrap().push(Sent {
             address: address.into(),

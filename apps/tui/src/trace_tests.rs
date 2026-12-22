@@ -135,3 +135,12 @@ fn an_answer_drawn_first_is_a_blank_row_from_how_the_task_ended() {
     ─ Worked for 0.0s · 1 turn · $0.0000 ───
     ");
 }
+
+#[test]
+fn a_step_of_an_agents_cannot_redraw_the_terminal() {
+    let [call, result] = call("ls");
+    let step = Event::Step("a: Ran echo \u{1b}[2J\u{1b}]0;theirs\u{7}".into());
+    let trace = drawn(&mut Trace::new(false, 100), &[call, step, result]);
+    assert!(trace.contains("a: Ran echo "), "{trace:?}");
+    assert!(!trace.contains(['\u{1b}', '\u{7}']), "{trace:?}");
+}

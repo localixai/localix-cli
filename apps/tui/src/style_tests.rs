@@ -9,6 +9,8 @@ fn colour_follows_the_terminal_and_the_environment() {
     assert!(colour(true, &none));
     assert!(!colour(false, &none));
     assert!(!colour(true, &|name| (name == "NO_COLOR").then(|| "1".into())));
+    // Set to nothing, it asks for nothing (no-color.org).
+    assert!(colour(true, &|name| (name == "NO_COLOR").then(String::new)));
     assert!(!colour(true, &|name| (name == "TERM").then(|| "dumb".into())));
     assert!(colour(false, &|name| (name == "CLICOLOR_FORCE")
         .then(|| "1".into())));

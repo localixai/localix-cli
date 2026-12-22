@@ -2,10 +2,10 @@
 //! it change, whatever its text says. It reads every file but the app's own (on macOS); it writes
 //! `/dev/null`, a scratch directory of its own (its `TMPDIR`, removed when it ends) and, in the
 //! workspace's scope on macOS, the workspace but any `.git` in it (a nested repository's too; on
-//! Linux, where none could be kept, nothing more); it opens no network or local socket, so it reaches no other process to act
-//! for it. On macOS Seatbelt (`sandbox-exec`, a profile closed by default), on Linux Landlock and
-//! a seccomp filter. Where neither can be set up, the command is refused with the reason, never
-//! run open.
+//! Linux, where none could be kept, nothing more); it opens no network or local socket, so it
+//! reaches no other process to act for it. On macOS Seatbelt (`sandbox-exec`, a profile closed by
+//! default), on Linux Landlock and a seccomp filter. Where neither can be set up, the command is
+//! refused with the reason, never run open.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -75,8 +75,8 @@ const REFUSALS: [&str; 10] = [
     "nodename nor servname",
 ];
 
-/// Whether a confined command that exited with `code` looks refused by its sandbox, as Codex
-/// guesses it: a code a shell gives a usage error or a missing program (2, 126, 127) is not.
+/// Whether a confined command that exited with `code` looks refused by its sandbox, a guess by its
+/// words: a code a shell gives a usage error or a missing program (2, 126, 127) is not.
 pub(super) fn refused(code: i32, output: &str) -> bool {
     if matches!(code, 0 | 2 | 126 | 127) {
         return false;

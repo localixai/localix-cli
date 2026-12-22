@@ -6,13 +6,13 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Seek, Write};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use serde_json::{Value, json};
 
 use super::rpc::{Error, Result};
 use super::transport::Pipe;
 use super::wire::Version;
+use crate::clock::stamp;
 
 const EXTENSION: &str = "acp";
 
@@ -107,7 +107,7 @@ impl Journal {
     pub(super) fn info(&self, title: Option<&str>) -> Value {
         let updated = self.file.metadata().and_then(|meta| meta.modified()).ok();
         json!({"sessionUpdate":"session_info_update","title":title,
-            "updatedAt":updated.and_then(timestamp)})
+            "updatedAt":updated.map(stamp)})
     }
 
     pub(super) fn replay(
@@ -157,19 +157,13 @@ pub(super) fn list(dir: &Path, filter: Option<&Path>) -> Result {
             }
             let file = entry.metadata().ok()?;
             let updated = file.modified().ok()?;
-            let session = json!({"sessionId":id,"cwd":cwd,"updatedAt":timestamp(updated)});
+            let session = json!({"sessionId":id,"cwd":cwd,"updatedAt":stamp(updated)});
             Some((std::cmp::Reverse(updated), session))
         })
         .collect();
     sessions.sort_by_key(|(updated, _)| *updated);
     let sessions: Vec<_> = sessions.into_iter().map(|(_, session)| session).collect();
     Ok(json!({"sessions":sessions}))
-}
-
-fn timestamp(at: SystemTime) -> Option<String> {
-    time::OffsetDateTime::from(at)
-        .format(&time::format_description::well_known::Rfc3339)
-        .ok()
 }
 
 fn path(dir: &Path, id: &str) -> PathBuf {

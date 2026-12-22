@@ -18,9 +18,10 @@ fn chats(model: &Model) -> Vec<Value> {
 
 #[test]
 fn with_no_advice_the_model_receives_what_it_would_without_a_decision_model() {
+    // A call whose answer holds no time it took, which two runs do not share.
     let script = || {
         vec![
-            Reply::call("bash", json!({"command": "echo hi"})),
+            Reply::call("jobs", json!({"action": "list"})),
             Reply::done("Done."),
         ]
     };

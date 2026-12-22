@@ -73,7 +73,7 @@ impl Reply {
     pub(crate) fn create(path: &str, text: &str) -> Self {
         let lines: String = text.lines().flat_map(|line| ["+", line, "\n"]).collect();
         let patch = format!("*** Begin Patch\n*** Add File: {path}\n{lines}*** End Patch");
-        Self::call("apply_patch", json!({ "source": patch }))
+        Self::call("apply_patch", json!({ "input": patch }))
     }
 }
 

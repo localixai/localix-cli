@@ -52,6 +52,11 @@ pub(crate) fn turn(who: &str, usage: &Usage) {
     );
 }
 
+/// A request that got no answer, `why`, and is asked again after `pause`.
+pub(crate) fn waits(who: &str, why: &str, pause: std::time::Duration) {
+    warn!(target: TARGET, "{who} asks again in {} ms: {why}", pause.as_millis());
+}
+
 pub(super) fn completed(summary: &Summary) {
     let spent = summary.agent.cost;
     info!(

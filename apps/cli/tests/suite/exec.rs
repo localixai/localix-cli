@@ -254,11 +254,48 @@ fn a_run_that_ends_with_its_task_offers_jobs_as_it_can_run_them() {
     );
 }
 
+/// The strings a schema holds to a length or a shape, each as where it is and the keyword.
+fn held(schema: &Value, at: &str, found: &mut Vec<String>) {
+    match schema {
+        Value::Object(map) => {
+            if map.get("type") == Some(&json!("string")) {
+                for keyword in ["minLength", "maxLength", "pattern", "format"] {
+                    if map.contains_key(keyword) {
+                        found.push(format!("{at}: {keyword}"));
+                    }
+                }
+            }
+            for (key, value) in map {
+                held(value, &format!("{at}.{key}"), found);
+            }
+        }
+        Value::Array(items) => (items.iter()).for_each(|item| held(item, at, found)),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+    }
+}
+
+#[test]
+fn no_tool_holds_a_text_of_the_models_to_a_length_or_a_shape() {
+    // A host that writes a call's arguments by the tool's schema makes a string held to a length
+    // one with no escape in it: a command then arrives with no newline, quote or backslash, a
+    // heredoc as its first line alone. A tool answers an empty or an odd text itself.
+    let (home, model) = (Home::new(), one_command());
+    let out = home.exec(&model, &["exec", "-y", "check it"], "");
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let tools = model.requests()[0]["tools"].clone();
+    let mut found = Vec::new();
+    for tool in tools.as_array().unwrap() {
+        let name = tool["function"]["name"].as_str().unwrap();
+        held(&tool["function"]["parameters"], name, &mut found);
+    }
+    assert!(found.is_empty(), "{found:?}");
+}
+
 #[test]
 fn a_task_has_no_turn_limit_but_the_one_given() {
     let home = Home::new();
     let mut script: Vec<Reply> = (0..60)
-        .map(|_| Reply::call("bash", json!({"command": "true"})))
+        .map(|at| Reply::call("bash", json!({"command": format!("true {at}")})))
         .collect();
     script.push(Reply::done("Done."));
     let model = Model::start(script);
@@ -383,7 +420,7 @@ fn an_agent_is_offered_the_tools_of_the_main_session() {
 fn a_patch_cut_off_at_the_output_limit_writes_the_files_that_are_whole() {
     let home = Home::new();
     let written =
-        r#"{"source": "*** Begin Patch\n*** Add File: a.md\n+a\n*** Add File: b.md\n+the st"#;
+        r#"{"input": "*** Begin Patch\n*** Add File: a.md\n+a\n*** Add File: b.md\n+the st"#;
     let model = Model::start(vec![
         Reply::cut("apply_patch", written),
         Reply::done("Done."),
@@ -578,11 +615,11 @@ fn a_host_anywhere_is_called_as_a_plain_host_of_chat_completions() {
     assert_eq!(text(&out.stdout), "All good.\n");
     let requests = model.requests();
     let first = &requests[0];
-    // The model it lists, and none of what only a server on this machine is asked: no stream,
-    // and a reply as long as any host's.
+    // The model it lists, streamed with its usage asked for as any host's reply is (a long one is
+    // then read for as long as it keeps arriving), and a reply as long as any host's.
     assert_eq!(first["model"], crate::common::model::LOCAL_MODEL);
-    assert_eq!(first.get("stream"), None);
-    assert_eq!(first.get("stream_options"), None);
+    assert_eq!(first["stream"], json!(true));
+    assert_eq!(first["stream_options"], json!({"include_usage": true}));
     assert_eq!(first["max_tokens"], json!(32_000));
     assert_eq!(first.get("session_id"), None);
 }

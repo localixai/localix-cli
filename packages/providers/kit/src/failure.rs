@@ -1,11 +1,17 @@
 //! A host's failure as the providers that speak JSON over HTTP report it: why there is no
-//! answer ([`ApiError`]), whether a wait may mend a status, and what an error in a reply says.
+//! answer ([`ApiError`]), what a refusal is worth ([`refused`]), and what an error in a reply says.
 
 use std::fmt;
+use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::retry::TRANSIENT;
+use crate::retry::Attempt;
+use crate::window::too_long;
+
+/// Statuses a moment's wait may mend on any host: a timeout, a rate limit, an upstream gone or
+/// overloaded.
+const TRANSIENT: [u16; 7] = [408, 429, 500, 502, 503, 504, 529];
 
 /// Why a request to a host came to no answer.
 #[derive(Debug, PartialEq, Eq)]
@@ -34,18 +40,45 @@ impl fmt::Display for ApiError {
     }
 }
 
-/// Whether a wait may mend `status` from a host called with a key: a 429 is a rate limit of a
-/// moment, as are the statuses every host means so.
-#[must_use]
-pub fn transient(status: u16) -> bool {
-    status == 429 || TRANSIENT.contains(&status)
+impl ApiError {
+    /// Whether the host refused a conversation longer than its model takes: a shorter one may be
+    /// asked again.
+    #[must_use]
+    pub fn too_long(&self) -> bool {
+        matches!(self, Self::Http(status, message) if too_long(*status, message))
+    }
+}
+
+/// What a refusal with `status` that says `message` is worth, from a host called with a key:
+/// asked again, after the wait it `asked` for where it named one, or said at once. An account with
+/// nothing left, and a request larger than a minute's tokens, answer as a rate limit does, and no
+/// wait mends them.
+pub fn refused<T>(status: u16, message: String, asked: Option<Duration>) -> Attempt<T, ApiError> {
+    let lasting = spent(&message) || too_long(status, &message);
+    // A 402 with a wait is OpenRouter's in-flight budget, of a moment; one with none, the
+    // account's credits.
+    let of_a_moment = transient(status) || (status == 402 && asked.is_some());
+    let error = ApiError::Http(status, message);
+    match (of_a_moment && !lasting, asked) {
+        (true, Some(wait)) => Attempt::After(error, wait),
+        (true, None) => Attempt::Again(error),
+        (false, _) => Attempt::Done(Err(error)),
+    }
+}
+
+/// Whether a wait may mend `status`.
+pub(crate) fn transient(status: u16) -> bool {
+    TRANSIENT.contains(&status)
 }
 
 /// Whether a failure's `message` says the account has nothing left to spend: hosts answer it
 /// with a rate limit's 429 (Moonshot, Z.AI, OpenAI's `insufficient_quota`), and no wait mends it.
-#[must_use]
-pub fn spent(message: &str) -> bool {
+/// Gemini words its limit of a minute as an empty account, then names the metric: that one ends.
+fn spent(message: &str) -> bool {
     let message = message.to_ascii_lowercase();
+    if message.contains("quota exceeded for metric") {
+        return false;
+    }
     [
         "insufficient balance",
         "insufficient_quota",
@@ -57,28 +90,33 @@ pub fn spent(message: &str) -> bool {
 }
 
 /// The error a reply reports, where it reports one: an `error` that is `null` is none, as a
-/// compatible host may send it beside a completion that went well.
-#[must_use]
-pub fn reported(reply: &Value) -> Option<&Value> {
+/// compatible host may send it beside a completion that went well. Gemini's endpoint of chat
+/// completions sends its errors in a list of one.
+pub(crate) fn reported(reply: &Value) -> Option<&Value> {
+    let reply = reply.get(0).unwrap_or(reply);
     reply.get("error").filter(|error| !error.is_null())
 }
 
+/// The status an error inside a reply stands for: its own `code`, else what its `type` names; any
+/// other is a failure of the host.
+pub(crate) fn code_of(error: &Value) -> u16 {
+    let own = error["code"]
+        .as_u64()
+        .and_then(|code| u16::try_from(code).ok());
+    own.unwrap_or_else(|| match error["type"].as_str() {
+        Some("overloaded_error") => 529,
+        Some("rate_limit_error") => 429,
+        _ => 502,
+    })
+}
+
 /// What `error` says, its first 400 characters.
-#[must_use]
-pub fn message_of(error: &Value) -> String {
+pub(crate) fn message_of(error: &Value) -> String {
     let message = error
         .get("message")
         .and_then(Value::as_str)
         .unwrap_or("no message");
     message.chars().take(400).collect()
-}
-
-/// What a failed answer says: the message of the error it reports, else the start of its body.
-#[must_use]
-pub fn said(parsed: Option<&Value>, body: &str) -> String {
-    parsed
-        .and_then(reported)
-        .map_or_else(|| body.chars().take(300).collect(), message_of)
 }
 
 #[cfg(test)]

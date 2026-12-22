@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use provider_kit::http::{Http, Web, form};
 use provider_kit::loopback::{self, Callback, Listen};
+use provider_kit::waiting::Wait;
 use provider_kit::{App, oauth};
 use serde_json::{Value, json};
 
@@ -22,6 +23,23 @@ const CALLBACK: &str = "/auth/callback";
 const SCOPE: &str = "openid profile email offline_access";
 /// How long the token endpoint may take: its answer is short.
 const TOKEN_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Why the token endpoint gave no tokens, in words with no secret in them.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum NoTokens {
+    /// It was not reached, or failed of itself: the same request may go through in a moment.
+    Unreached(String),
+    /// It refused them: the person signs in again.
+    Refused(String),
+}
+
+impl NoTokens {
+    fn why(self) -> String {
+        match self {
+            Self::Unreached(why) | Self::Refused(why) => why,
+        }
+    }
+}
 
 /// The client the token endpoint is called with.
 pub(crate) fn issuer(app: App) -> Web {
@@ -143,7 +161,7 @@ pub(crate) fn exchange(
         ("code_verifier", verifier),
     ]);
     let content = ("Content-Type", "application/x-www-form-urlencoded");
-    let reply = token(http, content, &body, "exchange", None)?;
+    let reply = token(http, content, &body, "exchange", None).map_err(NoTokens::why)?;
     Tokens::from_reply(&reply, None, now)
 }
 
@@ -153,7 +171,7 @@ pub(crate) fn refresh(
     tokens: &Tokens,
     now: u64,
     deadline: Option<Instant>,
-) -> Result<Tokens, String> {
+) -> Result<Tokens, NoTokens> {
     let body = json!({
         "client_id": CLIENT_ID,
         "grant_type": "refresh_token",
@@ -161,26 +179,34 @@ pub(crate) fn refresh(
     });
     let content = ("Content-Type", "application/json");
     let reply = token(http, content, &body.to_string(), "refresh", deadline)?;
-    Tokens::from_reply(&reply, Some(tokens), now)
+    Tokens::from_reply(&reply, Some(tokens), now).map_err(NoTokens::Refused)
 }
 
 /// One token request, the `operation` it is and the deadline it is held to; its error said in
-/// words the person can act on, with no secret in them.
+/// words the person can act on.
 fn token(
     http: &dyn Http,
     content: (&str, &str),
     body: &str,
     operation: &str,
     deadline: Option<Instant>,
-) -> Result<Value, String> {
+) -> Result<Value, NoTokens> {
     let address = format!("{ISSUER}/oauth/token");
     let headers = [content, ("Accept", "application/json")];
     let reply = http
-        .post(&address, &headers, body, deadline)
-        .map_err(|error| format!("the ChatGPT sign-in could not be reached: {error}"))?;
+        .post(&address, &headers, body, Wait::until(deadline))
+        .map_err(|error| {
+            NoTokens::Unreached(format!("the ChatGPT sign-in could not be reached: {error}"))
+        })?;
     let value: Value = serde_json::from_str(&reply.body).unwrap_or(Value::Null);
     if reply.status == 200 {
         return Ok(value);
+    }
+    if reply.status >= 500 || reply.status == 429 {
+        return Err(NoTokens::Unreached(format!(
+            "the ChatGPT token {operation} failed ({})",
+            reply.status
+        )));
     }
     let code = value
         .pointer("/error/code")
@@ -188,7 +214,7 @@ fn token(
         .and_then(Value::as_str)
         .unwrap_or("");
     let again = "sign in again with /login";
-    Err(match code {
+    Err(NoTokens::Refused(match code {
         "refresh_token_expired" => format!("the ChatGPT sign-in has expired: {again}"),
         "refresh_token_reused" => format!("the ChatGPT sign-in was used elsewhere: {again}"),
         "invalid_grant" => format!("the ChatGPT sign-in is no longer valid: {again}"),
@@ -197,7 +223,7 @@ fn token(
             "the ChatGPT token {operation} failed ({}): {again}",
             reply.status
         ),
-    })
+    }))
 }
 
 #[cfg(test)]

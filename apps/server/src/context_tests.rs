@@ -7,6 +7,7 @@ use crate::testing::Scratch;
 fn environment(root: &Path) -> Environment<'_> {
     Environment {
         root,
+        private: &[],
         mode: "default: the person approves each command",
         now: 1_792_627_200,
         runtimes: &[],
@@ -113,7 +114,7 @@ fn instructions_run_from_the_repository_root_down_to_the_workspace() {
     scratch.file("repo/app/AGENTS.md", "app rules");
     scratch.file("repo/app/web/README.md", "not instructions");
     let workspace = scratch.path().join("repo/app/web");
-    let found = instructions(&workspace);
+    let found = instructions(&workspace, &[]);
     assert!(!found.contains("outside the repository"));
     let (root, app) = (
         found.find("root rules").unwrap(),
@@ -131,13 +132,13 @@ fn instructions_run_from_the_repository_root_down_to_the_workspace() {
 fn a_workspace_with_no_instruction_file_says_so_and_no_search_for_one_is_needed() {
     let scratch = Scratch::new();
     std::fs::create_dir_all(scratch.path().join("repo/.git")).unwrap();
-    let found = instructions(&scratch.path().join("repo"));
+    let found = instructions(&scratch.path().join("repo"), &[]);
     assert!(
         found.contains(NONE_FOUND),
         "the model is told, rather than left to walk the disk for one: {found}"
     );
     scratch.file("repo/AGENTS.md", "root rules");
-    assert!(!instructions(&scratch.path().join("repo")).contains(NONE_FOUND));
+    assert!(!instructions(&scratch.path().join("repo"), &[]).contains(NONE_FOUND));
 }
 
 #[test]
@@ -152,10 +153,13 @@ fn outside_a_repository_only_the_workspace_counts() {
     };
     scratch.file("AGENTS.md", "parent rules");
     scratch.file("work/AGENTS.md", "work rules");
-    let found = instructions(&scratch.path().join("work"));
+    let found = instructions(&scratch.path().join("work"), &[]);
     assert!(found.contains("work rules"));
     assert!(!found.contains("parent rules"));
-    assert_eq!(instructions(&scratch.path().join("nowhere")), NONE_FOUND);
+    assert_eq!(
+        instructions(&scratch.path().join("nowhere"), &[]),
+        NONE_FOUND
+    );
 }
 
 #[test]
@@ -165,7 +169,7 @@ fn instructions_are_capped_per_file_and_in_all() {
     scratch.file("AGENTS.md", &"a".repeat(FILE_LIMIT + 10));
     scratch.file("b/AGENTS.md", &"b".repeat(FILE_LIMIT + 10));
     scratch.file("b/c/AGENTS.md", "c rules");
-    let found = instructions(&scratch.path().join("b/c"));
+    let found = instructions(&scratch.path().join("b/c"), &[]);
     assert!(found.contains(&"a".repeat(FILE_LIMIT)));
     assert!(!found.contains(&"a".repeat(FILE_LIMIT + 1)));
     assert_eq!(found.matches("[10 more bytes not shown").count(), 2);
@@ -191,13 +195,6 @@ fn the_environment_says_where_when_and_how() {
     assert!(text.contains("Date: 2026-10-22 (UTC)"));
     assert!(text.contains("Mode: default: the person approves each command"));
     assert!(text.contains("</environment>"));
-}
-
-#[test]
-fn dates_are_civil() {
-    assert_eq!(date(0), "1970-01-01");
-    assert_eq!(date(951_782_400), "2000-02-29");
-    assert_eq!(date(1_792_627_200 + 86_399), "2026-10-22");
 }
 
 #[test]

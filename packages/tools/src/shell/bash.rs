@@ -198,7 +198,7 @@ and open no network. If the command needs more, run it again with \
 `escalate`: the person is asked.)";
 
 /// An empty command, as models send one now and then for a pause: answered, not failed, so the
-/// turn's later calls still run (Codex runs it as `zsh -lc ''`).
+/// turn's later calls still run.
 const EMPTY: &str = "Exit code: 0\nOutput:\n(the command was empty: nothing ran)";
 
 /// The whole command as the gate shows it, on one line: each line break becomes a return sign,
@@ -210,10 +210,10 @@ fn summary(command: &str) -> String {
         .replace('\n', " \u{23ce} ")
 }
 
-/// The report as Codex writes it: how the command ended, its wall time, its directory when it was
-/// given one, how many lines it printed when some were left out, then `Output:` and stdout and
-/// stderr as one stream, in the order they were written. Each line is a `Key: value`, so the
-/// model reads the code the same way whatever tool it was trained on.
+/// The report: how the command ended, its wall time, its directory when it was given one, how many
+/// lines it printed when some were left out, then `Output:` and stdout and stderr as one stream,
+/// in the order they were written. Each line is a `Key: value`, so the model reads the code the
+/// same way whatever tool it was trained on.
 pub(super) fn report(finished: Finished, place: Option<&str>) -> String {
     let seconds = format!("{:.1}", finished.elapsed.as_secs_f64());
     let mut out = vec![];

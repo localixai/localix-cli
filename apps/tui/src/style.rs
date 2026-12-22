@@ -39,11 +39,12 @@ pub(crate) fn is_marked(style: Style) -> bool {
     style.add_modifier.contains(Modifier::SLOW_BLINK)
 }
 
-/// Whether colour goes to a stream: `CLICOLOR_FORCE` wins, then `NO_COLOR` and `TERM=dumb` turn it
-/// off, then a terminal turns it on.
+/// Whether colour goes to a stream: `CLICOLOR_FORCE` wins, then `NO_COLOR` (set to anything) and
+/// `TERM=dumb` turn it off, then a terminal turns it on.
 fn colour(terminal: bool, var: &dyn Fn(&str) -> Option<String>) -> bool {
     let forced = var("CLICOLOR_FORCE").is_some_and(|v| !v.is_empty() && v != "0");
-    let off = var("NO_COLOR").is_some() || var("TERM").as_deref() == Some("dumb");
+    let plain = var("NO_COLOR").is_some_and(|v| !v.is_empty());
+    let off = plain || var("TERM").as_deref() == Some("dumb");
     forced || (terminal && !off)
 }
 

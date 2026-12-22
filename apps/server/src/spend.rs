@@ -64,10 +64,11 @@ impl Sum {
     }
 }
 
+/// A row of a table, 79 columns: wider than a terminal of 80, it wraps there and the columns go.
 fn columns(out: &mut String, label: &str, [a, b, c, d, e, f]: [String; 6]) {
     let _ = writeln!(
         out,
-        "  {label:<28} {a:>8} {b:>8} {c:>7} {d:>8} {e:>8} {f:>9}"
+        "  {label:<26} {a:>8} {b:>7} {c:>7} {d:>8} {e:>7} {f:>8}"
     );
 }
 
@@ -101,7 +102,7 @@ struct Read {
 
 /// Sums by name, as a table's rows.
 fn named(sums: &[(String, Sum)]) -> impl Iterator<Item = (String, &Sum)> {
-    sums.iter().map(|(name, sum)| (clip(name, 28), sum))
+    sums.iter().map(|(name, sum)| (clip(name, 26), sum))
 }
 
 /// The value `key` names in `list`, in the order keys came: a new key's value starts at its
@@ -122,7 +123,8 @@ fn read(session: &Session) -> Read {
     let mut streams = Streams::default();
     for (n, turn) in session.turns.iter().enumerate() {
         let task = n + 1;
-        // Unix milliseconds the task began at: it ended at `at`, its last step's end after it began.
+        // Unix milliseconds the task began at: it ended at `at`, its last step's end after it
+        // began.
         let took = turn.steps.iter().map(|step| step.at_ms + step.ms).max();
         let began = (turn.at * 1_000).saturating_sub(took.unwrap_or(0));
         let mut sum = Sum::default();
@@ -171,20 +173,28 @@ fn read(session: &Session) -> Read {
 
 /// The whole report, as `llx spend` prints it.
 pub(crate) fn report(session: &Session) -> String {
-    let read = read(session);
     let title = match session.title.as_str() {
         "" => String::new(),
         title => format!(" · {}", crate::printable::printable(title)),
     };
-    let mut out = format!("{}{title}\n", session.id);
+    format!("{}{title}\n{}", session.id, detail(session))
+}
+
+/// The report under its heading, which `/usage` has one of its own for.
+pub(crate) fn detail(session: &Session) -> String {
+    let read = read(session);
+    let mut out = String::new();
     if read.all.requests == 0 {
         out.push_str("Nothing spent yet.\n");
         return out;
     }
     let _ = writeln!(
         out,
-        "total      {} requests · {} · {} in · {} cached · {} written to the cache · {} out",
-        read.all.requests,
+        "total      {} · {} · {} in · {} cached · {} written · {} out",
+        crate::output::count(
+            usize::try_from(read.all.requests).unwrap_or(usize::MAX),
+            "request"
+        ),
         dollars(read.all.cost),
         short(read.all.input),
         percent(read.all.cached, read.all.input),
@@ -192,7 +202,7 @@ pub(crate) fn report(session: &Session) -> String {
         short(read.all.output),
     );
     let tasks =
-        (read.tasks.iter()).map(|(task, goal, sum)| (format!("{task:>3} {}", clip(goal, 24)), sum));
+        (read.tasks.iter()).map(|(task, goal, sum)| (format!("{task:>3} {}", clip(goal, 22)), sum));
     table(&mut out, "by task", tasks);
     table(&mut out, "by agent", named(&read.streams));
     table(&mut out, "by model", named(&read.models));

@@ -100,7 +100,7 @@ impl Track {
     pub(super) fn push(&mut self, source: Source, message: &str) -> &mut Step {
         self.steps.push(Step {
             step_id: self.steps.len() + 1,
-            timestamp: super::iso_now(),
+            timestamp: crate::clock::stamp(std::time::SystemTime::now()),
             source,
             model_name: None,
             message: message.to_string(),

@@ -36,6 +36,7 @@ mod printable;
 mod providers;
 mod rules;
 mod server;
+mod settings;
 mod shape;
 mod spend;
 mod sync;

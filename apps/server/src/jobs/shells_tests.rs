@@ -240,3 +240,35 @@ impl Drop for Closing<'_> {
         self.0.close();
     }
 }
+
+#[test]
+fn the_person_reads_what_a_job_does_not_what_the_model_is_told_of_it() {
+    let scratch = Scratch::new();
+    let workspace = Workspace::new(scratch.path()).unwrap();
+    let output = quiet();
+    let queue = queue::Queue::new(16);
+    let kit = Kit {
+        workspace: &workspace,
+        gate: &contracts::gate::Open,
+        hidden: &Vec::new,
+        output: &output,
+        session: true,
+        queue: &queue,
+    };
+    let jobs = Jobs::new("said-lane", kit);
+    std::thread::scope(|scope| {
+        let tool = JobsTool { jobs: &jobs, scope };
+        let shown = |arguments| tool.call(&arguments).unwrap().shown;
+        let monitor =
+            shown(json!({"action": "monitor", "name": "m", "command": "false", "every": 5}));
+        let schedule = shown(json!({"action": "schedule", "prompt": "look", "in": "45m",
+            "name": "s"}));
+        let list = shown(json!({"action": "list"}));
+        // Stopped before anything is checked: a failure must not wait for the monitor's end.
+        tool.call(&json!({"action": "stop", "job": "m"})).unwrap();
+        tool.call(&json!({"action": "stop", "job": "s"})).unwrap();
+        assert_eq!(monitor, "Checked every 5 s, for at most 5 min");
+        assert!(schedule.starts_with("Next at "), "{schedule}");
+        assert_eq!(list, "2 jobs");
+    });
+}

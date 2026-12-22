@@ -24,7 +24,7 @@ type Questions = BTreeMap<String, Question>;
 /// to ask.
 pub(crate) fn decide(args: &DecideArgs) -> Result<i32, Failure> {
     let decider = || {
-        providers::decider(&args.model)
+        providers::decider(&args.model, None)
             .ok_or_else(|| Failure::Environment(providers::how_to_decide()))
     };
     let Some(asked) = args.question.as_deref().filter(|_| !args.check) else {

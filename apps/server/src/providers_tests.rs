@@ -154,7 +154,8 @@ fn openrouters_address_is_read_from_the_sessions_environment() {
         conversation: &[],
         tools: &[],
         calling: contracts::chat::Calling::Nothing,
-        deadline: None,
+        // Asked once: the stand-in answers nothing.
+        deadline: Some(std::time::Instant::now() + Duration::from_millis(500)),
         effort: None,
         task: TaskId::NONE,
         words: &contracts::chat::Unread,

@@ -83,13 +83,11 @@ impl<'a> Offer<'a> {
         }
         let arguments = match self.spec(&call.name) {
             Some(spec) => spec.input.to_function(&call.arguments),
-            None => call.arguments.clone(),
+            None if call.arguments.is_object() => call.arguments.clone(),
+            None => json!({}),
         };
-        let arguments = arguments
-            .as_str()
-            .map_or_else(|| arguments.to_string(), str::to_string);
         json!({"type": "function_call", "call_id": call.id, "name": call.name,
-            "arguments": arguments})
+            "arguments": arguments.to_string()})
     }
 
     /// The answer to call `id` as an input item.

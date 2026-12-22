@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::sync::lock;
 
-/// What the signal handler stops: every task running, in every session.
-/// Only atomics, so a signal handler may use it.
+/// What the signal handler stops: every task running, in every session. Only atomics, so a signal
+/// handler may use it.
 pub(crate) struct Process {
     /// Raised by each stop: a task that began before it is stopped.
     generation: AtomicU64,

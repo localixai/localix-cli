@@ -4,7 +4,7 @@
 //! left of it. Anything else the session shows first (a call, a note, the task's end, another
 //! reply) leaves its words as they were shown, and the `Answer` naming them is not shown twice.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use protocol::{Event, Writing};
 use ratatui::text::Line;
@@ -51,6 +51,10 @@ impl App {
                     let note = Block::text(width, AGAIN.into(), cells::note);
                     self.pending.push(note);
                 }
+            }
+            Writing::Waits { why, millis } => {
+                let until = now + Duration::from_millis(millis);
+                self.views.sessions[at].waits = Some((why, until));
             }
             Writing::Over => {
                 self.views.sessions[at].turn = Some(now);
@@ -135,6 +139,7 @@ impl App {
 
     /// The frame's turn for the answer the session shown is writing: its final blocks printed.
     pub(crate) fn write_frame(&mut self, now: Instant) {
+        self.redrawn();
         let (width, at) = (self.width, self.views.shown_at());
         let beat = self.views.sessions[at].busy;
         let room = self.answer_room();

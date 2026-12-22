@@ -23,7 +23,7 @@ const MONITOR: &str = "Work that goes on in the background and comes back to you
 happen. The command is a quick check, run every `every` seconds ({every} by default, at least \
 {least}) until it exits 0; you are told once, {after}, as a `<monitor>` message with what it \
 printed, or when `timeout_ms` passes ({default} by default, at most {most}) with its last \
-output. Make it exit 0 only when the condition holds, and end on a failure too: silence is not \
+output.{until} Make it exit 0 only when the condition holds, and end on a failure too: silence is not \
 success (`curl -sf localhost:3000/health`, `test -f out/done`). A command that runs long and \
 ends by itself (a build, the tests) is `bash` with `run_in_background`, not a monitor{again}. \
 It runs as `bash` does, in its sandbox where there is one; `escalate` as there.
@@ -42,32 +42,31 @@ its own at that time, between tasks, while the session is open; `recurring: true
 schedule (for 7 days at most). For reminders, polling a deploy, checking back later.";
 
 /// What the model reads of `jobs`, as this run can carry it out: a run that ends with its task
-/// waits for its monitors, so their lines never come as a task of their own.
+/// waits for its monitors, so none comes as a task of its own.
 pub(super) fn description(session: bool) -> String {
-    let (most, after) = match session {
+    let (most, after, until, again, schedule) = match session {
         true => (
             MAX_WATCH_MS,
             "at your next step, or as a new task once you are done",
+            "",
+            "; work to do again and again is a schedule",
+            SCHEDULE,
         ),
         false => (
             EXEC_WATCH_MS,
-            "at your next step; your task does not end before it does",
+            "at your next step",
+            " Your task does not end before that.",
+            "",
+            "",
         ),
     };
     let monitor = (MONITOR.replace("{default}", &WATCH_MS.to_string()))
         .replace("{most}", &most.to_string())
         .replace("{every}", &EVERY.to_string())
         .replace("{least}", &MIN_EVERY.to_string())
-        .replace(
-            "{again}",
-            if session {
-                "; work to do again and again is a schedule"
-            } else {
-                ""
-            },
-        )
-        .replace("{after}", after);
-    let schedule = if session { SCHEDULE } else { "" };
+        .replace("{again}", again)
+        .replace("{after}", after)
+        .replace("{until}", until);
     format!("{monitor}{schedule}")
 }
 

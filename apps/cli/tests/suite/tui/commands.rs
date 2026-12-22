@@ -1,6 +1,9 @@
 //! The slash commands at the prompt.
 
+use std::os::unix::fs::PermissionsExt as _;
+
 use super::{LONG, until_file};
+use crate::common::home::Home;
 use crate::common::model::{Model, Reply};
 use crate::common::term::{Term, key};
 
@@ -59,6 +62,43 @@ fn a_model_switch_names_the_settings_file_from_the_home_directory() {
     term.wait_for("• Model", LONG);
     term.press(key::DOWN).press(key::ENTER);
     term.wait_for("saved as the default in ~/config/llx/settings.json", LONG);
+}
+
+#[test]
+fn a_model_switch_never_writes_over_settings_it_cannot_read() {
+    // The person's modes, hosts and their keys are in that file: with one comma wrong in it, a
+    // choice saved over it would lose them all.
+    let model = Model::start(vec![]);
+    let mut term = Term::start(&model, &[]);
+    term.type_text("/model").press(key::ENTER);
+    term.wait_for("• Model", LONG);
+    let settings = term.home().join("config/llx/settings.json");
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let broken = "{\"hosts\": [{\"name\": \"work\", \"key\": \"sk\"}],}";
+    std::fs::write(&settings, broken).unwrap();
+    term.press(key::DOWN).press(key::ENTER);
+    term.wait_for("(not saved:", LONG);
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), broken);
+}
+
+#[test]
+fn a_key_pasted_at_login_is_said_saved_once_and_where_from_the_home_directory() {
+    // A new person's first screen read `Saved the key …; saved in …`, the path from the root.
+    let model = Model::start(vec![]);
+    let mut term = Term::start(&model, &[]);
+    term.type_text("/login").press(key::ENTER);
+    term.wait_for("Login › Provider", LONG);
+    term.press(key::ENTER);
+    term.wait_for("Sign in again", LONG);
+    term.press(key::DOWN).press(key::ENTER);
+    term.wait_for("Paste an API key", LONG);
+    term.press(key::ENTER);
+    term.wait_for("paste it and press Enter", LONG);
+    term.type_text("sk-or-v1-a-test-key-0123").press(key::ENTER);
+    term.wait_for(
+        "Saved the key sk-or-...0123 in ~/config/llx/credentials.",
+        LONG,
+    );
 }
 
 #[test]
@@ -126,4 +166,28 @@ fn a_mistyped_command_or_mode_says_what_there_is_and_asks_the_model_nothing() {
     let screen = term.wait_for("workspace  ", LONG);
     assert!(screen.contains("mode       default"), "{screen}");
     assert!(model.requests().is_empty(), "{:?}", model.requests());
+}
+
+#[test]
+fn outside_a_repository_git_is_never_run() {
+    // On a Mac without the developer tools `git` is a stub that opens a window offering to install
+    // them: a person in a plain folder met that window as they typed `@`.
+    let tools = Home::new();
+    let (git, ran) = (tools.path().join("git"), tools.path().join("ran"));
+    let stub = format!("#!/bin/sh\ntouch '{}'\nexit 128\n", ran.display());
+    std::fs::write(&git, stub).unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::var("PATH").unwrap();
+    let path = format!("{}:{path}", tools.path().display());
+    let model = Model::start(vec![Reply::done("Hi.")]);
+    let mut term = Term::spawn(&model, &[], &[("PATH", &path)]);
+    term.wait_for("❯", LONG);
+    std::fs::write(term.file("notes.md"), "").unwrap();
+    term.type_text("@not");
+    term.wait_for("notes.md", LONG);
+    term.press(key::TAB).type_text("say hi").press(key::ENTER);
+    term.wait_for("Worked for", LONG);
+    term.type_text("/diff").press(key::ENTER);
+    term.wait_for("Not a git repository here", LONG);
+    assert!(!ran.exists(), "git was run");
 }

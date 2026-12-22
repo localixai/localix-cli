@@ -2,12 +2,12 @@
 //! started none), a row each with what it does now or how its last task ended, how long it has
 //! worked and the tokens it used, and the jobs. The agents hang under their lane as a branch, in a
 //! name column of their own. The other lanes are one line; the ← list has them. While the list
-//! has the keys (↓ from an empty prompt), `❯` marks the row chosen.
+//! has the keys (↓ from an empty prompt), `❯` marks the row chosen, in a column every row keeps.
 //!
 //! ```text
 //!   ⠹ fix the parser  Messaging agent tests · run the suite · 2m 03s · 81.2k tokens
-//! ❯   ├ ⠹ scout  Reading src/lib.rs · 1m 12s · 54.1k tokens
-//!     └ ✓ tests  done · 48s · 20.3k tokens
+//! ❯ ├ ⠹ scout  Reading src/lib.rs · 1m 12s · 54.1k tokens
+//!   └ ✓ tests  done · 48s · 20.3k tokens
 //!   enter open · x stop · esc back
 //! ```
 //!
@@ -32,7 +32,7 @@ use super::wrap::width as text_width;
 
 mod row;
 
-use row::{Branch, Row, Weight, row, session_row};
+use row::{Branch, Pointer, Row, Weight, row, session_row};
 pub(super) use row::{columns, spent};
 
 /// Agents' rows shown at most, and jobs'; the rest are counted.
@@ -72,8 +72,8 @@ pub(crate) fn render(
     let line = |at_row: usize| {
         let view = &sessions[order[at_row]];
         let waits = app.waits_for_person(order[at_row]);
-        let chosen = focus == Some(at_row);
-        let mut row = session_row(view, chosen, shown == Some(at_row), now, spinner);
+        let pointer = Pointer::of(focus, at_row);
+        let mut row = session_row(view, pointer, shown == Some(at_row), now, spinner);
         if waits {
             (row.glyph, row.detail) = (Span::styled("?", style::waiting()), WAITS.into());
         }
@@ -120,8 +120,16 @@ pub(crate) fn render(
     let others = others.unwrap_or_else(|| "← sessions".into());
     let hint = match (focus, on_agent) {
         // Enter opens a session's transcript, or a command's output; other jobs have neither.
-        (Some(_), _) if matches!(app.views.focus, Some(Chosen::Job { .. })) => job_keys(app),
-        (Some(_), _) => "enter open · x stop · esc back".to_string(),
+        // Under the rows' own start, which the pointer's column moved.
+        (Some(_), _) if matches!(app.views.focus, Some(Chosen::Job { .. })) => {
+            format!("  {}", job_keys(app))
+        }
+        (Some(row), _) => {
+            let runs = order
+                .get(row)
+                .is_some_and(|&at| sessions[at].busy.is_some());
+            format!("  {}", super::list::session_keys(runs))
+        }
         (None, true) => format!("↓ manage · esc back to {}", app.home_title()),
         (None, false) => format!("↓ manage · {others}"),
     };
@@ -181,11 +189,17 @@ fn jobs(app: &App, first: usize, names: usize, width: usize) -> Vec<Line<'static
         };
         out.push(row(
             Row {
-                chosen: focus == Some(first + at),
+                pointer: Pointer::of(focus, first + at),
                 branch: Branch::None,
                 glyph,
                 name: &job.name,
-                detail: job.detail.clone(),
+                // A command named by its own first words goes on from them, not said twice.
+                detail: match (job.kind, job.detail.strip_prefix(job.name.as_str())) {
+                    (protocol::JobKind::Shell, Some(rest)) => {
+                        rest.trim_start_matches([';', ' ', '\n']).to_string()
+                    }
+                    _ => job.detail.clone(),
+                },
                 right,
                 weight,
             },

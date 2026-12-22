@@ -6,9 +6,9 @@
 //! a paste keeps its lines. Left and right move by character, with Alt (or Ctrl) by word; Home,
 //! End, Ctrl+A and Ctrl+E go to the line's ends; Up and Down move between lines, and past the
 //! first or the last one walk the earlier entries; Ctrl+R finds an earlier one with the words
-//! typed. Ctrl+U, Ctrl+K and Ctrl+W delete to the start, to the end and the word before. Shift
-//! with Left, Right, Home or End selects; Backspace or Delete takes the selection away, and what
-//! is typed or pasted replaces it.
+//! typed. Ctrl+U, Ctrl+K and Ctrl+W delete to the start, to the end and the word before; Ctrl+_
+//! undoes the last edit (`undo.rs`). Shift with Left, Right, Home or End selects; Backspace or
+//! Delete takes the selection away, and what is typed or pasted replaces it.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -16,6 +16,7 @@ use crate::attach::Dropped;
 
 mod marks;
 mod render;
+mod undo;
 
 use marks::{cleaned, unpasted};
 
@@ -36,6 +37,7 @@ pub(crate) struct Composer {
     attached: Vec<(String, Dropped)>,
     /// Clipboard text hidden behind a mark until the entry is sent.
     pastes: Vec<(String, String)>,
+    undo: undo::Undo,
 }
 
 impl Composer {
@@ -79,6 +81,7 @@ impl Composer {
         self.text = text.chars().collect();
         self.at = self.text.len();
         self.anchor = None;
+        self.undo.clear();
     }
 
     /// The `@` word the cursor is at the end of: where it starts, and what follows the `@`.
@@ -141,15 +144,17 @@ impl Composer {
             KeyCode::Char('r') if ctrl => self.search_back(),
             KeyCode::Char('b') if alt => self.at = self.word_back(),
             KeyCode::Char('f') if alt => self.at = self.word_forward(),
+            // Ctrl+_ is the byte 0x1f, read as Ctrl+7 where the terminal reports no more.
+            KeyCode::Char('_' | '-' | '7') if ctrl => self.undo(),
             KeyCode::Char(_) if ctrl => return None,
             KeyCode::Char(c) => self.insert(c),
             KeyCode::Backspace if alt || ctrl => self.delete(self.word_back(), self.at),
-            KeyCode::Backspace => self.delete(self.at.saturating_sub(1), self.at),
-            KeyCode::Delete => self.delete(self.at, (self.at + 1).min(self.text.len())),
+            KeyCode::Backspace => self.delete(self.back(), self.at),
+            KeyCode::Delete => self.delete(self.at, self.forward()),
             KeyCode::Left if alt || ctrl => self.at = self.word_back(),
             KeyCode::Right if alt || ctrl => self.at = self.word_forward(),
-            KeyCode::Left => self.at = self.at.saturating_sub(1),
-            KeyCode::Right => self.at = (self.at + 1).min(self.text.len()),
+            KeyCode::Left => self.at = self.back(),
+            KeyCode::Right => self.at = self.forward(),
             KeyCode::Home => self.at = self.line_start(),
             KeyCode::End => self.at = self.line_end(),
             KeyCode::Up => self.up(),
@@ -193,7 +198,9 @@ impl Composer {
     }
 
     fn insert(&mut self, c: char) {
-        self.delete_selection();
+        if !self.delete_selection() {
+            self.keep_typing(c);
+        }
         self.text.insert(self.at, c);
         self.at += 1;
     }
@@ -203,7 +210,9 @@ impl Composer {
         if text.is_empty() {
             return;
         }
-        self.delete_selection();
+        if !self.delete_selection() {
+            self.keep();
+        }
         let len = text.chars().count();
         self.text.splice(self.at..self.at, text.chars());
         self.at += len;
@@ -212,6 +221,7 @@ impl Composer {
     fn delete(&mut self, from: usize, to: usize) {
         self.anchor = None;
         if from < to {
+            self.keep();
             self.text.drain(from..to);
             self.at = from;
         }
@@ -248,10 +258,23 @@ impl Composer {
         self.anchor = None;
     }
 
+    /// One step back from the cursor: a character, or a mark.
+    fn back(&self) -> usize {
+        (self.mark_before(self.at)).unwrap_or_else(|| self.at.saturating_sub(1))
+    }
+
+    /// One step on from the cursor: a character, or a mark.
+    fn forward(&self) -> usize {
+        (self.mark_after(self.at)).unwrap_or_else(|| (self.at + 1).min(self.text.len()))
+    }
+
     fn word_back(&self) -> usize {
         let mut at = self.at;
         while at > 0 && self.text[at - 1].is_whitespace() {
             at -= 1;
+        }
+        if let Some(mark) = self.mark_before(at) {
+            return mark;
         }
         while at > 0 && !self.text[at - 1].is_whitespace() {
             at -= 1;
@@ -263,6 +286,9 @@ impl Composer {
         let mut at = self.at;
         while at < self.text.len() && self.text[at].is_whitespace() {
             at += 1;
+        }
+        if let Some(mark) = self.mark_after(at) {
+            return mark;
         }
         while at < self.text.len() && !self.text[at].is_whitespace() {
             at += 1;

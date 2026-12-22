@@ -115,6 +115,8 @@ pub enum Writing {
     Thought(String),
     /// What came of it is void: the request is asked again, and its words come again.
     Again,
+    /// It could not be asked for, as `why` says, and is asked again in `millis`.
+    Waits { why: String, millis: u64 },
     /// The reply is over. An [`Event::Answer`] with its words whole may come next; anything
     /// else leaves them as they were shown.
     Over,

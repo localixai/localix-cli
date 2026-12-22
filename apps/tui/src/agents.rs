@@ -193,20 +193,28 @@ impl App {
         self.redraw();
     }
 
-    /// The screen cleared and the session shown printed again from the top, its blocks fit to
-    /// the width of the next frame.
+    /// The screen to be cleared and the session shown printed again from the top: at the next
+    /// frame, once however often it is asked before it (a window dragged says every width).
     pub(crate) fn redraw(&mut self) {
         let Some(at) = self.views.find(&self.views.shown) else {
             return;
         };
-        self.views.replay = true;
+        (self.views.replay, self.views.stale) = (true, true);
         if let Some(answer) = &mut self.views.sessions[at].writing {
             answer.replayed();
         }
         if let Some(worked) = &mut self.views.sessions[at].working {
             worked.replayed();
         }
-        let view = &self.views.sessions[at];
+    }
+
+    /// The transcript of the session shown drawn again at the width now, when that was asked
+    /// ([`App::redraw`]): what waits to be printed is all of it, before the frame adds its own.
+    pub(super) fn redrawn(&mut self) {
+        if !std::mem::take(&mut self.views.stale) {
+            return;
+        }
+        let view = self.shown();
         let width = self.width;
         let mut blocks = vec![];
         if let Some(parent) = &view.parent {

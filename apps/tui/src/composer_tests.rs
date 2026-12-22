@@ -66,13 +66,12 @@ fn clipboard_text_uses_marks_and_restores_only_marks_still_present() {
     assert!(composer.is_empty(), "empty clipboard text adds no mark");
     typed(&mut composer, "fix");
     composer.paste_marked("one\r\ntwo");
-    composer.paste_marked("three");
-    assert_eq!(composer.text(), "fix [Paste] [Paste #2] ");
+    composer.paste_marked("three\nfour");
+    assert_eq!(composer.text(), "fix [Paste: 2 lines] [Paste #2: 2 lines] ");
+    // The space after the mark, then the mark whole: a part of one would be sent as it reads.
     composer.key(key(KeyCode::Backspace));
-    for _ in 0..10 {
-        composer.key(key(KeyCode::Backspace));
-    }
-    assert_eq!(composer.text(), "fix [Paste] ");
+    composer.key(key(KeyCode::Backspace));
+    assert_eq!(composer.text(), "fix [Paste: 2 lines] ");
     let sent = composer.key(key(KeyCode::Enter)).expect("sent text");
     assert_eq!(composer.take_attached(&sent).0, "fix one\ntwo ");
     composer.key(key(KeyCode::Up));
@@ -82,10 +81,67 @@ fn clipboard_text_uses_marks_and_restores_only_marks_still_present() {
 #[test]
 fn pasted_mark_text_is_not_expanded_again() {
     let mut composer = Composer::default();
-    composer.paste_marked("literal [Paste #2]");
+    composer.paste_marked("literal [Paste #2: 5 characters]");
     composer.paste_marked("other");
     let sent = composer.key(key(KeyCode::Enter)).expect("sent text");
-    assert_eq!(composer.take_attached(&sent).0, "literal [Paste #2] other ");
+    assert_eq!(
+        composer.take_attached(&sent).0,
+        "literal [Paste #2: 5 characters] other "
+    );
+}
+
+#[test]
+fn a_mark_is_passed_and_deleted_whole() {
+    let mut c = Composer::default();
+    typed(&mut c, "see");
+    c.paste_marked("one\ntwo");
+    typed(&mut c, "now");
+    let mark = "[Paste: 2 lines]";
+    c.key(with(KeyCode::Left, KeyModifiers::ALT));
+    c.key(key(KeyCode::Left));
+    c.key(key(KeyCode::Left));
+    typed(&mut c, "it ");
+    assert_eq!(c.text(), format!("see it {mark} now"), "left goes over it");
+    c.key(key(KeyCode::Right));
+    typed(&mut c, ",");
+    assert_eq!(
+        c.text(),
+        format!("see it {mark}, now"),
+        "right goes over it"
+    );
+    c.key(key(KeyCode::Backspace));
+    c.key(with(KeyCode::Char('w'), KeyModifiers::CONTROL));
+    assert_eq!(c.text(), "see it  now", "the word before it stays");
+    c.paste_marked("three\nfour");
+    c.key(key(KeyCode::Backspace));
+    c.key(key(KeyCode::Left));
+    c.key(key(KeyCode::Delete));
+    assert_eq!(c.text(), "see it  now");
+}
+
+#[test]
+fn an_edit_is_undone_a_word_or_a_deletion_at_a_time() {
+    let mut c = Composer::default();
+    let undo = || with(KeyCode::Char('7'), KeyModifiers::CONTROL);
+    typed(&mut c, "run the tests");
+    c.key(with(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    assert_eq!(c.text(), "");
+    c.key(undo());
+    assert_eq!(c.text(), "run the tests", "what Ctrl-U cleared comes back");
+    typed(&mut c, "!");
+    assert_eq!(c.text(), "run the tests!", "with the cursor where it was");
+    c.key(undo());
+    c.key(undo());
+    assert_eq!(c.text(), "run the", "then what was typed, by word");
+    c.paste_marked("one\ntwo");
+    c.key(key(KeyCode::Backspace));
+    c.key(key(KeyCode::Backspace));
+    c.key(undo());
+    let sent = c.key(key(KeyCode::Enter)).expect("sent text");
+    assert_eq!(c.take_attached(&sent).0, "run the one\ntwo");
+    // What was sent is not brought back: ↑ does that.
+    c.key(undo());
+    assert_eq!(c.text(), "");
 }
 
 #[test]
@@ -282,7 +338,7 @@ fn a_paste_mark_replaces_the_selection_with_one_space_around_it() {
         c.key(with(KeyCode::Right, KeyModifiers::SHIFT));
     }
     c.paste_marked("long text");
-    assert_eq!(c.text(), "foo [Paste] baz");
+    assert_eq!(c.text(), "foo [Paste: 9 characters] baz");
 }
 
 #[test]
@@ -292,6 +348,6 @@ fn a_path_turned_into_its_mark_ends_the_selection() {
     c.key(with(KeyCode::Left, KeyModifiers::SHIFT));
     let resolve = |word: &str| word.contains('/').then(|| Dropped::File(word.into()));
     c.adopt(&resolve, &|path| path.to_path_buf());
-    c.key(key(KeyCode::Backspace));
-    assert_eq!(c.text(), "see [file: a.txt");
+    typed(&mut c, "!");
+    assert_eq!(c.text(), "see [file: a.txt]!");
 }

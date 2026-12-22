@@ -136,7 +136,7 @@ fn core_7_3_3_inputs_hold_only_the_properties_the_specification_defines() {
     let patch = "*** Begin Patch\n*** Add File: made.md\n+new\n*** End Patch";
     let model = Model::start(vec![
         bash("echo one"),
-        Reply::call("apply_patch", json!({ "source": patch })),
+        Reply::call("apply_patch", json!({ "input": patch })),
         Reply::call("bash", json!({"mcp": {}})),
         Reply::done("Done."),
     ]);

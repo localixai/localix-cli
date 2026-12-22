@@ -56,11 +56,12 @@ fn here_lists_this_workspace_newest_first_without_agents() {
         parent: parent.map(str::to_string),
         ..Session::default()
     };
+    // As the store lists them.
     let list = vec![
-        at("old", "/work", 1, None),
         at("elsewhere", "/other", 5, None),
         at("agent", "/work", 4, Some("old")),
         at("new", "/work", 3, None),
+        at("old", "/work", 1, None),
     ];
     let ids: Vec<String> = here(list, "/work").into_iter().map(|s| s.id).collect();
     // `resume` with no id goes on from the first.

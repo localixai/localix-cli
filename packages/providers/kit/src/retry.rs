@@ -1,17 +1,21 @@
 //! A request asked again when the answer says a moment's wait may mend it: at most [`ATTEMPTS`]
-//! times, the pause doubling between them. Which answers those are is the caller's to say
-//! ([`TRANSIENT`] for the statuses every host means so); a request that went out and got no whole
-//! answer (`HttpError::Unanswered`) may have been acted on and billed, and is sent again only as
-//! the caller's [`Resend`] says.
+//! times, the pause doubling between them to half a minute, over two minutes in all: a provider's
+//! bad spell lasts that long, and a task given up in it is lost whole. Which answers those are is
+//! the caller's to say ([`crate::failure::refused`] for a host called with a key); a request that
+//! went out and got no whole answer (`HttpError::Unanswered`) may have been acted on and billed,
+//! and is sent again only as often as the caller says.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::waiting::Wait;
 
 /// Attempts at most, the first among them.
-const ATTEMPTS: u32 = 3;
+const ATTEMPTS: u32 = 10;
 /// The first pause; each next one is twice as long.
 pub const PAUSE: Duration = Duration::from_millis(800);
-/// Statuses a moment's wait may mend on any host: a timeout, an upstream gone or overloaded.
-pub const TRANSIENT: [u16; 6] = [408, 500, 502, 503, 504, 529];
+/// How often a reply that broke off is asked for again: what was written of it is billed, and
+/// nothing of it was acted on, where a task given up for it is lost with all it cost.
+pub const RESENDS: u32 = 3;
 
 /// What one attempt came to.
 pub enum Attempt<T, E> {
@@ -22,66 +26,61 @@ pub enum Attempt<T, E> {
     /// The same, after the wait the host asked for (`Retry-After`), when it is longer than the
     /// pause; never past the deadline.
     After(E, Duration),
-    /// The request went out and no whole answer came back: sent again as [`Resend`] says.
+    /// The request went out and no whole answer came back: sent again a few times at most.
     Unanswered(E),
 }
 
-/// Whether a request that went out unanswered is sent again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Resend {
-    /// Never: what it cost would be paid twice.
-    Never,
-    /// Once more at most, as another attempt.
-    Once,
-}
-
-/// `attempt` until it is done, or its last failure after [`ATTEMPTS`]; `pause` before the second.
-/// No pause is slept past `until`: the failure is returned instead.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a backoff between attempts, which no event ends sooner"
-)]
-pub fn retried<T, E>(
-    pause: Duration,
-    until: Option<Instant>,
-    mut resend: Resend,
-    mut attempt: impl FnMut() -> Attempt<T, E>,
-) -> Result<T, E> {
-    let mut wait = pause;
-    let mut made = 0;
-    loop {
-        made += 1;
-        let error = match (attempt(), resend) {
-            (Attempt::Done(result), _) => return result,
-            (Attempt::Again(error), _) => error,
-            // A wait past a minute is a limit of hours: said at once, not slept through.
-            (Attempt::After(error, asked), _) if asked > LONGEST => return Err(error),
-            (Attempt::After(error, asked), _) => {
-                wait = wait.max(asked);
-                error
-            }
-            (Attempt::Unanswered(error), Resend::Never) => return Err(error),
-            // Sent again as any attempt is, after the pause; the next one is not.
-            (Attempt::Unanswered(error), Resend::Once) => {
-                resend = Resend::Never;
-                error
-            }
-        };
-        if made == ATTEMPTS || until.is_some_and(|at| Instant::now() + wait >= at) {
-            return Err(error);
+impl<T, E> Attempt<T, E> {
+    /// The same, its failure said as `said` puts it.
+    #[must_use]
+    pub fn map_err<F>(self, said: impl FnOnce(E) -> F) -> Attempt<T, F> {
+        match self {
+            Self::Done(result) => Attempt::Done(result.map_err(said)),
+            Self::Again(error) => Attempt::Again(said(error)),
+            Self::After(error, wait) => Attempt::After(said(error), wait),
+            Self::Unanswered(error) => Attempt::Unanswered(said(error)),
         }
-        std::thread::sleep(wait);
-        wait = grown(wait);
     }
 }
 
-/// The longest wait a host's `Retry-After` is kept to: a longer one is a limit of hours, better
-/// said at once than slept through.
-const LONGEST: Duration = Duration::from_secs(60);
+/// `attempt` until it is done, or its last failure after [`ATTEMPTS`]; `pause` before the second.
+/// One that went out unanswered is sent again `resends` times at most. No pause runs past what
+/// `wait` allows: the failure is returned instead.
+pub fn retried<T, E: std::fmt::Display>(
+    mut pause: Duration,
+    wait: Wait<'_>,
+    mut resends: u32,
+    mut attempt: impl FnMut() -> Attempt<T, E>,
+) -> Result<T, E> {
+    let mut made = 0;
+    loop {
+        made += 1;
+        let (error, asked) = match attempt() {
+            Attempt::Done(result) => return result,
+            Attempt::Again(error) => (error, Duration::ZERO),
+            // A limit of hours: said at once, not waited through.
+            Attempt::After(error, asked) if asked > LONGEST => return Err(error),
+            Attempt::After(error, asked) => (error, asked),
+            Attempt::Unanswered(error) if resends == 0 => return Err(error),
+            Attempt::Unanswered(error) => {
+                resends -= 1;
+                (error, Duration::ZERO)
+            }
+        };
+        if made == ATTEMPTS || !wait.pause(pause.max(asked), &error) {
+            return Err(error);
+        }
+        pause = grown(pause);
+    }
+}
 
-/// The pause after `wait`: twice it, never past a minute.
-fn grown(wait: Duration) -> Duration {
-    wait.saturating_mul(2).min(LONGEST)
+/// The longest wait a host's `Retry-After` is kept to: minutes are cheaper than a task given up,
+/// and whoever waits is told how long; a longer one is a limit of hours, better said at once.
+const LONGEST: Duration = Duration::from_secs(300);
+
+/// The pause after `pause`: twice it, never past half a minute.
+fn grown(pause: Duration) -> Duration {
+    pause.saturating_mul(2).min(Duration::from_secs(30))
 }
 
 /// A `Retry-After` header's wait, in seconds (a date is not read).

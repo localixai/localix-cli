@@ -1,12 +1,16 @@
 //! What the model providers share, so a new provider is mostly its wire format: an HTTP client on
 //! the OS's own TLS ([`http`]), the pieces of an OAuth sign-in ([`oauth`], [`loopback`] and its
-//! pages), private credential files ([`store`]), server-sent events ([`sse`]), a streamed reply's text as it arrives ([`reading`]), a call the output
-//! limit cut off ([`cut`]), when a request is asked again ([`retry`]), a host's failure
-//! ([`failure`]) and the prompt cache's key ([`cache`]). It implements no port and knows no provider.
+//! pages), private credential files ([`store`]), a reply asked for and judged ([`asking`]),
+//! server-sent events ([`sse`]), a streamed reply's text as it arrives ([`reading`]), a call the
+//! output limit cut off ([`cut`]), when a request is asked again ([`retry`]), a host's failure
+//! ([`failure`]) and the prompt cache's key ([`cache`]). It implements no port and knows no
+//! provider.
 
 // S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
 #![forbid(unsafe_code)]
 
+pub mod arguments;
+pub mod asking;
 pub mod cache;
 pub mod cut;
 pub mod exchange;
@@ -19,6 +23,8 @@ pub mod reading;
 pub mod retry;
 pub mod sse;
 pub mod store;
+pub mod waiting;
+pub mod window;
 
 /// The app calling a provider: how it is named in requests and on the sign-in page, and the
 /// folder its credentials are saved in.

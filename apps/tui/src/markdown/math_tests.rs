@@ -178,6 +178,7 @@ fn nesting_without_end_is_read_in_the_time_its_length_takes() {
     for source in &deep {
         let _ = rows(source);
     }
-    // Linear: about a second in a debug build; a quadratic walk would take minutes.
-    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+    // Linear: about a second in a debug build, several on a busy machine or one that counts the
+    // lines run; a quadratic walk would take minutes.
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
 }

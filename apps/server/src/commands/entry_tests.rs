@@ -51,3 +51,16 @@ fn mode_commands_switch_and_list() {
     assert_eq!(entry("/plan"), Some(Entry::Unknown("plan".into())));
     assert_eq!(entry("/exit now"), Some(Entry::Unknown("exit now".into())));
 }
+
+#[test]
+fn the_helps_columns_stay_apart() {
+    // The bug: `Shift+Left, Right select` ran the keys into what they do.
+    let rows = HELP.lines().skip(1).filter(|row| row.starts_with("  "));
+    for row in rows {
+        assert!(
+            row.get(..20).is_some_and(|keys| keys.ends_with("  ")),
+            "{row}"
+        );
+    }
+    assert!(HELP.contains("\n\nKeys\n"), "a blank row between the lists");
+}

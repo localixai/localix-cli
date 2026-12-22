@@ -27,7 +27,7 @@ fn a_text_tool_offered_as_a_function_takes_its_text_in_one_string_argument() {
 #[test]
 fn a_function_call_of_a_text_tool_is_unwrapped_to_its_text_and_wrapped_again_to_go_back() {
     let text = Input::Text("start: /.+/".into());
-    let wire = json!({"source": "return 1"});
+    let wire = json!({"input": "return 1"});
     assert_eq!(text.from_function(wire.clone()), json!("return 1"));
     assert_eq!(text.to_function(&json!("return 1")), wire);
     // What is not that shape stays as it is: the tool says what is wrong with it.
@@ -44,14 +44,46 @@ fn a_call_is_readable_when_its_arguments_have_the_shape_the_input_takes() {
     assert!(Input::Json(json!({})).accepts(&json!({"a": 1})));
     assert!(!Input::Json(json!({})).accepts(&json!("text")));
     assert!(Input::Text("start: /.+/".into()).accepts(&json!("text")));
-    assert!(!Input::Text("start: /.+/".into()).accepts(&json!({"source": "x"})));
+    assert!(!Input::Text("start: /.+/".into()).accepts(&json!({"input": "x"})));
 }
 
 #[test]
 fn a_text_tools_text_is_taken_whatever_else_the_model_wrote_beside_it() {
     let text = Input::Text("start: /.+/".into());
-    let beside = json!({"description": "Write the modules", "source": "return 1"});
+    let beside = json!({"description": "Write the modules", "input": "return 1"});
     assert_eq!(text.from_function(beside), json!("return 1"));
-    let not_text = json!({"description": "Write the modules", "source": 1});
+    let not_text = json!({"description": "Write the modules", "input": 1});
     assert_eq!(text.from_function(not_text.clone()), not_text);
+}
+
+#[test]
+fn a_text_tools_text_is_taken_from_whatever_argument_the_model_put_it_in() {
+    // Models learnt the patch tool under other names of its argument (`patch`, `source`): refused,
+    // the whole patch is written again.
+    let text = Input::Text("start: /.+/".into());
+    for name in ["patch", "source", "text"] {
+        assert_eq!(
+            text.from_function(json!({name: "return 1"})),
+            json!("return 1")
+        );
+    }
+    let two = json!({"patch": "return 1", "note": "why"});
+    assert_eq!(
+        text.from_function(two.clone()),
+        two,
+        "which is the text is not known"
+    );
+}
+
+#[test]
+fn arguments_that_are_no_object_never_go_back_to_a_host_as_they_are() {
+    // A host reads every call's arguments again with each request, and refuses the whole
+    // conversation for one that is not an object: the task would end there.
+    let json_tool = Input::Json(json!({}));
+    assert_eq!(
+        json_tool.to_function(&json!("{\"command\": \"ls")),
+        json!({})
+    );
+    let text = Input::Text("start: /.+/".into());
+    assert_eq!(text.to_function(&json!([1])), json!({}));
 }

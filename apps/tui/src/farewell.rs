@@ -1,5 +1,5 @@
-//! What is said under the history when the person leaves: usage and how to resume.
-//! Only sessions that have a task are worth resuming, so an empty one says nothing.
+//! What is said under the history when the person leaves: usage and how to resume. Only sessions
+//! that have a task are worth resuming, so an empty one says nothing.
 
 use ratatui::text::{Line, Span};
 

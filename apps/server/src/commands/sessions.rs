@@ -107,10 +107,10 @@ fn first_task(session: &Session) -> String {
     clipped(&printable(&one_line(first)), TASK_CHARS)
 }
 
-/// The sessions of `list` that ran in `dir`, newest first, without the agents'.
+/// The sessions of `list` that ran in `dir`, in its order (the store's: newest first), without
+/// the agents'.
 pub(crate) fn here(mut list: Vec<Session>, dir: &str) -> Vec<Session> {
     list.retain(|session| session.workspace == dir && !session.is_agent());
-    list.sort_by_key(|session| std::cmp::Reverse(session.updated));
     list
 }
 

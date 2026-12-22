@@ -260,7 +260,7 @@ fn a_text_tool_is_called_with_its_text_and_a_json_tool_refuses_text() {
             ToolCall {
                 id: "o".into(),
                 name: "script".into(),
-                arguments: json!({"source": "return 1"}),
+                arguments: json!({"input": "return 1"}),
             },
         ]),
         turn(vec![ToolCall {

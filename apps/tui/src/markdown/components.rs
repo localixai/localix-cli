@@ -8,6 +8,7 @@ use ratatui::text::Line;
 
 use super::inline::{self, Lines};
 use super::{Renderer, Start, Under};
+use crate::printable::{is_printable, printable};
 use crate::widgets::{self, Widgets};
 
 type Rows = Vec<Line<'static>>;
@@ -41,7 +42,13 @@ impl Renderer<'_> {
         };
         let rows = widgets::component(node, room, w);
         let drew = !rows.is_empty();
-        for row in rows {
+        for mut row in rows {
+            // A label or a value is the model's text too: made safe here, for every component.
+            for span in &mut row.spans {
+                if !is_printable(&span.content) {
+                    span.content = printable(&span.content).into();
+                }
+            }
             self.exact(row);
         }
         if drew && self.held.is_none() {

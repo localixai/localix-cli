@@ -17,6 +17,8 @@ pub(crate) struct Views {
     pub focus: Option<Chosen>,
     /// The view changed: the screen is cleared before the next frame.
     pub replay: bool,
+    /// And its transcript is drawn again for that frame.
+    pub stale: bool,
 }
 
 impl Default for Views {
@@ -28,6 +30,7 @@ impl Default for Views {
             shown: String::new(),
             focus: None,
             replay: false,
+            stale: false,
         }
     }
 }
@@ -69,6 +72,8 @@ pub(crate) struct SessionView {
     pub turn: Option<Instant>,
     /// What the model says of its reasoning, while it thinks (`thought.rs`).
     pub thinking: Option<super::thought::Thought>,
+    /// Why its model could not be asked, and when it is asked again.
+    pub waits: Option<(String, Instant)>,
     /// The answer the model is writing, while it does (`writing.rs`).
     pub writing: Option<super::answer::Answer>,
     /// The last answer, while the person works the controls it ended with (`answer/worked.rs`).
@@ -111,6 +116,7 @@ impl SessionView {
     pub(crate) fn started(&mut self, goal: &str, now: Instant) -> Option<()> {
         self.busy = Some(now);
         self.state = AgentState::Working;
+        self.waits = None;
         if let Some(lane) = &mut self.lane {
             lane.stopping = false;
         }

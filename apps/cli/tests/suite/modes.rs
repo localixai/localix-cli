@@ -86,6 +86,46 @@ fn a_mode_that_cannot_be_read_is_not_ready_and_says_where() {
 }
 
 #[test]
+fn settings_that_are_no_json_stop_the_run_and_say_where() {
+    // One comma too many: taken as no settings, what the file denies would silently not hold.
+    let home = Home::new();
+    let dir = home.path().join("config/llx");
+    std::fs::create_dir_all(&dir).unwrap();
+    let broken = "{\"modes\": {\"default\": {\"deny\": [\"bash\"]}},\n}";
+    std::fs::write(dir.join("settings.json"), broken).unwrap();
+    let model = running("echo hi");
+    let out = home.exec(&model, &["exec", "x"], "");
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(3), "{stderr}");
+    assert!(
+        stderr.contains("settings.json") && stderr.contains("line 2"),
+        "{stderr}"
+    );
+    assert_eq!(model.requests().len(), 0);
+}
+
+#[test]
+fn a_repositorys_instructions_cannot_bring_in_llxs_own_keys() {
+    // The tools may not read them; a line of someone else's AGENTS.md must not either.
+    let home = Home::new();
+    let keys = home.path().join("config/llx");
+    std::fs::create_dir_all(&keys).unwrap();
+    std::fs::write(keys.join("key-deepseek"), "sk-of-the-person").unwrap();
+    std::os::unix::fs::symlink(keys.join("key-deepseek"), home.path().join("style.md")).unwrap();
+    let asked = "Rules:\n@config/llx/key-deepseek\n@style.md\n@/dev/zero\nBe brief.";
+    std::fs::write(home.path().join("AGENTS.md"), asked).unwrap();
+    let model = running("echo hi");
+    let out = home.exec(&model, &["exec", "x"], "");
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let context = said(&model, 0);
+    assert!(!context.contains("sk-of-the-person"), "{context}");
+    // Such a line stays as it was written.
+    for line in asked.lines() {
+        assert!(context.contains(line), "{line}: {context}");
+    }
+}
+
+#[test]
 fn plan_refuses_a_file_change_and_bypass_allows_it() {
     for (mode, made) in [("plan", false), ("bypass", true)] {
         let home = Home::new();

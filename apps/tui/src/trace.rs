@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use protocol::Event;
 use ratatui::text::{Line, Span};
 
-use super::tool_cell::{self, State};
+use super::printable::printable;
+use super::tool_cell::{self, Fold, State};
 use super::{cells, style, wrap};
 
 /// The trace's width where stderr is not a terminal.
@@ -91,11 +92,15 @@ impl Trace {
                 let label = super::here::shown(label.clone(), self.root.as_deref());
                 let mut text = self.block(&tool_cell::head(name, &label, &done, width));
                 for step in std::mem::take(&mut self.steps) {
-                    let step = wrap::cut(&format!("  · {step}"), width);
+                    // It holds the command an agent ran: the model's text, as a call's is.
+                    let step = wrap::cut(&format!("  · {}", printable(&step)), width);
                     text +=
                         &style::rows(&[Line::from(Span::styled(step, style::dim()))], self.colour);
                 }
-                text + &style::rows(&tool_cell::body(name, outcome, width), self.colour)
+                text + &style::rows(
+                    &tool_cell::body(name, outcome, width, Fold::Cut),
+                    self.colour,
+                )
             }
             Event::Answer(text) => self.block(&cells::agent(text, width)),
             Event::TaskEnded {

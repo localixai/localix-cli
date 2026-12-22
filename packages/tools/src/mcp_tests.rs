@@ -17,6 +17,7 @@ use crate::workspace::Workspace;
 pub(super) const SERVER: &str = r#"
 echo launch >> "${COUNT:-/dev/null}" 2>/dev/null
 page=0
+[ "$MODE" = nolisten ] && trap 'echo term >> "$ENDED"; exit 0' TERM
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "${LOG:-/dev/null}"
   id=$(printf '%s\n' "$line" | grep -o '"id":[0-9]*' | head -n 1 | cut -d: -f2)
@@ -45,9 +46,7 @@ while IFS= read -r line; do
           printf '%s\n' '{"jsonrpc":"2.0","id":"p","method":"ping"}'
           IFS= read -r pong
           printf '%s\n' "$pong" >> "$ENDED" ;;
-        nolisten)
-          trap 'echo term >> "$ENDED"; exit 0' TERM
-          while :; do sleep 0.05; done ;;
+        nolisten) while :; do sleep 0.05; done ;;
         flood)
           n=0
           while [ $n -lt 4000 ]; do

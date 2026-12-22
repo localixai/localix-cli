@@ -109,11 +109,8 @@ fn any_other_model_is_offered_the_patch_as_a_function_with_one_string_argument()
     let body = sent(Texts::Functions);
     let patch = &body["tools"][0];
     assert_eq!(patch["type"], "function");
-    assert_eq!(patch["parameters"]["required"], json!(["source"]));
-    assert_eq!(
-        patch["parameters"]["properties"]["source"]["type"],
-        "string"
-    );
+    assert_eq!(patch["parameters"]["required"], json!(["input"]));
+    assert_eq!(patch["parameters"]["properties"]["input"]["type"], "string");
 }
 
 #[test]
@@ -139,7 +136,7 @@ fn an_earlier_patch_and_its_answer_go_back_as_custom_items_only_when_offered_so(
     let input = body["input"].as_array().unwrap();
     let arguments: Value = serde_json::from_str(input[1]["arguments"].as_str().unwrap()).unwrap();
     assert_eq!(input[1]["type"], "function_call");
-    assert_eq!(arguments, json!({"source": PATCH}));
+    assert_eq!(arguments, json!({"input": PATCH}));
     assert_eq!(input[3]["type"], "function_call_output");
 }
 
@@ -165,10 +162,10 @@ fn a_function_call_of_a_patch_is_taken_as_its_text() {
     };
     assert_eq!(
         offer
-            .incoming(call("apply_patch", json!({"source": PATCH})))
+            .incoming(call("apply_patch", json!({"input": PATCH})))
             .arguments,
         json!(PATCH)
     );
-    let read = json!({"source": "kept"});
+    let read = json!({"input": "kept"});
     assert_eq!(offer.incoming(call("read", read.clone())).arguments, read);
 }

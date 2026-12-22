@@ -334,3 +334,29 @@ fn a_preview_cannot_redraw_the_screen_and_a_long_one_is_cut() {
     );
     assert!(screen.contains("11 more lines"), "{screen}");
 }
+
+#[test]
+fn code_in_a_question_is_drawn_as_code_not_in_backticks() {
+    let now = Instant::now();
+    let mut app = App::new(70, 30, vec![]);
+    let mut question = asked(&["Fix", "Leave"], false);
+    question.text = "Change `add`?".into();
+    question.choices[0].description = "Change `add` and `sub`.".into();
+    question.choices[1].description = "A lone ` stays.".into();
+    let ask = Asked::Question {
+        question,
+        at: 0,
+        of: 1,
+        headers: vec![],
+    };
+    app.asked(1, "", ask, now);
+    insta::assert_snapshot!(live_area(&app, now), @"
+    • Change add?
+
+    ❯ 1. Fix    Change add and sub.
+      2. Leave  A lone ` stays.
+      3. Something else: type it
+
+      enter select · esc skip
+    ");
+}

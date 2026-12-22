@@ -1,9 +1,9 @@
 //! The sign-ins under way on a connection (`auth/login`, v1's `authenticate`): a browser's, or a
 //! form asking for a key. Each is held by a number of its own, with the request it answers, until
-//! it ends. A cancel and the sign-in's
-//! keeping of the key it got exclude each other on one lock (R7): a cancel that comes first signs
-//! nothing in, and one that comes once the key is being kept lets the sign-in answer as it ends.
-//! A sign-in still held when the connection goes is abandoned and its thread joined (R8).
+//! it ends. A cancel and the sign-in's keeping of the key it got exclude each other on one lock
+//! (R7): a cancel that comes first signs nothing in, and one that comes once the key is being kept
+//! lets the sign-in answer as it ends. A sign-in still held when the connection goes is abandoned
+//! and its thread joined (R8).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};

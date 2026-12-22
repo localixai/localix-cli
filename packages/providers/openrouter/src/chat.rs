@@ -1,17 +1,21 @@
 //! The chat port over OpenAI's chat completions, with tool calling: OpenRouter's models, and any
-//! provider's that speaks the same wire. OpenRouter takes its own `reasoning` object, a usage
-//! report with the cost, a session per conversation and prompt-cache marks for the models that
-//! take them, and streams its reply; the others take `reasoning_effort`, and OpenAI's own API a
-//! prompt cache's key per conversation and its own name for the output limit.
+//! provider's that speaks the same wire, each reply streamed. OpenRouter takes its own
+//! `reasoning` object, a usage report with the cost, a session per conversation and prompt-cache
+//! marks for the models that take them; the others take `reasoning_effort` and say their usage
+//! in the stream, and OpenAI's own API a prompt cache's key per conversation and its own name
+//! for the output limit.
 
 use contracts::catalog::Selection;
-use contracts::chat::{Calling, Chat, ChatError, Completion, Ending, Message, Request, ToolCall};
-use contracts::tool::{Image, Input, ToolSpec};
+use contracts::chat::{Calling, Chat, ChatError, Completion, Ending, Message, Request};
+use contracts::tool::{Image, ToolSpec};
 use serde_json::{Value, json};
 
 use provider_kit::failure::ApiError;
 use provider_kit::reading::{Piece, Reading};
+use provider_kit::waiting::Wait;
+use provider_kit::window::room;
 
+use crate::calls::{arrived, read_call};
 use crate::client::{OpenRouter, Wire};
 use crate::level::{self, Switch};
 
@@ -41,43 +45,37 @@ impl Chat for ChatModel {
             Piece::Again => request.words.again(),
         };
         let mut reading = Reading::new(crate::stream::text, &shown);
+        let unwanted = || request.words.unwanted();
+        let pausing = |why: &str, pause| {
+            request
+                .words
+                .waits(&format!("{} {why}", self.client.name), pause)
+        };
+        let wait = Wait {
+            until: request.deadline,
+            unwanted: Some(&unwanted),
+            pausing: Some(&pausing),
+        };
         let (value, millis) = self
             .client
-            .asked("/chat/completions", body, request.deadline, &mut reading)
-            .map_err(|error| match error {
-                ApiError::Invalid(message) => ChatError::Invalid(message),
-                other @ (ApiError::Auth(_) | ApiError::Http(..) | ApiError::Network(_)) => {
-                    ChatError::Unavailable(format!("{} {other}", self.client.name))
+            .asked("/chat/completions", body, wait, &mut reading)
+            .map_err(|error| {
+                let said = format!("{} {error}", self.client.name);
+                match error {
+                    ApiError::Invalid(message) => ChatError::Invalid(message),
+                    ApiError::Http(..) if error.too_long() => ChatError::TooLong(said),
+                    ApiError::Auth(_) | ApiError::Http(..) | ApiError::Network(_) => {
+                        ChatError::Unavailable(said)
+                    }
                 }
             })?;
-        Ok(arrived(read(&value, model, millis)?, request.tools))
+        let completion = read(&value, model, millis)?;
+        Ok(arrived(
+            completion,
+            request.tools,
+            request.conversation.len(),
+        ))
     }
-}
-
-/// A reply's calls as the agent takes them. The last of a reply the output limit cut off keeps
-/// what it wrote when its tool takes text (`apply_patch` writes the files that are whole, B7); any
-/// other stays the raw text it is, and is not run.
-fn arrived(mut completion: Completion, tools: &[ToolSpec]) -> Completion {
-    if completion.ending == Ending::Cut
-        && let Some(call) = completion.calls.last_mut()
-        && let Value::String(raw) = &call.arguments
-        && (tools.iter()).any(|spec| spec.name == call.name && matches!(spec.input, Input::Text(_)))
-        && let Some(closed) = provider_kit::cut::closed(raw)
-    {
-        call.arguments = closed;
-    }
-    completion.calls = (completion.calls.into_iter())
-        .map(|call| incoming(call, tools))
-        .collect();
-    completion
-}
-
-/// A call the model made, as the agent takes it: a patch's text taken out of its one argument.
-fn incoming(mut call: ToolCall, tools: &[ToolSpec]) -> ToolCall {
-    if let Some(spec) = tools.iter().find(|spec| spec.name == call.name) {
-        call.arguments = spec.input.from_function(call.arguments);
-    }
-    call
 }
 
 /// The completion in a reply: its text, its calls, the reasoning that goes back with it, and the
@@ -151,7 +149,7 @@ fn body(host: Wire, selection: &Selection, request: &Request, switch: Switch) ->
         Wire::OpenAi => "max_completion_tokens",
         Wire::OpenRouter | Wire::Plain | Wire::Local => "max_tokens",
     };
-    let mut body = json!({"model": model, cap: limit});
+    let mut body = json!({"model": model});
     // Only a model that takes levels is sent one: another may refuse the field.
     let levels = !selection.model().efforts.is_empty();
     // A plain host serving such a model (a proxy, a router) takes the marks as OpenRouter does;
@@ -175,12 +173,12 @@ fn body(host: Wire, selection: &Selection, request: &Request, switch: Switch) ->
             }
         }
     }
-    // Streamed: a reply the output limit cuts off keeps what its last call wrote (B7). A local
-    // host says its usage only in a stream asked for it.
-    if matches!(host, Wire::OpenRouter | Wire::Local) {
-        body["stream"] = json!(true);
-    }
-    if host == Wire::Local {
+    // Streamed on every host: a reply the output limit cuts off keeps what its last call wrote
+    // (B7), and a long one is waited for while it keeps arriving, where one sent whole is silent
+    // until it is ready and given up as a dead connection is. OpenRouter reports the usage as
+    // its own field asks; any other host says it only in a stream asked for it.
+    body["stream"] = json!(true);
+    if host != Wire::OpenRouter {
         body["stream_options"] = json!({"include_usage": true});
     }
     // OpenAI routes by the key: one per conversation sends its requests to where its own start
@@ -204,6 +202,7 @@ fn body(host: Wire, selection: &Selection, request: &Request, switch: Switch) ->
         // The agent runs together only the calls whose tools allow it, the rest in order.
         body["parallel_tool_calls"] = json!(true);
     }
+    body[cap] = json!(limit.min(room(selection.model().context, &body)));
     body
 }
 
@@ -233,7 +232,8 @@ fn wire(message: &Message, model: &str, tools: &[ToolSpec]) -> Value {
                         // A patch's text goes back in the one argument it was offered with.
                         let arguments = match tools.iter().find(|spec| spec.name == call.name) {
                             Some(spec) => spec.input.to_function(&call.arguments),
-                            None => call.arguments.clone(),
+                            None if call.arguments.is_object() => call.arguments.clone(),
+                            None => json!({}),
                         };
                         json!({"id": call.id, "type": "function", "function": {
                             "name": call.name, "arguments": arguments.to_string()}})
@@ -275,8 +275,9 @@ fn function(spec: &ToolSpec) -> Value {
         "name": spec.name, "description": spec.description, "parameters": spec.input.schema()}})
 }
 
-/// The conversation with prompt-cache breakpoints on the system prompt, the context after it and
-/// the newest message, so each turn re-reads only what was added since the last one.
+/// The conversation with prompt-cache breakpoints on the system prompt, the context after it, the
+/// message the request before ended with (where its prompt was written, found however many calls
+/// the turn since made) and the newest one, so each turn re-reads only what was added since.
 fn cached(mut messages: Vec<Value>) -> Vec<Value> {
     let mark = |message: &mut Value| {
         let content = &mut message["content"];
@@ -301,24 +302,19 @@ fn cached(mut messages: Vec<Value>) -> Vec<Value> {
     {
         mark(context);
     }
+    let answered = messages.iter().rposition(|m| m["role"] == "assistant");
+    if let Some(before) = answered
+        .and_then(|at| at.checked_sub(1))
+        .filter(|at| *at > 1)
+    {
+        mark(&mut messages[before]);
+    }
     if messages.len() > 1
         && let Some(last) = messages.last_mut()
     {
         mark(last);
     }
     messages
-}
-
-fn read_call(call: &Value) -> Option<ToolCall> {
-    let function = call.get("function")?;
-    let raw = function["arguments"].as_str().unwrap_or("{}");
-    Some(ToolCall {
-        id: call.get("id")?.as_str()?.to_string(),
-        name: function.get("name")?.as_str()?.to_string(),
-        // Arguments that are not JSON stay as their text: the agent tells the model they were
-        // incomplete instead of running the tool with none.
-        arguments: serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_string())),
-    })
 }
 
 #[cfg(test)]

@@ -15,17 +15,20 @@ pub(crate) const HELP: &str = "Type a task and press Enter; each one goes on fro
   /status           the model, the workspace, the mode, the session
   /help             this help (also /?)
   /exit             quit (also /quit, or Ctrl-D)
+
 Keys
   Shift+Enter       a new line (also Ctrl-J, or a line ending in \\)
-  Up, Down          earlier entries
+  Up/Down           earlier entries
   Tab               complete a command or an @file; keep a message for after the task
   Ctrl-R            the last earlier entry with the words typed before it; again for older
   Ctrl-G            write the entry in $EDITOR
   Ctrl-U            clear the line before the cursor
-  Shift+Left, Right select (with Alt by word, Shift+Home/End to the line's ends)
+  Shift+Left/Right  select (with Alt by word, Shift+Home/End to the line's ends)
+  Ctrl-_            undo the last edit
+  Ctrl-O            open what the commands printed and the model's thinking, or fold them
   Ctrl-Z            suspend llx: `fg` in the shell comes back to it
   Shift+Tab         the next mode (after the task if working)
-  Shift+Up, Down    more or less reasoning, as far as the model takes it
+  Shift+Up/Down     more or less reasoning, as far as the model takes it
   Left              on an empty prompt: the list of sessions, or back to main from an agent
   Down              on an empty prompt: into the list under it (Enter or Right opens, x stops)
   Esc               stop the task (a message typed meanwhile waits for it), or back to main

@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::process::Command;
 
 use super::*;
@@ -21,6 +22,11 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 /// Everything in `dir` committed.
+/// The workspace at `scratch`.
+fn at(scratch: &Scratch) -> Workspace {
+    Workspace::new(scratch.path()).unwrap()
+}
+
 fn commit(dir: &Path) {
     git(dir, &["add", "."]);
     git(
@@ -45,14 +51,14 @@ fn diff_shows_changes_since_the_commit_and_new_files() {
     let Some(scratch) = Scratch::outside_repository() else {
         return;
     };
-    assert!(diff(scratch.path()).starts_with("Not a git repository"));
+    assert!(diff(&at(&scratch)).starts_with("Not a git repository"));
     git(scratch.path(), &["init", "-q"]);
     scratch.file("a.txt", "one\n");
     commit(scratch.path());
-    assert_eq!(diff(scratch.path()), "No changes since the last commit.\n");
+    assert_eq!(diff(&at(&scratch)), "No changes since the last commit.\n");
     scratch.file("a.txt", "two\n");
     scratch.file("b.txt", "new\n");
-    let shown = diff(scratch.path());
+    let shown = diff(&at(&scratch));
     assert!(shown.contains("-one") && shown.contains("+two"), "{shown}");
     assert!(shown.contains("new file (untracked): b.txt"), "{shown}");
 }
@@ -69,16 +75,15 @@ fn diff_before_the_first_commit_has_no_colours() {
     scratch.file("a.txt", "one\n");
     git(scratch.path(), &["add", "."]);
     scratch.file("a.txt", "two\n");
-    let shown = diff(scratch.path());
+    let shown = diff(&at(&scratch));
     assert!(shown.contains("-one") && shown.contains("+two"), "{shown}");
     assert!(!shown.contains('\u{1b}'), "{shown:?}");
 }
 
-/// A git that does not end (here its external diff hangs, as a credential helper or a lock
-/// may) is killed at the wait, and /diff says so instead of waiting with the person.
+/// A git that does not end (here a filter of its hangs, as a credential helper or a lock may) is
+/// killed at the wait, and /diff says so instead of waiting with the person.
 #[test]
 fn diff_says_so_when_git_does_not_end() {
-    use std::os::unix::fs::PermissionsExt as _;
     let Some(scratch) = Scratch::outside_repository() else {
         return;
     };
@@ -86,12 +91,10 @@ fn diff_says_so_when_git_does_not_end() {
     scratch.file("a.txt", "one\n");
     commit(scratch.path());
     scratch.file("a.txt", "two\n");
-    let hang = scratch.file("hang.sh", "#!/bin/sh\nsleep 30\n");
-    std::fs::set_permissions(&hang, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let external = hang.to_string_lossy();
-    git(scratch.path(), &["config", "diff.external", &external]);
+    scratch.file(".gitattributes", "*.txt filter=slow\n");
+    git(scratch.path(), &["config", "filter.slow.clean", "sleep 30"]);
     let started = std::time::Instant::now();
-    let shown = compared(scratch.path(), Duration::from_secs(1));
+    let shown = compared(&at(&scratch), Duration::from_secs(1));
     assert_eq!(shown, "git did not end within 1 s: run git diff instead.\n");
     assert!(started.elapsed() < Duration::from_secs(10), "{shown}");
 }
@@ -133,6 +136,9 @@ fn usage_counts_tokens_with_thousands_separators_as_the_trace_does() {
         // The agent's cost is said once, the time on a line of its own.
         assert_eq!(shown.matches("$0.2500").count(), 1, "{shown}");
         assert!(shown.contains("\ntime       0 min\n"), "{shown}");
+        // One of a thing is said as one.
+        rig.spent.calls = 1;
+        assert!(usage(rig).contains(" · 1 turn · "), "{}", usage(rig));
         0
     });
 }
@@ -152,6 +158,17 @@ fn usage_says_what_the_whole_session_spent_its_earlier_tasks_too() {
             shown.contains("session    24,100 in (21,000 cached) · 1,200 out · $0.0420"),
             "{shown}"
         );
+        0
+    });
+}
+
+#[test]
+fn usage_names_the_session_once() {
+    let replies = vec![crate::testing::says("forty-two")];
+    crate::testing::composed(crate::modes::built("default"), true, replies, |rig| {
+        rig.task("the answer?");
+        let shown = usage(rig);
+        assert_eq!(shown.matches(&rig.session.id).count(), 1, "{shown}");
         0
     });
 }

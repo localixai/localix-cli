@@ -39,9 +39,8 @@ together. Each run copies `project/` into a fresh git repository in a temporary 
 this one) and starts the agent there, every effect allowed:
 
 - llx: `llx exec -y`, with `apply_patch` denied on the tests, `package.json` and `tsconfig.json`,
-  and with its advisor (Jev, ARCHITECTURE.md C9: when the model says it is done, it judges whether
-  the task is, and if not gives it a line to go on with, twice a task at most; it needs an
-  OpenRouter key, `--no-advice` runs without it);
+  and with its advisor (Jev, ARCHITECTURE.md C9: under `--reasoning auto` it picks the level the
+  task is thought about at; it needs an OpenRouter key, `--no-advice` runs without it);
 - Codex: `codex exec --dangerously-bypass-approvals-and-sandbox --ignore-user-config` (the
   person's `config.toml` left out, the sign-in kept). It has no deny rule; the prompt says the
   same to both.
@@ -74,7 +73,8 @@ The task as a whole, from the prompt to the agent's last word:
 - **wall s**: the seconds the task took, split for llx into the model's (`model s`) and the rest
   (`the rest s`: llx and the tools, the commands, `bun test`);
 - **turns**: the model's requests;
-- **Jev**: how often llx's advisor sent the model back to work;
+- **Jev**: how often llx's advisor sent the model back to work (it did until 2026-12-21, and the
+  runs from before keep their count);
 - **cost $**: what the run would cost at the model's price in the catalog (a ChatGPT sign-in pays
   nothing per run, but the price is how runs compare);
 - **cache %**: the share of input tokens read from the prompt cache;

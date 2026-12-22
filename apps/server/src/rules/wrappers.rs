@@ -1,5 +1,6 @@
-//! Wrappers a rule looks through to the command they run: `time`, `timeout`, `env` and the
-//! like, and `sudo` and `doas`, each with the options of its own that come before it.
+//! What a rule looks through to the command that runs: wrappers (`time`, `timeout`, `env` and the
+//! like, and `sudo` and `doas`), each with the options of its own that come before it, and the
+//! words of a control structure or a group.
 
 use super::words::{self, name};
 
@@ -21,6 +22,21 @@ pub(super) fn privileged(command: &str) -> Option<(&str, bool)> {
     Some((skip(after, count), shell))
 }
 
+/// `part` past the words of a control structure or a group that a command stands after (`then`,
+/// `do`, `{`, `!`, `function f {`).
+pub(super) fn grouped(part: &str) -> &str {
+    let mut rest = part.trim();
+    while let Some((word, after)) = words::first(rest) {
+        rest = match word.as_str() {
+            "{" | "!" | "if" | "then" | "elif" | "else" | "while" | "until" | "do" => after,
+            "function" => skip(after, 1),
+            _ => break,
+        }
+        .trim_start();
+    }
+    rest
+}
+
 /// What stands before a command once its wrappers are looked through, for an allow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Before {
@@ -28,8 +44,9 @@ pub(super) enum Before {
     Nothing,
     /// `xargs`, which adds the words it reads to the command.
     Fed,
-    /// An assignment, or an option of `env` (`-C` changes where it runs, `-S` splits a string
-    /// into a command): an allow stops before it.
+    /// An assignment, `exec`, or an option of a wrapper that can do more than run the command
+    /// (`env -C` changes where it runs, `env -S` splits a string into one, `xargs -a` reads a
+    /// file, `time -o` writes one): an allow stops before it.
     Stop,
 }
 
@@ -37,32 +54,29 @@ pub(super) enum Before {
 /// nothing after it is the command itself (`env`).
 pub(super) fn unwrapped(part: &str) -> (String, Before) {
     let mut rest = part.trim();
-    let (mut assigned, mut fed) = (false, false);
+    let (mut stop, mut fed) = (false, false);
     while let Some((word, after)) = words::first(rest) {
         let after = after.trim_start();
         let program = name(&word);
         let count = match program {
             _ if is_assignment(&word) => {
-                assigned = true;
+                stop = true;
                 0
             }
             _ if after.is_empty() => break,
-            "time" | "nohup" | "builtin" | "noglob" => 0,
-            "command" if !after.starts_with("-v") && !after.starts_with("-V") => 0,
-            "xargs" if !after.starts_with('-') => {
-                fed = true;
-                0
-            }
+            "command" if after.starts_with("-v") || after.starts_with("-V") => break,
+            "nohup" | "builtin" | "noglob" => 0,
             "timeout" | "nice" | "stdbuf" => own(program, after).0,
-            "env" => {
-                assigned |= after.starts_with('-');
+            "time" | "command" | "exec" | "env" | "xargs" => {
+                stop |= after.starts_with('-') || program == "exec";
+                fed |= program == "xargs";
                 own(program, after).0
             }
             _ => break,
         };
         rest = skip(after, count);
     }
-    let before = match (assigned, fed) {
+    let before = match (stop, fed) {
         (true, _) => Before::Stop,
         (false, true) => Before::Fed,
         (false, false) => Before::Nothing,
@@ -85,6 +99,26 @@ fn skip(text: &str, count: usize) -> &str {
 fn own(wrapper: &str, after: &str) -> (usize, Vec<String>) {
     let valued: &[&str] = match wrapper {
         "env" => &["-u", "--unset", "-C", "--chdir", "-P"],
+        "exec" => &["-a"],
+        "time" => &["-f", "-o", "--format", "--output"],
+        "xargs" => &[
+            "-a",
+            "-d",
+            "-E",
+            "-I",
+            "-J",
+            "-L",
+            "-n",
+            "-P",
+            "-R",
+            "-S",
+            "-s",
+            "--arg-file",
+            "--delimiter",
+            "--max-args",
+            "--max-procs",
+            "--max-chars",
+        ],
         "sudo" => &[
             "-u", "-g", "-C", "-D", "-h", "-p", "-R", "-T", "-U", "-r", "-t", "-a", "--user",
             "--group", "--chdir", "--host", "--prompt", "--chroot", "--role", "--type",

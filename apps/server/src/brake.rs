@@ -1,14 +1,14 @@
-//! Stopping a task between model turns: when its time is up, when its budget is spent, when the
-//! person stopped it (Ctrl-C), or when no one reads its output any more (noticed on a write: with
-//! `--json`, every event). The chat model is wrapped, so the agent's loop ends the way it ends on
-//! any unreachable model, after the tool call in flight has finished; nothing exits the process
-//! from another thread. (A stopped task's running command is killed by the shell tool itself, and
-//! the gate approves nothing more.)
+//! Stopping a task: when its time is up, when its budget is spent, when the person stopped it
+//! (Esc, Ctrl-C), or when no one reads its output any more (noticed on a write: with `--json`,
+//! every event). The chat model is wrapped, so the agent's loop ends the way it ends on any
+//! unreachable model: before the next request, or in the middle of one, which is given up where it
+//! is ([`Wanted`]); nothing exits the process from another thread. (A stopped task's running
+//! command is killed by the shell tool itself, and the gate approves nothing more.)
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use contracts::chat::{Chat, ChatError, Completion, Request};
+use contracts::chat::{Chat, ChatError, Completion, Request, Words};
 
 use crate::gate::STOPPED;
 use crate::sync::lock;
@@ -107,14 +107,19 @@ impl Armed {
     }
 }
 
-/// Why the brake let no request out, as the model's error.
-fn halted(halt: Halt) -> ChatError {
-    ChatError::Unavailable(match halt {
-        Halt::TimedOut => "the time limit ran out".into(),
-        Halt::OverBudget => "the budget ran out".into(),
-        Halt::Closed => "the output was closed".into(),
-        Halt::Interrupted => STOPPED.into(),
-    })
+/// Why the brake let no request out, or stopped one that had `said` some of its reply, as the
+/// model's error.
+fn halted(halt: Halt, said: String) -> ChatError {
+    let why = match halt {
+        Halt::TimedOut => "the time limit ran out",
+        Halt::OverBudget => "the budget ran out",
+        Halt::Closed => "the output was closed",
+        Halt::Interrupted => STOPPED,
+    };
+    ChatError::Stopped {
+        why: why.into(),
+        said,
+    }
 }
 
 impl<'a> Brake<'a> {
@@ -170,40 +175,93 @@ impl<'a> Brake<'a> {
     }
 }
 
+/// A reply's words, wanted until `stop`: past it, whoever writes them gives the reply up.
+pub(crate) struct Wanted<'a> {
+    words: &'a dyn Words,
+    stop: &'a (dyn Fn() -> bool + Sync),
+    /// The reply's words so far.
+    said: Mutex<String>,
+}
+
+impl<'a> Wanted<'a> {
+    pub(crate) fn new(words: &'a dyn Words, stop: &'a (dyn Fn() -> bool + Sync)) -> Self {
+        Self {
+            words,
+            stop,
+            said: Mutex::default(),
+        }
+    }
+}
+
+impl Words for Wanted<'_> {
+    fn more(&self, text: &str) {
+        lock(&self.said).push_str(text);
+        self.words.more(text);
+    }
+
+    fn thought(&self, text: &str) {
+        self.words.thought(text);
+    }
+
+    fn again(&self) {
+        lock(&self.said).clear();
+        self.words.again();
+    }
+
+    fn waits(&self, why: &str, pause: Duration) {
+        self.words.waits(why, pause);
+    }
+
+    fn unwanted(&self) -> bool {
+        (self.stop)() || self.words.unwanted()
+    }
+}
+
 impl Chat for Brake<'_> {
     fn complete(&self, request: Request) -> Result<Completion, ChatError> {
         // The callbacks run with no lock held (R6).
-        let stop = match ((self.stopped)(), (self.closed)()) {
+        let stop = || match ((self.stopped)(), (self.closed)()) {
             (true, _) => Some(Halt::Interrupted),
             (false, true) => Some(Halt::Closed),
             (false, false) => None,
         };
         let (halt, until) = {
+            let stop = stop();
             let mut armed = lock(&self.armed);
             let halt = stop.or_else(|| armed.due());
             armed.halt = halt.or(armed.halt);
             (halt, armed.deadline)
         };
         if let Some(halt) = halt {
-            return Err(halted(halt));
+            return Err(halted(halt, String::new()));
         }
         // The request is not waited for past the task's time (C2: a value, not a timer).
         let deadline = [request.deadline, until].into_iter().flatten().min();
+        let unwanted = || stop().is_some();
+        let words = Wanted::new(request.words, &unwanted);
         match self.chat.complete(Request {
             deadline,
+            words: &words,
             ..request
         }) {
             Ok(done) => {
                 self.charge(done.usage.cost);
                 Ok(done)
             }
-            // A request the time limit cut off: the task ran out of time, whatever the host's
-            // words for the cut were, and ends so (with the limit named), not as a failure.
+            // A request a stop or the time limit cut off: the task was stopped, or ran out of
+            // time, whatever the host's words for the cut were, and ends so, not as a failure.
             Err(error) => {
-                let due = lock(&self.armed).due();
-                match due {
-                    Some(Halt::TimedOut) => Err(halted(Halt::TimedOut)),
-                    Some(Halt::OverBudget | Halt::Closed | Halt::Interrupted) | None => Err(error),
+                let stop = stop();
+                let halt = {
+                    let mut armed = lock(&self.armed);
+                    armed.halt = stop.or(armed.halt);
+                    stop.or_else(|| armed.due())
+                };
+                match halt {
+                    Some(halt @ (Halt::TimedOut | Halt::Closed | Halt::Interrupted)) => {
+                        Err(halted(halt, lock(&words.said).split_off(0)))
+                    }
+                    Some(Halt::OverBudget) | None => Err(error),
                 }
             }
         }

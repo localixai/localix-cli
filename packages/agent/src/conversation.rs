@@ -64,7 +64,7 @@ impl Conversation {
 
     /// Let go of what earlier turns carried back for a model other than `model` (each value
     /// names its own): no provider sends it to another.
-    pub fn for_model(&mut self, model: &str) {
+    pub(crate) fn for_model(&mut self, model: &str) {
         for at in 0..self.messages.len() {
             if let Some(Message::Assistant { carried, .. }) = self.messages.get_mut(at) {
                 let before = carried.len();
@@ -183,6 +183,15 @@ impl Conversation {
             content: shortened(report),
             failed: false,
         });
+    }
+
+    /// `more` said at the end of the last call's result, which no request has carried yet.
+    pub(crate) fn add_to_result(&mut self, more: &str) {
+        let last = self.messages.len().saturating_sub(1);
+        if let Some(Message::ToolResult { content, .. }) = self.messages.get_mut(last) {
+            content.push_str(more);
+            self.resized(last);
+        }
     }
 
     /// A picture the person attached to their message, named as they named it.

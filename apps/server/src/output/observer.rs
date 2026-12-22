@@ -5,8 +5,9 @@ use agent::observer::Observer;
 use contracts::chat::{Ending, ToolCall, Usage, Words};
 use contracts::tool::{ToolError, ToolOutput, ToolSpec};
 use std::fmt::Write as _;
+use std::time::Duration;
 
-use super::{Output, human, json, logged};
+use super::{Output, Written, human, json, logged};
 use crate::printable;
 use crate::server::label::{doing, label};
 use crate::server::wire;
@@ -143,6 +144,17 @@ impl Words for Output {
     fn again(&self) {
         if let Some(ui) = &self.ui {
             self.written.again(|event| ui.send(event));
+        }
+    }
+
+    fn waits(&self, why: &str, pause: Duration) {
+        logged::waits(&self.who(), why, pause);
+        match &self.ui {
+            Some(ui) => Written::waits(why, pause, |event| ui.send(event)),
+            None => self.note(&format!(
+                "llx: {why}; asked again in {:.0?}\n",
+                pause.max(Duration::from_secs(1))
+            )),
         }
     }
 }

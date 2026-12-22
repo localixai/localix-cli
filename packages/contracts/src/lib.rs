@@ -1,5 +1,5 @@
 //! The contracts every part of llx speaks, and nothing else: no logic, no technology.
-//! - [`advice`]: the advisor port: a decision model's word at a task's edges (C9).
+//! - [`advice`]: the advisor port: a decision model's word as a conversation starts (C9).
 //! - [`chat`]: the chat-model port: a conversation in, the next message out. A provider package
 //!   implements [`chat::Chat`].
 //! - [`catalog`]: what a provider offers: models and the reasoning levels each takes, and a

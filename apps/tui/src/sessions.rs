@@ -205,7 +205,12 @@ impl App {
             out.push(Line::from(spans));
         }
         out.push(Line::default());
-        let hint = "  enter open · x stop · esc back";
+        let chosen = match list.rows.get(list.at) {
+            Some(Row::Live(id)) => self.views.find(id),
+            Some(Row::New | Row::Saved(_)) | None => None,
+        };
+        let runs = chosen.is_some_and(|at| self.views.sessions[at].busy.is_some());
+        let hint = format!("  {}", super::list::session_keys(runs));
         out.push(Line::from(Span::styled(hint, style::dim())));
         out
     }

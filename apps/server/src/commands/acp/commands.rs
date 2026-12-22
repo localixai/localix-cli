@@ -34,7 +34,7 @@ const OFFERED: [(&str, &str, Option<&str>); 5] = [
 
 /// The commands, as `version` shapes them.
 pub(super) fn available(version: Version) -> Value {
-    let commands: Vec<Value> = OFFERED
+    let mut commands: Vec<Value> = OFFERED
         .iter()
         .map(|(name, description, hint)| {
             let mut command = json!({"name":name,"description":description});
@@ -50,7 +50,6 @@ pub(super) fn available(version: Version) -> Value {
             command
         })
         .collect();
-    let mut commands = commands;
     let offered = |name: &str| OFFERED.iter().any(|(offered, ..)| *offered == name);
     let skills = crate::plugins::Plugins::current().map(crate::plugins::Plugins::commands);
     for (name, description) in skills.into_iter().flatten() {
@@ -91,7 +90,7 @@ pub(super) fn run(rig: &mut Rig, text: &str) -> Run {
     }
     match entry(text) {
         Some(Entry::Task(goal)) if goal == extras::INIT => Run::Task(goal),
-        Some(Entry::Diff) => Run::Said(extras::diff(rig.shared.workspace.root())),
+        Some(Entry::Diff) => Run::Said(extras::diff(&rig.shared.workspace)),
         Some(Entry::Usage) => Run::Said(extras::usage(rig)),
         Some(Entry::Status) => Run::Said(crate::commands::repl::status(rig)),
         Some(Entry::Modes) => Run::Said(mode::list(&rig.mode.get(), rig.shared.modes.all())),

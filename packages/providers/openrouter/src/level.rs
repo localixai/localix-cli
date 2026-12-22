@@ -31,8 +31,8 @@ pub enum Switch {
     NamedOrOff(Toggle),
 }
 
-/// An output limit as opencode's and Claude Code's: room for a whole file in one call, and a
-/// bound on a budgeted model's thinking, which OpenRouter sizes from it.
+/// The output limit: room for a whole file in one call, and a bound on a budgeted model's
+/// thinking, which OpenRouter sizes from it.
 pub(crate) fn output(selection: &Selection) -> u64 {
     let most = match selection.effort() {
         Effort::XHigh | Effort::Max | Effort::Ultra => DEEP_OUTPUT,

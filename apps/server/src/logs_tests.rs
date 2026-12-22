@@ -1,3 +1,5 @@
+use std::time::UNIX_EPOCH;
+
 use log::{Level, LevelFilter, Record};
 
 use super::*;

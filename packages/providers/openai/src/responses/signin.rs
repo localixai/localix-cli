@@ -4,10 +4,9 @@
 use std::sync::{Condvar, Mutex};
 use std::time::Instant;
 
-use contracts::chat::ChatError;
 use provider_kit::http::Http;
 
-use crate::auth;
+use crate::auth::{self, NoTokens};
 use crate::tokens::{self, Keep, Tokens};
 
 /// Whether the tokens are refreshed when they are not about to lapse.
@@ -55,7 +54,7 @@ impl SignIn {
         &self,
         renew: Renew,
         deadline: Option<Instant>,
-    ) -> Result<Tokens, ChatError> {
+    ) -> Result<Tokens, NoTokens> {
         let mut state = self.tokens.lock().unwrap_or_else(|p| p.into_inner());
         let mut waited = false;
         while state.refreshing {
@@ -88,7 +87,7 @@ impl SignIn {
         held: &Tokens,
         now: u64,
         deadline: Option<Instant>,
-    ) -> Result<Tokens, ChatError> {
+    ) -> Result<Tokens, NoTokens> {
         if let Some(kept) = self
             .keep
             .load()
@@ -96,8 +95,7 @@ impl SignIn {
         {
             return Ok(kept);
         }
-        let fresh = auth::refresh(self.issuer.as_ref(), held, now, deadline)
-            .map_err(ChatError::Unavailable)?;
+        let fresh = auth::refresh(self.issuer.as_ref(), held, now, deadline)?;
         self.keep.save(&fresh);
         Ok(fresh)
     }

@@ -15,7 +15,7 @@ use super::Registry;
 use super::inbox::AgentInbox;
 use super::kit::{Kit, Tools};
 use super::watch::{Labeled, Watch};
-use crate::brake::{Halt, Limits};
+use crate::brake::{Halt, Limits, Wanted};
 use crate::mode;
 use crate::output::Written;
 use protocol::Event;
@@ -55,12 +55,36 @@ impl Chat for Stoppable<'_> {
         if (self.stop)() {
             return Err(ChatError::Unavailable("the agent was stopped".into()));
         }
-        self.inner.complete(request)
+        let words = Wanted::new(request.words, self.stop);
+        self.inner.complete(Request {
+            words: &words,
+            ..request
+        })
+    }
+}
+
+/// An agent at work, until its work ends, however it ends: one whose thread panics is waited for
+/// no more than one that answered.
+struct Working<'a> {
+    registry: &'a Registry,
+    id: &'a str,
+}
+
+impl Drop for Working<'_> {
+    fn drop(&mut self) {
+        let mut state = self.registry.lock();
+        if let Some(child) = (state.children.iter_mut()).find(|c| c.session.id == self.id) {
+            child.working = false;
+        }
+        drop(state);
+        self.registry.changed.notify_all();
     }
 }
 
 /// Give the agent with session `id` the task `message`, and post its answer.
 pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
+    // Over once the answer is posted: a wait that sees no agent working finds it.
+    let _working = Working { registry, id };
     let taken = {
         let mut state = registry.lock();
         state
@@ -196,7 +220,6 @@ fn keep(
             })
     };
     let Some((session, unread, open)) = recorded else {
-        registry.changed.notify_all();
         return;
     };
     // Its writer held for this write alone (K8): only its parent drives an agent, and its session
@@ -230,14 +253,4 @@ fn keep(
         let came = crate::arrivals::report(&session.name, id, status, &answer);
         registry.queue.post(came);
     }
-    // Working ends after the answer is posted: a wait that sees no agent working finds it.
-    if let Some(child) = registry
-        .lock()
-        .children
-        .iter_mut()
-        .find(|c| c.session.id == id)
-    {
-        child.working = false;
-    }
-    registry.changed.notify_all();
 }

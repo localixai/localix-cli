@@ -19,6 +19,7 @@ use std::sync::OnceLock;
 
 use contracts::catalog::{Effort, ModelEntry};
 use serde_json::Value;
+use serde_json::value::RawValue;
 
 use lines::Entry;
 use provider::Provider;
@@ -57,6 +58,8 @@ pub const MESSAGES: &str = "messages";
 /// Every provider llx knows, by id.
 #[derive(Debug)]
 pub struct Catalog {
+    /// The document a refresh kept, when it came as lines: each provider is read from it.
+    text: String,
     /// Each read the first time it is asked for, when the document came as lines.
     providers: BTreeMap<String, Entry>,
     /// The built-in files it lies over, read the first time a provider it lacks is asked for.
@@ -71,6 +74,7 @@ impl Catalog {
             serde_json::from_str(text).map_err(|error| error.to_string())?;
         let providers = providers.into_iter().map(|(id, p)| (id, Entry::of(p)));
         Ok(Self {
+            text: String::new(),
             providers: providers.collect(),
             under: None,
         })
@@ -79,13 +83,14 @@ impl Catalog {
     /// A document a refresh kept: its lines indexed, no provider read until it is asked for
     /// (`lines`). One in another shape (an earlier llx's, models.dev's own answer) is parsed
     /// whole, which refuses one cut short.
-    pub(crate) fn read(text: &str) -> Result<Self, String> {
-        match lines::index(text) {
+    pub(crate) fn read(text: String) -> Result<Self, String> {
+        match lines::index(&text) {
             Some(providers) => Ok(Self {
+                text,
                 providers,
                 under: None,
             }),
-            None => Self::parse(text),
+            None => Self::parse(&text),
         }
     }
 
@@ -163,7 +168,7 @@ impl Catalog {
 
     /// Provider `id`: this catalog's, else the built-in one.
     pub fn provider(&self, id: &str) -> Option<&Provider> {
-        let own = self.providers.get(id).and_then(Entry::get);
+        let own = self.providers.get(id).and_then(|p| p.get(&self.text));
         own.or_else(|| self.under()?.provider(id))
     }
 
@@ -240,20 +245,25 @@ impl Catalog {
         Some((model, takes_marks(&format!("{provider}/"))))
     }
 
-    /// Whether `text` is a document [`Catalog::kept`] wrote, whole.
+    /// Whether `text` is a document [`Catalog::cut_down`] wrote, whole.
     pub(crate) fn is_kept(text: &str) -> bool {
         lines::index(text).is_some()
     }
 
-    /// The catalog's own providers as a document to keep, cut down to those llx can call, their
-    /// chat models and the decision models, a provider on each line ([`Catalog::read`]).
-    pub(crate) fn kept(&self) -> String {
+    /// models.dev's answer as a document to keep ([`Catalog::read`]): a provider on each line, cut
+    /// down to those llx can call, their chat models and the decision models. Each is read,
+    /// written and let go in turn: all read at once, its thousands of models took 90 MB more, which
+    /// the session then held to its end. One that does not read is left out alone; an answer that
+    /// is not one whole document is refused.
+    pub(crate) fn cut_down(answer: &str) -> Result<String, String> {
         let keep = |model: &Model| model.usable() || model.decides();
-        let kept = self.providers.iter().filter_map(|(id, entry)| {
-            let kept = entry.get()?.kept(keep)?;
-            Some((id.as_str(), serde_json::to_string(&kept).ok()?))
+        let providers: BTreeMap<String, &RawValue> =
+            serde_json::from_str(answer).map_err(|error| error.to_string())?;
+        let kept = providers.into_iter().filter_map(|(id, raw)| {
+            let provider: Provider = serde_json::from_str(raw.get()).ok()?;
+            Some((id, serde_json::to_string(&provider.kept(keep)?).ok()?))
         });
-        lines::write(kept)
+        Ok(lines::write(kept))
     }
 }
 

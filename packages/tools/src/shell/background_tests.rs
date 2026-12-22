@@ -137,7 +137,7 @@ fn run_in_background_starts_a_job_at_once_with_the_limit_asked() {
     .unwrap();
     assert!(started.elapsed() < Duration::from_millis(500), "{report}");
     assert!(
-        report.starts_with("Running in the background: job `sleep 1;` (job-1); its end comes back"),
+        report.starts_with("Running in the background: job `sleep 1` (job-1); its end comes back"),
         "{report}"
     );
     assert!(report.contains("\nWhole output: "), "{report}");

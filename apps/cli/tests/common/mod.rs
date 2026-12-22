@@ -1,11 +1,12 @@
 //! What the suites share: a home of their own and the binary run in it (`home`), a scripted model
 //! behind a local server (`model`), and, for the flows at a terminal, a pseudo-terminal read as a
-//! screen (`term`); a Streamable HTTP MCP server (`window`).
+//! screen (`term`), which `shot` writes as a picture; a Streamable HTTP MCP server (`window`).
 
 use std::time::{Duration, Instant};
 
 pub(crate) mod home;
 pub(crate) mod model;
+pub(crate) mod shot;
 pub(crate) mod term;
 pub(crate) mod window;
 

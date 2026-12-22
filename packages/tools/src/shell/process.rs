@@ -217,12 +217,12 @@ pub(super) fn wait(
 }
 
 /// The shell for `command` in `scope`, its environment ready: the variables `workspace` gives
-/// (a test's), else this process's own, without `hidden` (the app's own
-/// secrets, which a command can still read from its parent's environment: see
-/// `BashTool::hidden`), made `quiet` where `quieted` says so, and a confined command's `TMPDIR`
-/// its scratch directory, set last so the environment's own does not replace it (the sandbox lets it
-/// write there alone, so nothing set after may clear the environment); and what it holds until
-/// it ends: an open command holds nothing.
+/// (a test's), else this process's own, without `hidden` (the app's own secrets, which a command
+/// can still read from its parent's environment: see `BashTool::hidden`), made `quiet` where
+/// `quieted` says so, and a confined command's `TMPDIR` its scratch directory, set last so the
+/// environment's own does not replace it (the sandbox lets it write there alone, so nothing set
+/// after may clear the environment); and what it holds until it ends: an open command holds
+/// nothing.
 pub fn scoped(
     command: &str,
     scope: Scope,

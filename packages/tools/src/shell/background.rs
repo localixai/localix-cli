@@ -154,6 +154,11 @@ fn name(given: Option<&str>, command: &str) -> String {
         },
         str::to_string,
     );
+    // Without the end of the command it was cut from: `echo hi; sleep 1` is `echo hi`.
+    let name = match name.trim_end_matches([';', '&', '|', ' ']) {
+        "" => name.as_str(),
+        name => name,
+    };
     name.chars().take(40).collect()
 }
 

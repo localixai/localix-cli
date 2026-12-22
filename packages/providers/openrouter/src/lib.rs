@@ -8,11 +8,13 @@
 #![forbid(unsafe_code)]
 
 pub mod auth;
+mod calls;
 mod carry;
 pub mod chat;
 pub mod client;
 pub mod level;
 mod mend;
+mod repeat;
 mod stream;
 pub mod system_one;
 mod usage;

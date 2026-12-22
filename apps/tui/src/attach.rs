@@ -24,7 +24,7 @@ pub(crate) fn resolve(token: &str) -> Option<Dropped> {
         .or_else(|| token.strip_prefix('"').and_then(|t| t.strip_suffix('"')));
     let path = unquoted.map_or_else(|| unescape(token), str::to_string);
     let path = match path.strip_prefix("file://") {
-        Some(p) => p.replace("%20", " "),
+        Some(address) => unescaped(address.strip_prefix("localhost").unwrap_or(address)),
         None => path,
     };
     let path = match path.strip_prefix("~/") {
@@ -56,6 +56,24 @@ fn unescape(word: &str) -> String {
         }
     }
     out
+}
+
+/// The path an address names, its bytes no longer escaped: `my%20notes` is `my notes`. A `%` that
+/// escapes nothing stays.
+fn unescaped(address: &str) -> String {
+    let mut bytes = Vec::with_capacity(address.len());
+    let mut rest = address.as_bytes();
+    while let Some((&first, after)) = rest.split_first() {
+        let digit = |at: usize| char::from(*after.get(at)?).to_digit(16);
+        let escaped = digit(0).zip(digit(1)).filter(|_| first == b'%');
+        let byte = escaped.and_then(|(high, low)| u8::try_from(high * 16 + low).ok());
+        bytes.push(byte.unwrap_or(first));
+        rest = match byte {
+            Some(_) => after.get(2..).unwrap_or_default(),
+            None => after,
+        };
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// A copy of the picture at `path` under `dir`, so a file the system removes soon (a screenshot's

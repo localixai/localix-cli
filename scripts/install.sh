@@ -78,6 +78,24 @@ sha256_of() {
   fi
 }
 
+# The command that puts $install_dir on the PATH of this person's shell, in the file that shell
+# reads: a Mac's zsh reads no ~/.profile, and bash in a Mac's terminal, a login shell, no ~/.bashrc.
+on_path() {
+  file=.profile
+  case "${SHELL:-}" in
+    */fish)
+      printf 'fish_add_path %s' "$install_dir"
+      return
+      ;;
+    */zsh) file=.zshrc ;;
+    */bash)
+      file=.bashrc
+      [ "$(uname -s)" != Darwin ] || file=.bash_profile
+      ;;
+  esac
+  printf "echo 'export PATH=\"%s:\$PATH\"' >> ~/%s" "$install_dir" "$file"
+}
+
 main() {
   target=$(detect_target)
   archive="localix-cli-$target.tar.gz"
@@ -124,8 +142,8 @@ main() {
     *":$install_dir:"*) ;;
     *)
       say ""
-      say "$install_dir is not on your PATH. Add it, for example:"
-      say "  echo 'export PATH=\"$install_dir:\$PATH\"' >> ~/.profile"
+      say "$install_dir is not on your PATH. Add it, then open a new terminal:"
+      say "  $(on_path)"
       ;;
   esac
 

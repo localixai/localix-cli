@@ -80,7 +80,7 @@ fn a_cache_cut_short_is_asked_for_whole() {
     });
     assert_eq!(settled, Ok(true));
     assert_eq!(sent, None, "no If-None-Match");
-    let whole = store::read(&cache).and_then(|text| Catalog::read(&text).ok());
+    let whole = store::read(&cache).and_then(|text| Catalog::read(text).ok());
     assert!(
         whole.is_some_and(|c| c.ids().is_empty()),
         "the whole answer"
@@ -100,6 +100,45 @@ fn a_catalog_an_earlier_llx_kept_is_asked_for_whole() {
     });
     assert_eq!(settled, Ok(true));
     assert_eq!(sent, None, "no If-None-Match");
+}
+
+#[test]
+fn a_provider_that_does_not_read_is_left_out_of_what_is_kept_alone() {
+    // A refresh reads the document a provider at a time: one models.dev wrote wrong costs itself,
+    // not the models of all the others.
+    let (cache, etag) = kept("odd", "{\n}");
+    let model = |name: &str| {
+        format!(
+            r#"{{"name":"{name}","modalities":{{"output":["text"]}},"capabilities":{{"tools":{{"supported":true}}}},
+            "api":{{"chat-completions":{{"base_url":"https://api.acme.dev/v1"}}}}}}"#
+        )
+    };
+    let document = format!(
+        r#"{{"odd":{{"name":7}},"acme":{{"name":"Acme","models":{{"m":{}}}}}}}"#,
+        model("M")
+    );
+    let settled = settle(&cache, &etag, |_| {
+        Ok(answer(200, Some("\"v2\""), &document))
+    });
+    assert_eq!(settled, Ok(true));
+    let catalog = Catalog::read(store::read(&cache).unwrap()).unwrap();
+    assert_eq!(catalog.ids(), ["acme"]);
+}
+
+#[test]
+fn an_answer_that_is_no_whole_document_changes_nothing() {
+    let (cache, etag) = kept("html", "{\n}");
+    for body in [
+        "<html>busy</html>",
+        "{\"acme\":{\"name\":\"Acme\"",
+        "[1,2]",
+        "",
+    ] {
+        let settled = settle(&cache, &etag, |_| Ok(answer(200, Some("\"v2\""), body)));
+        assert!(settled.is_err(), "{body:?}");
+    }
+    assert_eq!(store::read(&cache).as_deref(), Some("{\n}"));
+    assert_eq!(store::read(&etag).as_deref(), Some("\"v1\""));
 }
 
 #[test]

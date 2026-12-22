@@ -12,6 +12,8 @@
 //!     test result: ok. 2 passed
 //! ```
 //!
+//! Ctrl+O opens what was left out, for every call at once (`thought.rs`), and folds it again.
+//!
 //! The bullet is dim while the call runs (the live area draws a spinner there), green when it is
 //! done and red when it failed. Everything a model or a tool wrote is escaped first, so it cannot
 //! redraw the terminal.
@@ -30,6 +32,17 @@ mod edit_diff;
 const HEAD: usize = 2;
 const TAIL: usize = 3;
 
+/// How much of what a call printed is drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Fold {
+    /// Its first rows and its last, where nothing can open the rest: the trace.
+    Cut,
+    /// The same, with the key that opens the rest.
+    Folded,
+    /// All of it, each row wrapped.
+    Open,
+}
+
 /// Where a call is.
 pub(crate) enum State<'a> {
     Running,
@@ -37,10 +50,16 @@ pub(crate) enum State<'a> {
 }
 
 /// The block for a call of `name` that reads as `label`.
-pub(crate) fn lines(name: &str, label: &Label, state: &State, width: usize) -> Vec<Line<'static>> {
+pub(crate) fn lines(
+    name: &str,
+    label: &Label,
+    state: &State,
+    width: usize,
+    fold: Fold,
+) -> Vec<Line<'static>> {
     let mut out = head(name, label, state, width);
     if let State::Done(outcome) = state {
-        out.extend(body(name, outcome, width));
+        out.extend(body(name, outcome, width, fold));
     }
     out
 }
@@ -67,12 +86,12 @@ pub(crate) fn declined(label: &Label, said: &str, width: usize) -> Vec<Line<'sta
 /// The bullet and what the call does, wrapped under a rule.
 pub(crate) fn head(name: &str, label: &Label, state: &State, width: usize) -> Vec<Line<'static>> {
     let (verb, bullet) = match state {
-        State::Running => (&label.doing, style::dim()),
-        State::Done(outcome) if failed(name, outcome) => (&label.done, style::failed()),
-        State::Done(_) => (&label.done, style::done()),
+        State::Running => (label.doing.as_str(), style::dim()),
+        State::Done(outcome) if failed(name, outcome) => (label.done.as_str(), style::failed()),
+        State::Done(outcome) => (done(name, label, outcome), style::done()),
     };
     let head = Line::from(vec![
-        Span::styled(verb.clone(), style::bold()),
+        Span::styled(verb.to_string(), style::bold()),
         Span::raw(" "),
         Span::raw(printable(&label.subject)),
     ]);
@@ -91,7 +110,7 @@ pub(crate) fn head(name: &str, label: &Label, state: &State, width: usize) -> Ve
 }
 
 /// What a finished call printed or why it failed, under its head.
-pub(crate) fn body(name: &str, outcome: &Outcome, width: usize) -> Vec<Line<'static>> {
+pub(crate) fn body(name: &str, outcome: &Outcome, width: usize, fold: Fold) -> Vec<Line<'static>> {
     if name == "apply_patch"
         && let Outcome::Done { report, shown } = outcome
         && let Some(diffs) = shown.strip_prefix("Diff of ")
@@ -100,7 +119,7 @@ pub(crate) fn body(name: &str, outcome: &Outcome, width: usize) -> Vec<Line<'sta
         // One file changed: the head names it and the diff says how.
         let mut rows = output_rows(name, report);
         rows.retain(|_| diffs.len() > 1);
-        let mut out = rows_block(rows, width);
+        let mut out = rows_block(rows, width, fold);
         for each in &diffs {
             let (file, diff) = each.split_once(":\n").unwrap_or((each, ""));
             // Which file a diff is of, when there are several.
@@ -111,7 +130,11 @@ pub(crate) fn body(name: &str, outcome: &Outcome, width: usize) -> Vec<Line<'sta
                     style::dim(),
                 )));
             }
-            out.extend(edit_diff::render(diff, width));
+            // One file made or deleted: said in a word, as any other call's row is.
+            match diffs.len() == 1 && !diff.starts_with("@@") {
+                true => out.extend(rows_block(self::rows(diff.lines()).collect(), width, fold)),
+                false => out.extend(edit_diff::render(diff, width)),
+            }
         }
         return out;
     }
@@ -136,16 +159,30 @@ pub(crate) fn body(name: &str, outcome: &Outcome, width: usize) -> Vec<Line<'sta
                 });
             return answers.collect();
         }
+        // What these say to the person, where they do: their report is written to the model.
+        Outcome::Done { shown, .. } if matches!(name, "agents" | "jobs") && !shown.is_empty() => {
+            rows(shown.lines()).collect()
+        }
         Outcome::Done { report, .. } => output_rows(name, report),
     };
-    rows_block(rows, width)
+    rows_block(rows, width, fold)
 }
 
-/// `rows` shortened, each cut to `width` under the call's rule.
-fn rows_block(rows: Vec<(String, Style)>, width: usize) -> Vec<Line<'static>> {
+/// `rows` under the call's rule: shortened, each cut to `width`, or all of them, wrapped.
+fn rows_block(rows: Vec<(String, Style)>, width: usize, fold: Fold) -> Vec<Line<'static>> {
     let mut out = vec![];
-    for (at, (text, style)) in shorten(rows).into_iter().enumerate() {
+    let rows = match fold {
+        Fold::Open => rows,
+        Fold::Cut | Fold::Folded => shorten(rows, fold),
+    };
+    for (at, (text, style)) in rows.into_iter().enumerate() {
         let prefix = if at == 0 { "  └ " } else { "    " };
+        if fold == Fold::Open {
+            let first = Line::from(Span::styled(prefix, style::dim()));
+            let text = Line::from(Span::styled(text, style));
+            out.extend(wrap(&text, width, &first, &Line::from("    ")));
+            continue;
+        }
         // An output row is cut, not wrapped: a long log line is noise past the first row.
         let text = cut(&text, width.saturating_sub(4).max(1));
         out.push(Line::from(vec![
@@ -159,7 +196,17 @@ fn rows_block(rows: Vec<(String, Style)>, width: usize) -> Vec<Line<'static>> {
 /// The chain a finished call is part of: the verb of one that succeeded, which a call of the same
 /// verb printed right after it joins.
 pub(super) fn chain(name: &str, label: &Label, outcome: &Outcome) -> Option<String> {
-    (!failed(name, outcome)).then(|| label.done.clone())
+    (!failed(name, outcome)).then(|| done(name, label, outcome).to_string())
+}
+
+/// The verb of a call that succeeded: a command the background took has only started.
+fn done<'a>(name: &str, label: &'a Label, outcome: &Outcome) -> &'a str {
+    match outcome {
+        Outcome::Done { report, .. } if name == "bash" && backgrounded(report).is_some() => {
+            "Started"
+        }
+        Outcome::Done { .. } | Outcome::Failed { .. } | Outcome::Fatal { .. } => &label.done,
+    }
 }
 
 fn failed(name: &str, outcome: &Outcome) -> bool {
@@ -249,13 +296,17 @@ fn exit_zero(report: &str) -> bool {
 }
 
 /// At most `HEAD + TAIL + 1` rows: the first, `… +N lines`, the last.
-fn shorten(rows: Vec<(String, Style)>) -> Vec<(String, Style)> {
+fn shorten(rows: Vec<(String, Style)>, fold: Fold) -> Vec<(String, Style)> {
     if rows.len() <= HEAD + TAIL + 1 {
         return rows;
     }
     let hidden = rows.len() - HEAD - TAIL;
     let mut out: Vec<(String, Style)> = rows[..HEAD].to_vec();
-    out.push((format!("… +{hidden} lines"), style::dim()));
+    let how = match fold {
+        Fold::Folded => " (ctrl+o to open)",
+        Fold::Cut | Fold::Open => "",
+    };
+    out.push((format!("… +{hidden} lines{how}"), style::dim()));
     out.extend_from_slice(&rows[rows.len() - TAIL..]);
     out
 }

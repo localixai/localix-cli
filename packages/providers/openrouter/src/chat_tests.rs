@@ -1,10 +1,18 @@
 use contracts::catalog::Effort;
-use contracts::chat::TaskId;
+use contracts::chat::{TaskId, ToolCall};
 
 use super::*;
 use contracts::tool::Input;
 
 use crate::level::Switch;
+
+/// The completion a streamed `body` makes.
+fn put_together(body: &str) -> Value {
+    match crate::stream::assembled(body) {
+        Some(provider_kit::asking::Streamed::Whole(completion)) => completion,
+        other => panic!("{other:?}"),
+    }
+}
 
 #[test]
 fn a_conversation_goes_out_in_the_wire_format_with_cache_marks() {
@@ -467,9 +475,9 @@ fn a_patch_is_offered_as_a_function_with_one_string_argument() {
     );
     let function = &body["tools"][0]["function"];
     assert_eq!(function["name"], "apply_patch");
-    assert_eq!(function["parameters"]["required"], json!(["source"]));
+    assert_eq!(function["parameters"]["required"], json!(["input"]));
     assert_eq!(
-        function["parameters"]["properties"]["source"]["type"],
+        function["parameters"]["properties"]["input"]["type"],
         "string"
     );
 }
@@ -477,11 +485,9 @@ fn a_patch_is_offered_as_a_function_with_one_string_argument() {
 #[test]
 fn a_patch_call_is_its_text_coming_in_and_its_one_argument_going_back() {
     let wired = json!({"id": "c1", "function": {"name": "apply_patch",
-        "arguments": "{\"source\":\"*** Begin Patch\"}"}});
-    let call = read_call(&wired).unwrap();
-    // The reader keeps what the model wrote; the port takes the text out for the agent.
+        "arguments": "{\"input\":\"*** Begin Patch\"}"}});
     let tools = [patch()];
-    let call = incoming(call, &tools);
+    let call = taken(&json!([wired])).remove(0);
     assert_eq!(call.arguments, json!("*** Begin Patch"));
 
     let sent = wire(
@@ -498,7 +504,7 @@ fn a_patch_call_is_its_text_coming_in_and_its_one_argument_going_back() {
         .unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(arguments).unwrap(),
-        json!({"source": "*** Begin Patch"})
+        json!({"input": "*** Begin Patch"})
     );
 }
 
@@ -580,7 +586,7 @@ fn a_reply_cut_off_while_the_model_thought_gives_its_thought_as_text() {
     .map(|event| format!("data: {event}\n\n"))
     .chain(["data: [DONE]\n\n".to_string()])
     .collect();
-    let cut = read(&crate::stream::assembled(&body).unwrap(), "m", 0).unwrap();
+    let cut = read(&put_together(&body), "m", 0).unwrap();
     assert_eq!(cut.ending, Ending::Cut);
     assert!(cut.text.is_none() && cut.calls.is_empty(), "{cut:?}");
     assert_eq!(
@@ -623,16 +629,22 @@ fn openai_itself_is_held_to_the_limit_by_the_field_its_reasoning_models_take() {
 }
 
 #[test]
-fn openrouter_is_asked_to_stream_and_another_host_is_not() {
-    let levels = vec![Effort::Low];
-    let streamed = request_body(
-        Wire::OpenRouter,
-        &selection(levels.clone(), Effort::Low),
-        Calling::Any,
-    );
-    assert_eq!(streamed["stream"], json!(true));
-    let whole = request_body(Wire::Plain, &selection(levels, Effort::Low), Calling::Any);
-    assert_eq!(whole.get("stream"), None);
+fn every_host_is_asked_to_stream_and_all_but_openrouter_for_its_usage_with_it() {
+    // Streamed, a reply the output limit cut keeps what its last call wrote (B7), and a long one
+    // is waited for while it keeps arriving, however long it is. OpenRouter reports the usage as
+    // its own field asks; any other host says it only in a stream asked for it.
+    let sent = |wire| {
+        let selection = selection(vec![Effort::Low], Effort::Low);
+        request_body(wire, &selection, Calling::Any)
+    };
+    for wire in [Wire::OpenRouter, Wire::OpenAi, Wire::Plain, Wire::Local] {
+        assert_eq!(sent(wire)["stream"], json!(true), "{wire:?}");
+    }
+    assert_eq!(sent(Wire::OpenRouter).get("stream_options"), None);
+    for wire in [Wire::OpenAi, Wire::Plain, Wire::Local] {
+        let options = sent(wire)["stream_options"].clone();
+        assert_eq!(options, json!({"include_usage": true}), "{wire:?}");
+    }
 }
 
 #[test]
@@ -649,17 +661,18 @@ fn a_cut_patch_call_keeps_the_text_it_wrote_and_another_cut_call_its_raw_argumen
     let tools = [patch(), bash];
     let cut = arrived(
         read(
-            &reply("apply_patch", r#"{"source": "*** Begin Patch\n*** Add"#),
+            &reply("apply_patch", r#"{"input": "*** Begin Patch\n*** Add"#),
             "m",
             0,
         )
         .unwrap(),
         &tools,
+        1,
     );
     assert_eq!(cut.calls[0].arguments, json!("*** Begin Patch\n*** Add"));
     // A command cut off midway is not made to look whole.
     let raw = r#"{"command": "rm -r build/ca"#;
-    let cut = arrived(read(&reply("bash", raw), "m", 0).unwrap(), &tools);
+    let cut = arrived(read(&reply("bash", raw), "m", 0).unwrap(), &tools, 1);
     assert_eq!(cut.calls[0].arguments, json!(raw));
 }
 
@@ -708,7 +721,7 @@ fn a_local_hosts_stream_is_read_with_its_usage_and_what_it_took_from_its_cache()
         "data: {\"choices\":[],\"usage\":{\"completion_tokens\":30,\"prompt_tokens\":3990,\"total_tokens\":4020}}\n\n",
         "data: [DONE]\n\n",
     );
-    let whole = crate::stream::assembled(stream).unwrap();
+    let whole = put_together(stream);
     let completion = read(&whole, "gemma-4-12b", 5).unwrap();
     assert_eq!(completion.calls[0].arguments, json!({"command": "ls"}));
     assert_eq!(completion.usage.input_tokens, 3_990);
@@ -774,5 +787,89 @@ fn the_reasoning_a_reply_counts_apart_and_who_served_it_are_read() {
     assert_eq!(
         (usage.reasoning_tokens, usage.provider.as_str()),
         (None, "")
+    );
+}
+
+/// `reply`'s calls as the agent takes them, in a conversation of two messages.
+fn taken(calls: &Value) -> Vec<ToolCall> {
+    let bash = ToolSpec {
+        name: "bash".into(),
+        description: "Run.".into(),
+        input: Input::Json(json!({"type": "object"})),
+    };
+    let reply = json!({"choices": [{"finish_reason": "tool_calls",
+        "message": {"content": null, "tool_calls": calls}}]});
+    arrived(read(&reply, "m", 0).unwrap(), &[patch(), bash], 2).calls
+}
+
+#[test]
+fn a_call_with_no_id_or_anothers_is_given_one_of_its_own() {
+    // Dropped, the reply would read as an answer with no call, and end the task.
+    let call = |id: Value| json!({"id": id, "function": {"name": "bash", "arguments": "{}"}});
+    let calls = taken(&json!([
+        call(json!(null)),
+        call(json!("a")),
+        call(json!("a"))
+    ]));
+    let ids: Vec<&str> = calls.iter().map(|call| call.id.as_str()).collect();
+    assert_eq!(ids, ["call_2_0", "a", "call_2_2"]);
+}
+
+#[test]
+fn a_tool_called_by_a_name_that_can_mean_no_other_is_that_tool() {
+    let call = |name: &str| json!([{"id": "a", "function": {"name": name, "arguments": "{}"}}]);
+    for name in ["Bash", "functions.bash", "bash"] {
+        assert_eq!(taken(&call(name))[0].name, "bash", "{name}");
+    }
+    assert_eq!(taken(&call("shell"))[0].name, "shell", "not guessed at");
+}
+
+#[test]
+fn a_replys_limit_fits_in_what_the_prompt_leaves_of_the_window() {
+    // A strict host refuses a request whose prompt and limit together pass the window.
+    let model = contracts::catalog::ModelEntry {
+        id: "lab/model".into(),
+        name: "Model".into(),
+        efforts: vec![],
+        default: Effort::Off,
+        context: 131_072,
+        output: 131_072,
+        marks: false,
+    };
+    let limit = |chars: usize| {
+        let conversation = [Message::User("x".repeat(chars))];
+        let request = Request {
+            conversation: &conversation,
+            tools: &[],
+            calling: Calling::Any,
+            deadline: None,
+            effort: None,
+            task: TaskId::NONE,
+            words: &contracts::chat::Unread,
+        };
+        let selection = Selection::new(model.clone());
+        body(Wire::Plain, &selection, &request, Switch::Named)["max_tokens"].as_u64()
+    };
+    assert_eq!(limit(1_000), Some(32_000));
+    let near = limit(330_000).unwrap();
+    assert!((16_384..24_000).contains(&near), "{near}");
+}
+
+#[test]
+fn the_end_of_the_request_before_is_marked_too_so_a_long_turn_still_reads_the_cache() {
+    // A cache is looked for a bounded way back from each mark (20 blocks on Anthropic's models):
+    // a turn of many calls would put the last request's end out of reach of the newest mark.
+    let message = |role: &str| json!({"role": role, "content": "x"});
+    let mut roles = vec!["system", "user", "user", "assistant", "tool", "assistant"];
+    roles.extend(["tool"; 25]);
+    let marked: Vec<usize> = (cached(roles.iter().map(|role| message(role)).collect()).iter())
+        .enumerate()
+        .filter(|(_, message)| message["content"][0]["cache_control"].is_object())
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(
+        marked,
+        [0, 1, 4, 30],
+        "four marks, as many as a request may hold"
     );
 }

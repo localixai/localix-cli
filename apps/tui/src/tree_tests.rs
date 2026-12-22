@@ -71,7 +71,7 @@ fn each_session_is_a_row_the_shown_one_marked() {
 
     * Running cargo test
 
-    * Working (Ns · ctrl-c to interrupt)
+    * Working (Ns · ctrl-c stop)
 
     ────────────────────────────────────────────────────────────
     ❯ Viewing agent tests · a task you type goes to go
@@ -83,6 +83,64 @@ fn each_session_is_a_row_the_shown_one_marked() {
     └ * tests  current · Running cargo test
     ↓ manage · esc back to go
     ");
+}
+
+#[test]
+fn rows_keep_their_columns_as_the_keys_move_through_the_list() {
+    let now = Instant::now();
+    let mut app = App::new(60, 20, vec![]);
+    app.event(Event::TaskStarted("go".into()), now);
+    started(&mut app, "s1", "scout");
+    started(&mut app, "s2", "tests");
+    // ↓ from the empty prompt: the list has the keys, on the lane; ↓ again: on scout.
+    press(&mut app, KeyCode::Down, now);
+    press(&mut app, KeyCode::Down, now);
+    // Every row keeps the pointer's column, so the branch and the names stand where they stood
+    // on the row before: a row does not step aside as the pointer comes to it.
+    assert_eq!(
+        rows(&app),
+        [
+            "  * go  working",
+            "❯ ├ ○ scout  starting",
+            "  └ ○ tests  starting",
+            "  enter open · esc back",
+        ]
+    );
+}
+
+#[test]
+fn a_command_named_by_its_first_words_is_not_said_twice() {
+    let now = Instant::now();
+    let mut app = App::new(70, 20, vec![]);
+    let job = |name: &str, detail: &str| protocol::JobRow {
+        id: name.into(),
+        name: name.into(),
+        kind: protocol::JobKind::Shell,
+        detail: detail.into(),
+        until_at: None,
+        next: None,
+        events: 0,
+        ended: Some(protocol::JobEnd {
+            how: "Exit code: 0".into(),
+            failed: false,
+        }),
+    };
+    // A command the model gave no name is named by its first words: the row goes on from them.
+    // One the model named keeps its whole command.
+    let jobs = vec![
+        job("npm run", "npm run build -- --watch"),
+        job("build", "npm run build"),
+        job("echo hi", "echo hi; sleep 1"),
+    ];
+    app.event(Event::Jobs(jobs), now);
+    assert_eq!(
+        rows(&app)[..3],
+        [
+            "✓ npm run  build -- --watch                               Exit code: 0",
+            "✓ build    npm run build                                  Exit code: 0",
+            "✓ echo hi  sleep 1                                        Exit code: 0",
+        ]
+    );
 }
 
 #[test]
@@ -252,4 +310,29 @@ fn ctrl_c_in_the_tree_gives_the_keys_back_and_stops_nothing() {
     assert_eq!(app.input(crate::test_support::ctrl('c'), now), None);
     assert_eq!(app.views.focus, None);
     assert!(app.busy().is_some(), "the task goes on");
+}
+
+#[test]
+fn the_keys_say_stop_only_where_something_runs() {
+    let now = Instant::now();
+    let mut app = App::new(60, 20, vec![]);
+    app.event(Event::TaskStarted("go".into()), now);
+    started(&mut app, "s1", "scout");
+    app.frame(in_session("s1", Event::TaskStarted("look".into())), now);
+    let end = || Event::TaskEnded {
+        status: "done".into(),
+        millis: 1,
+        turns: 1,
+        cost: 0.0,
+    };
+    let keys = |app: &App| rows(app).pop().unwrap_or_default();
+    press(&mut app, KeyCode::Down, now);
+    press(&mut app, KeyCode::Down, now);
+    assert_eq!(keys(&app), "  enter open · x stop · esc back");
+    app.frame(in_session("s1", end()), now);
+    assert_eq!(keys(&app), "  enter open · esc back", "scout is done");
+    press(&mut app, KeyCode::Up, now);
+    assert_eq!(keys(&app), "  enter open · x stop · esc back", "go runs");
+    app.event(end(), now);
+    assert_eq!(keys(&app), "  enter open · esc back", "go is done");
 }

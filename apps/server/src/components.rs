@@ -38,10 +38,7 @@ pub(crate) fn chosen(setting: Option<&Value>, worked: bool) -> Sections {
 
 /// The sections the person's settings choose.
 pub(crate) fn from_settings(worked: bool) -> Sections {
-    let settings = crate::choice::settings_path()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-    chosen(settings.as_ref().and_then(|s| s.get("widgets")), worked)
+    chosen(crate::settings::now().get("widgets"), worked)
 }
 
 /// The section of the system prompt on the answer's forms: flowdown's alone with no component,

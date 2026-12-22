@@ -96,8 +96,15 @@ fn saved_rows_open_the_list_live_first() {
       Earlier
         make the binary smaller  1 d ago · 1 task
 
-      enter open · x stop · esc back
+      enter open · esc back
     ");
+    // `x` is said on the row it stops: B's, whose task runs.
+    press(&mut app, KeyCode::Up, now);
+    let screen = term.draw(&mut app, now);
+    assert!(
+        screen.contains("enter open · x stop · esc back"),
+        "{screen}"
+    );
 }
 
 #[test]

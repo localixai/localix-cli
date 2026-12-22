@@ -1,5 +1,5 @@
 //! The sandbox on macOS: Seatbelt, through `/usr/bin/sandbox-exec` (never one found on `PATH`,
-//! which a command could replace) and a profile closed by default, after Chrome's and Codex's.
+//! which a command could replace) and a profile closed by default.
 
 use std::fmt::Write as _;
 use std::io;

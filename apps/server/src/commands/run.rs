@@ -10,7 +10,7 @@ mod task;
 
 use std::any::Any;
 use std::io::IsTerminal;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
 use contracts::history::{History, Session};
@@ -45,16 +45,20 @@ pub(crate) fn root(options: &RunOptions) -> Result<Workspace, Failure> {
     workspace(root).map_err(|why| Failure::Usage(format!("-C {}: {why}", root.display())))
 }
 
-/// The workspace at `dir`, with llx's config (keys, tokens) and sessions off limits to the tools:
-/// a prompt injection must not read them.
+/// The workspace at `dir`, with what is llx's own ([`private`]) off limits to the tools.
 pub(crate) fn workspace(dir: &Path) -> Result<Workspace, String> {
     let workspace = Workspace::new(dir).map_err(|error| error.to_string())?;
     if !workspace.root().is_dir() {
         return Err("not a directory".into());
     }
-    let private = provider_kit::store::dir(crate::compose::APP).into_iter();
-    let sessions = sessions::store().dir;
-    Ok(workspace.denying(private.chain([sessions])))
+    Ok(workspace.denying(private()))
+}
+
+/// Where llx keeps its config (keys, tokens) and its sessions: a prompt injection must not reach
+/// them, through a tool or through a repository's instructions.
+pub(crate) fn private() -> Vec<PathBuf> {
+    let config = provider_kit::store::dir(crate::compose::APP).into_iter();
+    config.chain([sessions::store().dir]).collect()
 }
 
 /// How a run takes its tasks.
@@ -133,6 +137,9 @@ pub(crate) fn run(
     let workspace = root(&options)?;
     let schema = options.schema.as_deref().map(input::schema).transpose()?;
     let rules = Rules::new(&options.allow, &options.deny).map_err(Failure::Usage)?;
+    // Before anything else of the settings: a file that cannot be read stops the run here.
+    let modes = Modes::load()?.with(&rules);
+    let mode = modes.choose(options.mode.as_deref(), options.yes)?;
     // A picture asked for that cannot be attached stops the run before a model is paid for.
     for path in &options.images {
         attach::read(path).map_err(|why| Failure::Usage(format!("--image {why}")))?;
@@ -151,8 +158,6 @@ pub(crate) fn run(
         return Err(Failure::Environment(choice.provider.how_to_sign_in()));
     }
     let work = work(prompt, kind)?;
-    let modes = Modes::load()?.with(&rules);
-    let mode = modes.choose(options.mode.as_deref(), options.yes)?;
     let (terminal, asks) = (Tty::available(), kind == Kind::Session);
     let path = std::env::var_os("PATH").unwrap_or_default();
     let plugins = Plugins::loaded(&options.plugin_dirs);
@@ -189,9 +194,13 @@ pub(crate) fn run(
         Answer::Plain
     };
     let fresh = Late::new(move || {
-        let repository = context::repository::state(&root, context::REPOSITORY_WAIT);
+        let repository = self::workspace(&root).map_or_else(
+            |_gone| String::new(),
+            |workspace| context::repository::state(&workspace, context::REPOSITORY_WAIT),
+        );
         context::gather(&Environment {
             root: &root,
+            private: &private(),
             mode: &described,
             now,
             runtimes: &context::runtimes(&path),
@@ -269,10 +278,6 @@ impl Ready {
     }
 }
 
-#[cfg(test)]
-#[path = "run_tests.rs"]
-mod tests;
-
 /// How `llx acp --login` ends: 0 when the choice it leaves (the one saved, else the options')
 /// is signed in to, so the client can retry; 3 when it is not (cancelled, or failed).
 fn signed_in(shared: &Shared) -> i32 {
@@ -286,3 +291,7 @@ fn signed_in(shared: &Shared) -> i32 {
         None => crate::exit::ENVIRONMENT,
     }
 }
+
+#[cfg(test)]
+#[path = "run_tests.rs"]
+mod tests;

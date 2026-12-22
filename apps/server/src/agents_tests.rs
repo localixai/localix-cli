@@ -54,6 +54,8 @@ struct Router {
     stops: Vec<&'static str>,
     /// Agents whose model fails (after thinking a while, when slow).
     fails: Vec<&'static str>,
+    /// Agents whose thread panics as they think.
+    panics: Vec<&'static str>,
     /// The main agent's turn after one of these agents started waits until it is thinking.
     after: Vec<&'static str>,
 }
@@ -150,8 +152,10 @@ impl Router {
 impl Chat for Router {
     #[expect(
         clippy::unwrap_in_result,
+        clippy::panic_in_result_fn,
         clippy::disallowed_methods,
-        reason = "a test's fake: a poisoned lock fails the test, and a slow agent is slow on purpose"
+        reason = "a test's fake: a poisoned lock fails the test, and an agent is slow, or panics, \
+                  on purpose"
     )]
     fn complete(&self, request: Request) -> Result<Completion, ChatError> {
         let key = Self::key(&request);
@@ -199,6 +203,7 @@ impl Chat for Router {
             }
             std::thread::sleep(self.slow_for);
         }
+        assert!(!self.panics.contains(&key.as_str()), "a panic of a test");
         if self.fails.contains(&key.as_str()) {
             return Err(ChatError::Unavailable("the model is down".into()));
         }
@@ -751,4 +756,30 @@ fn a_message_the_agent_ended_before_reading_is_said_to_be_unread() {
         assert!(mail[0].contains("before reading"), "{mail:?}");
         0
     });
+}
+
+#[test]
+fn an_agent_whose_thread_panics_is_not_waited_for() {
+    // A bug in one agent's work: the main agent's task ends all the same, never left waiting for
+    // an answer that cannot come.
+    let mut chat = Router::new(&[(
+        "main",
+        vec![
+            call(
+                "c1",
+                json!({"action": "spawn", "task": "look", "name": "a"}),
+            ),
+            says("Waiting."),
+        ],
+    )]);
+    chat.panics = vec!["a"];
+    let (ended, end) = std::sync::mpsc::sync_channel(1);
+    let session = std::thread::Builder::new().spawn(move || {
+        composed_with(crate::modes::built("bypass"), true, &chat, |rig| {
+            let _ = ended.send(rig.task("start it"));
+            0
+        });
+    });
+    assert!(session.is_ok());
+    assert_eq!(end.recv_timeout(Duration::from_secs(20)), Ok(0));
 }

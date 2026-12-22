@@ -6,6 +6,7 @@
 //! ⠹ Running cargo test --workspace
 //!
 //! ⠹ Working (12s · esc stop)
+//!   └ OpenRouter answered 503: busy · asked again in 6s
 //!   ↳ then update the changelog
 //!
 //! ──────────────────────────────────────
@@ -25,7 +26,7 @@ use super::list::dimmed;
 use super::motion::Motion;
 use super::screen::Cursor;
 use super::style;
-use super::tool_cell::{self, State};
+use super::tool_cell::{self, Fold, State};
 use super::tree;
 use super::wrap::cut;
 use crate::printable::printable;
@@ -53,7 +54,7 @@ pub(crate) fn render(app: &App, now: Instant) -> (Vec<Line<'static>>, Option<Cur
         let state = if app.lane().stopping {
             "stopping"
         } else if app.shown().parent.is_some() {
-            "ctrl-c to interrupt"
+            "ctrl-c stop"
         } else {
             "esc stop"
         };
@@ -66,6 +67,7 @@ pub(crate) fn render(app: &App, now: Instant) -> (Vec<Line<'static>>, Option<Cur
         line.spans
             .push(Span::styled(format!(" ({took} · {state})"), style::dim()));
         out.push(line);
+        out.extend(asked_again(app, width, now));
     }
     out.extend(waiting_rows(app, width));
     if !out.is_empty() && out.last() != Some(&Line::default()) {
@@ -150,15 +152,22 @@ fn running_rows(
         &[]
     };
     for (at, call) in running.iter().enumerate() {
-        let mut rows = tool_cell::lines(&call.name, &call.label, &State::Running, width);
+        let mut rows = tool_cell::lines(
+            &call.name,
+            &call.label,
+            &State::Running,
+            width,
+            Fold::Folded,
+        );
         if let Some(first) = rows.first_mut() {
             first.spans[0] = spinner(call.since);
             first.spans.insert(1, Span::raw(" "));
         }
         out.extend(rows);
-        // The steps belong to the main session's last call.
-        let last = at + 1 == running.len();
-        let steps = match (&shown.lane, last) {
+        // What the lane's agents did is said under its last call, when that is about agents
+        // (`Waiting for agent scout`): under a command, it would read as the command's doing.
+        let theirs = at + 1 == running.len() && call.name == "agents";
+        let steps = match (&shown.lane, theirs) {
             (Some(lane), true) => &lane.steps[..],
             _ => &[],
         };
@@ -174,6 +183,24 @@ fn running_rows(
         out.push(Line::default());
     }
     out
+}
+
+/// Why the model is not at work: its host could not be asked, and when it is asked again.
+fn asked_again(app: &App, width: usize, now: Instant) -> Option<Line<'static>> {
+    let (why, until) = app
+        .shown()
+        .waits
+        .as_ref()
+        .filter(|(_, until)| *until > now)?;
+    let left = until.duration_since(now).as_secs() + 1;
+    // The end is kept, however long the reason.
+    let when = format!(" · asked again in {left}s");
+    let room = width.saturating_sub(4 + crate::wrap::width(&when));
+    let why = cut(&printable(&why.replace('\n', " ")), room);
+    Some(Line::from(Span::styled(
+        format!("  └ {why}{when}"),
+        style::dim(),
+    )))
 }
 
 /// What waits, a row each.

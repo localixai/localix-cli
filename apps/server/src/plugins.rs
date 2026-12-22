@@ -115,8 +115,8 @@ impl Plugins {
         self.list.iter().any(on)
     }
 
-    /// Every handler of `event` run with `input`, each plugin's in order; their answers.
-    /// Every handler of `event` given `input`, each stopped with all it started once `stop` says.
+    /// Every handler of `event` given `input`, each stopped with all it started once `stop` says;
+    /// their answers, in the plugins' order.
     pub(crate) fn run(
         &self,
         event: Event,
@@ -265,7 +265,6 @@ fn tagged(contexts: &[String]) -> String {
     }
 }
 
-/// The plugins of the settings and of `dirs`, read and checked; each problem logged.
 /// The MCP client's server for a plugin's server reached by `transport`, named `name` (G4): a
 /// stdio one runs in its folder with the plugin's two folders; a remote one is gated at each use,
 /// as an editor's is (B6). One the client cannot take is logged and left out: the plugin's
@@ -303,14 +302,17 @@ fn reached(plugin: &Plugin, name: &str, transport: &Transport) -> Option<tools::
     }
 }
 
+/// The plugins of the settings and of `dirs`, read and checked; each problem logged.
 fn load(dirs: &[PathBuf]) -> Plugins {
-    let settings = crate::choice::settings_path();
-    let mut all = settings.as_deref().map(from_settings).unwrap_or_default();
+    let settings = crate::settings::path();
+    let beside = settings.as_deref().and_then(Path::parent);
+    let named = |beside| from_settings(&crate::settings::now(), beside);
+    let mut all = beside.map(named).unwrap_or_default();
     all.extend(dirs.iter().cloned());
     if all.is_empty() {
         return Plugins::of(vec![], vec![]);
     }
-    let data = (settings.as_deref().and_then(Path::parent))
+    let data = beside
         .map_or_else(|| std::env::temp_dir().join("llx"), Path::to_path_buf)
         .join("plugins")
         .join("data");
@@ -329,16 +331,12 @@ fn load(dirs: &[PathBuf]) -> Plugins {
     }
 }
 
-/// The plugin folders the settings file at `path` names under `plugins`, `~/` taken as the home
-/// and a relative one as the settings' folder's: never the repository's, where llx runs (G2).
-fn from_settings(path: &Path) -> Vec<PathBuf> {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return vec![];
-    };
-    let settings: Value = serde_json::from_str(&text).unwrap_or_default();
+/// The plugin folders `settings` name under `plugins`, `~/` taken as the home and a relative one
+/// as inside `beside`, the settings' own folder: never the repository's, where llx runs (G2).
+fn from_settings(settings: &crate::settings::Settings, beside: &Path) -> Vec<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let beside = path.parent().unwrap_or_else(|| Path::new("/"));
-    (settings["plugins"].as_array().into_iter().flatten())
+    let named = settings.get("plugins").and_then(Value::as_array);
+    (named.into_iter().flatten())
         .filter_map(Value::as_str)
         .map(|dir| match (dir.strip_prefix("~/"), &home) {
             (Some(rest), Some(home)) => home.join(rest),

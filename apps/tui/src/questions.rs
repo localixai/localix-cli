@@ -5,6 +5,7 @@ use protocol::{Answer, Question, Reply};
 use ratatui::text::{Line, Span};
 
 use super::app::Open;
+use super::select::render::coded;
 use super::select::{Choice, Picked, Select};
 use super::style;
 use crate::printable::printable;
@@ -54,7 +55,11 @@ pub(crate) fn question(
     if !headers.is_empty() {
         title.push(tabs(headers, at));
     }
-    title.push(heading(&printable(&question.text), &count));
+    let mut asked = heading("", &count);
+    asked
+        .spans
+        .splice(1..2, coded(&question.text, style::bold()));
+    title.push(asked);
     let named = named(&mut title, label);
     let mut choices: Vec<Choice> = question
         .choices

@@ -120,6 +120,14 @@ impl App {
     }
 }
 
+/// The keys of the session chosen in a list: `x` where it stops something, its task `runs`.
+pub(super) fn session_keys(runs: bool) -> &'static str {
+    match runs {
+        true => "enter open · x stop · esc back",
+        false => "enter open · esc back",
+    }
+}
+
 /// `↑ 3 more`: the rows of a list past the ones shown, on the side `arrow` points to.
 pub(super) fn more(count: usize, arrow: &str) -> Line<'static> {
     Line::from(Span::styled(format!("{arrow} {count} more"), style::dim()))

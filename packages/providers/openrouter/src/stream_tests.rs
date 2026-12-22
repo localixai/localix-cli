@@ -14,6 +14,14 @@ fn streamed(events: &[Value]) -> String {
     body
 }
 
+/// The reply `body` makes, whole.
+fn whole(body: &str) -> Value {
+    match assembled(body) {
+        Some(Streamed::Whole(reply)) => reply,
+        other => panic!("{other:?}"),
+    }
+}
+
 fn delta(delta: &Value) -> Value {
     json!({"model": "lab/model", "provider": "Lab", "choices": [{"index": 0, "delta": delta}]})
 }
@@ -42,7 +50,7 @@ fn a_streamed_reply_is_put_back_together_as_the_one_sent_whole() {
             "finish_reason": "tool_calls"}],
             "usage": {"prompt_tokens": 10, "completion_tokens": 4, "cost": 0.5}}),
     ]);
-    let whole = assembled(&body).unwrap();
+    let whole = whole(&body);
     assert_eq!(whole["provider"], "Lab");
     assert_eq!(whole["usage"]["cost"], 0.5);
     let choice = &whole["choices"][0];
@@ -69,15 +77,15 @@ fn a_reply_cut_at_the_limit_keeps_what_its_last_call_wrote() {
     let body = streamed(&[
         delta(
             &json!({"tool_calls": [{"index": 0, "id": "t1", "type": "function",
-            "function": {"name": "apply_patch", "arguments": "{\"source\": \"*** Begin"}}]}),
+            "function": {"name": "apply_patch", "arguments": "{\"input\": \"*** Begin"}}]}),
         ),
         json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "length"}]}),
     ]);
-    let whole = assembled(&body).unwrap();
+    let whole = whole(&body);
     assert_eq!(whole["choices"][0]["finish_reason"], "length");
     assert_eq!(
         whole["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"],
-        "{\"source\": \"*** Begin"
+        "{\"input\": \"*** Begin"
     );
 }
 
@@ -88,16 +96,12 @@ fn an_error_midway_through_a_stream_is_the_answer() {
         json!({"error": {"code": 502, "message": "upstream died"},
             "choices": [{"index": 0, "delta": {}, "finish_reason": "error"}]}),
     ]);
-    // "Half" was written before it: said, so the client does not send it again.
-    assert_eq!(
-        assembled(&body),
-        Some(json!({"error": {"code": 502, "message": "upstream died"}, "written": true}))
-    );
+    // "Half" was written before it, and billed: said, so it is not asked for without end.
     let before = streamed(&[json!({"error": {"code": 502, "message": "upstream died"}})]);
-    assert_eq!(
-        assembled(&before),
-        Some(json!({"error": {"code": 502, "message": "upstream died"}}))
-    );
+    for (body, written) in [(body, true), (before, false)] {
+        let error = json!({"code": 502, "message": "upstream died"});
+        assert_eq!(assembled(&body), Some(Streamed::Failed { error, written }));
+    }
 }
 
 #[test]
@@ -114,9 +118,71 @@ fn reasoning_parts_with_no_index_are_kept_apart() {
         delta(&json!({"reasoning_details": [part("one")]})),
         delta(&json!({"reasoning_details": [part("two")]})),
     ]);
-    let message = assembled(&body).unwrap()["choices"][0]["message"].clone();
+    let message = whole(&body)["choices"][0]["message"].clone();
     assert_eq!(
         message["reasoning_details"],
         json!([part("one"), part("two")])
     );
+}
+
+/// The calls of the message `deltas` make: each one's id, name and arguments.
+fn calls(deltas: &[Value]) -> Vec<(String, String, String)> {
+    let body = streamed(&deltas.iter().map(delta).collect::<Vec<_>>());
+    let whole = whole(&body);
+    let calls = whole["choices"][0]["message"]["tool_calls"].as_array();
+    let text = |value: &Value| value.as_str().unwrap_or("none").to_string();
+    (calls.into_iter().flatten())
+        .map(|call| {
+            let function = &call["function"];
+            (
+                text(&call["id"]),
+                text(&function["name"]),
+                text(&function["arguments"]),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn two_calls_sent_under_one_index_are_two_calls() {
+    // Gemini's compatible endpoint gives every call of a reply the index 0: joined, their
+    // arguments would be one text that is no JSON.
+    let call = |id: &str, arguments: &str| {
+        json!({"tool_calls": [{"index": 0, "id": id, "type": "function",
+            "function": {"name": "bash", "arguments": arguments}}]})
+    };
+    let made = calls(&[
+        call("a", "{\"command\":\"ls\"}"),
+        call("b", "{\"command\":\"pwd\"}"),
+    ]);
+    let bash = |id: &str, arguments: &str| (id.into(), "bash".into(), arguments.into());
+    assert_eq!(
+        made,
+        [
+            bash("a", "{\"command\":\"ls\"}"),
+            bash("b", "{\"command\":\"pwd\"}")
+        ]
+    );
+}
+
+#[test]
+fn a_call_whose_every_piece_repeats_its_id_and_name_is_one_call() {
+    let piece = |arguments: &str| {
+        json!({"tool_calls": [{"index": 1, "id": "a", "type": "function",
+            "function": {"name": "bash", "arguments": arguments}}]})
+    };
+    let made = calls(&[piece("{\"command\":"), piece("\"ls\"}")]);
+    assert_eq!(
+        made,
+        [("a".into(), "bash".into(), "{\"command\":\"ls\"}".into())],
+        "and an index that starts at one leaves no empty call before it"
+    );
+}
+
+#[test]
+fn a_reply_that_finished_with_an_error_is_no_answer() {
+    let mut last = delta(&json!({"content": ""}));
+    last["choices"][0]["finish_reason"] = json!("error");
+    let body = streamed(&[delta(&json!({"content": "Half"})), last]);
+    assert_eq!(assembled(&body), Some(Streamed::Cut));
 }

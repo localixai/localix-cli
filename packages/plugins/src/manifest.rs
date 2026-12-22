@@ -4,9 +4,9 @@
 
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
-use crate::check::{Check, MANIFEST};
+use crate::check::{Check, Definition, MANIFEST};
 use crate::place::{self, Kind};
 
 /// The Agent Plugins version llx implements.
@@ -38,12 +38,64 @@ pub(crate) fn version_of<'a>(schema: &'a str, kind: &str) -> Option<&'a str> {
     (file == format!("{kind}.schema.json") && !version.is_empty()).then_some(version)
 }
 
-/// Whether `schema` is `kind`'s for another version than [`VERSION`]: why the file is not read.
-pub(crate) fn other_version(schema: &Value, kind: &str, file: &str) -> Option<String> {
+/// Whether `schema` is `kind`'s for another version than [`VERSION`]: why its file is not read.
+fn other_version(schema: &Value, kind: &str) -> Option<String> {
     let version = version_of(schema.as_str()?, kind)?;
-    (version != VERSION).then(|| {
-        format!("{file} targets Agent Plugins {version}; llx supports {VERSION}, as plugin.json")
-    })
+    (version != VERSION)
+        .then(|| format!("{kind}.json targets Agent Plugins {version}; llx supports {VERSION}"))
+}
+
+/// The fields of the document `file` at the plugin's root, which must be one JSON object; `None`
+/// when there is none.
+fn object(root: &Path, file: &str) -> Result<Option<Map<String, Value>>, String> {
+    let Some(path) = place::fixed(root, file, Kind::File)? else {
+        return Ok(None);
+    };
+    let text = std::fs::read(&path).map_err(|error| format!("{file} cannot be read: {error}"))?;
+    match serde_json::from_slice(&text).map_err(|error| format!("{file} is not JSON: {error}"))? {
+        Value::Object(fields) => Ok(Some(fields)),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
+            Err(format!("{file} does not hold a JSON object"))
+        }
+    }
+}
+
+/// `value` of `file` held to `definition`, every way it is not said.
+fn held(
+    check: &dyn Check,
+    definition: &Definition,
+    value: &Value,
+    file: &str,
+) -> Result<(), String> {
+    let mismatches = check.mismatches(definition, value);
+    match mismatches.is_empty() {
+        true => Ok(()),
+        false => Err(format!("{file} is not valid: {}", mismatches.join("; "))),
+    }
+}
+
+/// What the plugin's `kind`.json (`mcp`, `hooks`) lists under `field`, the rest of the document
+/// held to `definition`; `None` when it has no such file.
+pub(crate) fn listed(
+    root: &Path,
+    kind: &str,
+    field: &str,
+    definition: &Definition,
+    check: &dyn Check,
+) -> Result<Option<Map<String, Value>>, String> {
+    let file = format!("{kind}.json");
+    let Some(mut fields) = object(root, &file)? else {
+        return Ok(None);
+    };
+    if let Some(why) = (fields.get("$schema")).and_then(|schema| other_version(schema, kind)) {
+        return Err(why);
+    }
+    let entries = match fields.get_mut(field) {
+        Some(Value::Object(entries)) => std::mem::take(entries),
+        Some(_) | None => Map::new(),
+    };
+    held(check, definition, &Value::Object(fields), &file)?;
+    Ok(Some(entries))
 }
 
 /// The name of the plugin at `root`, its unknown fields said in `notes`; or why it is rejected.
@@ -52,15 +104,7 @@ pub(crate) fn read(
     check: &dyn Check,
     notes: &mut Vec<String>,
 ) -> Result<String, String> {
-    let path = place::fixed(root, "plugin.json", Kind::File)?
-        .ok_or_else(|| "it has no plugin.json".to_string())?;
-    let text =
-        std::fs::read(&path).map_err(|error| format!("plugin.json cannot be read: {error}"))?;
-    let value: Value = serde_json::from_slice(&text)
-        .map_err(|error| format!("plugin.json is not JSON: {error}"))?;
-    let Value::Object(mut fields) = value else {
-        return Err("plugin.json does not hold a JSON object".into());
-    };
+    let mut fields = object(root, "plugin.json")?.ok_or("it has no plugin.json")?;
     fields.retain(|key, _| {
         let known = FIELDS.contains(&key.as_str());
         if !known {
@@ -71,17 +115,11 @@ pub(crate) fn read(
     let Some(schema) = fields.get("$schema") else {
         return Err("plugin.json has no $schema".into());
     };
-    if let Some(why) = other_version(schema, "plugin", "plugin.json") {
+    if let Some(why) = other_version(schema, "plugin") {
         return Err(why);
     }
     let value = Value::Object(fields);
-    let mismatches = check.mismatches(&MANIFEST, &value);
-    if !mismatches.is_empty() {
-        return Err(format!(
-            "plugin.json is not valid: {}",
-            mismatches.join("; ")
-        ));
-    }
+    held(check, &MANIFEST, &value, "plugin.json")?;
     value["name"]
         .as_str()
         .map(str::to_string)

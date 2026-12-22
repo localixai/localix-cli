@@ -142,7 +142,7 @@ fn an_empty_reply_is_neither_kept_in_the_conversation_nor_shown() {
     let chat = Scripted::new(vec![Completion::default(), done("Done.")]);
     let recorder = Recorder::default();
     let run = agent(&chat, &[], None, &recorder).run(None, "Do it", &[]);
-    assert_eq!(run.status, Status::Done);
+    assert_eq!((run.status, run.answer.as_str()), (Status::Done, "Done."));
     let empty = run.conversation.messages().iter().any(|message| {
         matches!(message, Message::Assistant { text, calls, .. } if text.is_none() && calls.is_empty())
     });
@@ -166,10 +166,11 @@ fn bad_arguments_and_unknown_tools_are_answered_without_calling_anything() {
     let run = agent(&chat, &[&echo], None, &recorder).run(None, "Do it", &[]);
     let results = results(&run);
     assert!(results[0].0.contains("not a JSON object") && results[0].1);
-    assert_eq!(results[1], ("there is no tool nothing".to_string(), true));
+    let unknown = "there is no tool nothing: the tools are echo";
+    assert_eq!(results[1], (unknown.to_string(), true));
     let events = recorder.events();
     assert!(events[2].starts_with("failed echo: the arguments are not a JSON object"));
-    assert_eq!(events[5], "failed nothing: there is no tool nothing");
+    assert_eq!(events[5], format!("failed nothing: {unknown}"));
 }
 
 #[test]
@@ -534,7 +535,7 @@ fn what_the_model_says_beside_its_calls_is_shown() {
 struct Measured(Mutex<Vec<(u64, f64)>>);
 
 impl Strategy for Measured {
-    fn prepare(&self, _: &mut Conversation, limits: Limits, ratio: f64) -> history::Report {
+    fn prepare(&self, _: &mut Conversation, limits: Limits, ratio: f64) -> crate::history::Report {
         self.0.lock().unwrap().push((limits.ceiling, ratio));
         vec![]
     }

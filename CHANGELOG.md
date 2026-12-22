@@ -2,6 +2,155 @@
 
 ## Unreleased
 
+- **Esc stops a reply the model is writing.** A command already stopped at once; a reply was
+  waited for to its end, which takes minutes on a model that thinks long. The request is now
+  given up on the spot (30 ms, measured), and so is a pause before another try. `--timeout` and
+  Ctrl-C in `exec` do the same. What the reply had said by then stays in the conversation, so
+  your next words can be about it.
+- **Every host's reply is streamed.** OpenAI's chat completions, the catalog's plain hosts
+  (DeepSeek, xAI, Groq…) and a host `settings.json` names under `hosts` were asked for a reply
+  whole: nothing showed until it was ready, one that took more than ten minutes to write ended
+  the task, and one cut off at its output limit lost what its last call had written. They now
+  stream, with their usage (`stream_options`), as OpenRouter and a server on your machine already
+  did: the words show as they are written, and a cut `apply_patch` keeps the files that were
+  whole. A reply is read for as long as it keeps arriving, up to 30 minutes, and given up after
+  ten minutes of silence (five on OpenRouter, which says when a model is still thinking). A host
+  that refuses `stream_options` is asked again without it.
+- **A host in a bad spell no longer ends the task.** A busy or failing host was asked three times
+  in two and a half seconds, and a reply that broke off was asked for once more at most. llx now
+  keeps asking for over two minutes, with pauses that grow to 30 s and a `Retry-After` kept to up
+  to five minutes (one past a minute ended the task). A reply that breaks off, or a 200 with
+  nothing in it, is asked for three times more. While it waits, the session says why and when it
+  asks again (`OpenRouter answered 503: … · asked again in 6s`), and `exec` says it on stderr. A
+  server on your own machine that is not there is still reported at once.
+- **Half a reply is not taken for a whole one.** When the connection closed in the middle of a
+  streamed reply (OpenRouter, a plain host of chat completions, a local server), what had come was
+  taken for the answer and the task ended as done, mid-word. It is now asked for again, and the
+  task ends with an error that says so if it keeps breaking off.
+- **A conversation the host finds too long is shortened and asked again**, up to three times; the
+  refusal used to end the task. A host may serve a model with a smaller window than its catalog
+  says, or allow an account of a low tier fewer tokens a minute than one request holds. A reply's
+  limit now also fits in what the prompt leaves of the window, as some hosts refuse a request
+  whose two together pass it.
+- **Gemini's limit of a minute is waited out.** Its own endpoint words it as an account with
+  nothing left ("You exceeded your current quota…") and sends its errors in a list, so the task
+  ended at the first one with raw JSON for a reason. Where an account does have nothing left, or
+  a request is larger than its tokens for a minute, every host now says so at once; some were
+  asked again.
+- **A ChatGPT sign-in is refreshed again when the network failed it**, as any request is asked
+  again. It ended the task.
+- **A reply with nothing in it is no answer.** A model that thought and stopped, or a host that
+  sent an empty reply, ended the task as done, with an empty answer and exit 0. The model is now
+  asked to go on, and a fourth such reply in a row ends the task with an error.
+- **The same call, again and again, comes to an end.** A model in a loop went on for as long as it
+  was let (1,600 requests in 25 s, on a test host). The fourth identical call with an identical
+  result says so in its result, and the thirty-second ends the task with an error.
+- **A call with a slip that can mean one thing only is run.** It was refused, and the model wrote
+  the whole of it again: a bare line break or tab in a string, a backslash that escapes nothing,
+  arguments sent as a string that holds them, a tool named `functions.bash` or `Bash`. Two calls
+  sent under one index (Gemini's own endpoint) are now two calls, and one sent with no id is not
+  lost. Arguments that are no object are never sent back, because strict hosts refused every
+  request after them.
+- **`apply_patch`'s one argument is `input`** where it is offered as a function: the name models
+  know it by. It was `source`, and 13 patches of 390 came as `input` all the same, were refused
+  and were written again. If you have a hook on `apply_patch`, it now finds the patch in
+  `tool_input.input`.
+- **A command keeps its newlines, quotes and backslashes on a host that writes calls by their
+  schema.** `bash` declared its `command` with `minLength: 1`. A host that holds a call's
+  arguments to the tool's schema as it writes them (seen with Inkling 2 Mini served by DeepInfra)
+  then wrote that string with no escape in it: a heredoc arrived as its first line alone, no
+  command held a double quote or a backslash, and a reply that needed one could run to the output
+  limit with nothing in it (64,000 tokens, eight minutes). The command is now declared as plain
+  text; an empty one is still answered as a call that ran nothing.
+- **A model's loop does not come back to it.** Some models fall into a loop as they think, the
+  same few words over and over until the output limit ends the reply. On a host of chat
+  completions that takes the reasoning back, the loop went back whole with every request after:
+  it filled the context (half of it, in one run), was paid for each time, and drew the model into
+  the next loop. It is now left out of what goes back (`…` in its place), and what the model wrote
+  before and after it is kept. Reasoning a host signs goes back as it came.
+- **A turn of many calls still reads the prompt cache** on a host of chat completions that takes
+  marks: the end of the request before is marked too, as it already was over Anthropic's own API.
+- **An agent that breaks down does not hold its task.** A bug that ended an agent's thread left the
+  main agent waiting for its answer for ever.
+- **A slip in `settings.json` stops the run, and nothing is saved over the file.** With one comma
+  too many, the whole file was taken for empty without a word: your modes and what they deny,
+  your hosts and your plugins did not hold, and the next `/model` or `/login` wrote its three keys
+  over the file and lost the rest. A file that is no JSON object now ends the run before a model
+  is called, with the line and column to fix (exit 3). `llx doctor` names it too, and a choice
+  made while it is broken is not saved.
+- **A deny rule sees more of what a command runs.** `bash(rm *)` in deny did not stop an `rm` in a
+  loop, a condition or a group (`for … do rm …`, `if … then rm …`, `{ rm …; }`), one run by
+  `xargs -0`, `find -exec` or `exec`, or one with a redirect beside it (`rm>/dev/null …`). An
+  apostrophe in a comment or a here-document (`# don't`) hid every command after it.
+- **An allow rule no longer covers what a comment hid**, by the same apostrophe
+  (`echo hi # it's`, then a line of any command). A command with a comment or a blank line in it
+  can now be allowed, too: no pattern matched one, so you were asked each time.
+- **A repository's instructions cannot bring in llx's own keys.** A line `@path` in an `AGENTS.md`
+  or a `CLAUDE.md` brings in that file, and in someone else's repository it could name
+  `~/.config/llx/credentials`, or a link to it. These lines may no longer read llx's keys and
+  sessions, as its tools may not, nor a device: `@/dev/zero` held the start for half a minute.
+- **A folder's `.git` runs no program unconfined as llx opens it.** As a session begins, llx asks
+  git for the branch, the changes and the last commits, and a repository's own config can name
+  programs for git to run: a watcher (`core.fsmonitor`), a filter, a checker of signatures. In a
+  folder someone else made, they ran as soon as llx started, before anything was asked and in no
+  sandbox. No watcher, external diff or checker is heeded any more, by `/diff` and the list `@`
+  offers either. A filter, without which git cannot tell what changed, runs in the read-only
+  sandbox where the system has one. llx also asks git everything at once, and nothing outside a
+  repository, so the first request leaves sooner.
+- **A component of an answer cannot redraw your terminal.** What a model writes is shown with its
+  control characters escaped, but the labels and values of its cards, sliders and fields were not:
+  an escape sequence in one reached the terminal as it was. The same went for an agent's steps in
+  `llx exec`'s trace.
+- **What a command printed can be opened.** The transcript keeps a command's first rows and its
+  last, and the rows between (`… +41 lines`) could not be seen at all. Ctrl-O, which opened the
+  model's thoughts, now opens what every call printed too, whole and wrapped, and folds it again;
+  the row that counts them says so.
+- **A paste is text you can read.** Anything pasted, a word too, was hidden behind `[Paste]`. A
+  paste now goes in as text; only one past five lines or 500 characters is a mark, and it says its
+  size: `[Paste: 120 lines]`.
+- **A mark is not broken by the keys.** Backspace after `[Paste]`, `[image: …]` or `[file: …]` took
+  its last bracket, and the arrows went inside it: what it stood for was then lost, and the pieces
+  of the mark were sent to the model. The arrows now go over a mark, and a deletion takes it whole.
+- **Ctrl-_ undoes the last edit of the prompt**: a deletion (Ctrl-U too) or a paste whole, what was
+  typed by word.
+- **The transcript's notes are written for you.** Under an agent started, a monitor or a schedule
+  stood the words written for the model (`Its answer comes to you by itself …`). They now say what
+  happens (`Working in the background`, `Checked every 5 s, for at most 5 min`, `Next at 23:16`). A
+  command sent to the background is `Started`, where it was `Ran`. An agent's command is told
+  (`scout: Ran cargo test`) once it ran, and under a call about agents alone; it was told as it
+  began, under whatever command the main agent ran. A file made or deleted says so (`New file, 12
+  lines`) instead of its name again.
+- **The list under the prompt holds still as you move through it.** With the keys in the list (Down
+  from an empty prompt), only the row under `❯` made room for it, so the row stepped two columns
+  aside and the agents' branch broke as the pointer passed: every row now keeps that column. A
+  background command the model gave no name was named by its first words and then said whole
+  beside them (`echo building;  echo building; for …`): the row goes on from the name. A call you
+  said no to no longer ends in the seconds you took to answer. An agent's view says `ctrl-c stop`,
+  as the main one says `esc stop`.
+- **The keys under a list are those that do something.** `x stop` shows only on a session or an
+  agent whose task runs. In a question, what the model wrote between backticks is drawn as code.
+  `/help` keeps its two columns apart, and `/usage` names the session once.
+- **A narrow terminal keeps the session's first row and the spend tables whole.** Where the
+  folder had no room, the first row ended in a lone `…` and ran onto a second row: the folder is
+  now left out there, and the row ends where the terminal does. The tables of `llx spend` and
+  `/usage` were 84 columns wide, so in a terminal of 80 each row wrapped and the columns were
+  lost: they are 79. One turn and one request are said as one (`1 turn`, not `1 turns`).
+- **A long session keeps up as its window is dragged wider.** The transcript was drawn again at
+  every width on the way; it is now drawn once a frame.
+- **The catalog's refresh takes a third of the memory**: 33 MB at its peak, where it took 113. One
+  provider that does not read is left out alone; it stopped every refresh.
+- **Outside a repository llx runs no git.** On a Mac without the developer tools, `git` is a stub
+  that opens a window offering to install them, and a session in a plain folder set it off as it
+  began and at the first `@`.
+- **The installer names the file your shell reads.** Where `~/.local/bin` is not on the `PATH`, it
+  told everyone to add it in `~/.profile`, which a Mac's zsh never reads, so the next terminal
+  still had no `llx`. It now says `~/.zshrc`, `~/.bashrc`, `~/.bash_profile` or `fish_add_path`,
+  by your shell.
+- A key saved at sign-in is said saved once, with the file's place from your home directory.
+- A file dropped into the prompt as a `file://` address is found whatever its name is written in:
+  only an escaped space was read before.
+- `NO_COLOR` set to nothing leaves the colours on, as its convention has it.
+
 ## 0.12.0
 
 - **A session is ready to type in under 10 ms.** Two things stood between a start and its

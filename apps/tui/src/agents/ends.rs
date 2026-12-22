@@ -11,6 +11,7 @@ use crate::cells::{self, End};
 use crate::printable::printable;
 use crate::screen::Block;
 use crate::style;
+use crate::thought::Open;
 use crate::tool_cell::{self, State};
 
 /// A call that took this long says so in its row.
@@ -18,13 +19,14 @@ const TOOK: Duration = Duration::from_millis(500);
 
 /// A finished call as a block: the person's refusal when the call failed on it (the gate's
 /// words), which uses up what they said; otherwise its outcome, and what they said waits for the
-/// call they refused (calls of several sessions finish in any order).
-/// How long it took (`took`), where that is worth a glance, ends its first row.
+/// call they refused (calls of several sessions finish in any order). How long it took (`took`),
+/// where that is worth a glance, ends its first row.
 fn result_block(
     declined: &mut Option<String>,
     call: (&str, &Label, &Outcome),
     took: Option<String>,
     width: usize,
+    open: Open,
 ) -> Block {
     let (name, label, outcome) = call;
     let timed = move |mut lines: Vec<Line<'static>>| {
@@ -36,8 +38,9 @@ fn result_block(
     };
     let label = label.clone();
     match (declined.take(), outcome) {
+        // No time on it: what passed was the person's answer, and the call never ran.
         (Some(said), Outcome::Failed { declined: true, .. }) => Block::drawn(width, move |width| {
-            timed(tool_cell::declined(&label, &said, width))
+            tool_cell::declined(&label, &said, width)
         }),
         (said, _) => {
             *declined = said;
@@ -49,6 +52,7 @@ fn result_block(
                     &label,
                     &State::Done(&outcome),
                     width,
+                    open.fold(),
                 ))
             })
             .chained(chain)
@@ -76,7 +80,7 @@ impl App {
         outcome: &Outcome,
         now: Instant,
     ) -> Block {
-        let width = self.width;
+        let (width, open) = (self.width, self.thoughts.clone());
         let view = &mut self.views.sessions[at];
         let running = view.running.iter().position(|running| running.call == call);
         let started = running.map(|at| view.running.remove(at).since);
@@ -90,7 +94,7 @@ impl App {
         let declined = lane.map_or(&mut none, |lane| &mut lane.declined);
         let took = (took.filter(|took| *took >= TOOK))
             .map(|took| cells::duration(u64::try_from(took.as_millis()).unwrap_or(u64::MAX)));
-        result_block(declined, (name, label, outcome), took, width)
+        result_block(declined, (name, label, outcome), took, width, open)
     }
 
     /// The task of the session at `at` ended: its last row, and a line where it is not seen.

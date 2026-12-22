@@ -6,13 +6,23 @@
 pub(crate) fn printable(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
-        if c.is_control() || reorders(c) {
+        if redraws(c) {
             out.extend(c.escape_default());
         } else {
             out.push(c);
         }
     }
     out
+}
+
+/// Whether `text` holds nothing [`printable`] would escape.
+pub(crate) fn is_printable(text: &str) -> bool {
+    !text.contains(redraws)
+}
+
+/// Whether `c` could redraw what the person reads.
+fn redraws(c: char) -> bool {
+    c.is_control() || reorders(c)
 }
 
 /// The bidirectional marks and overrides that change the order text is shown in.

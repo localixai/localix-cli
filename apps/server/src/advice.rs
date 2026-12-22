@@ -82,17 +82,12 @@ impl<'a> Advice<'a> {
 
 impl ConversationAdvisor<'_> {
     /// The decision, logged; `None` when none came in time.
-    fn decide(
-        &self,
-        edge: &str,
-        state: &Value,
-        asked: &BTreeMap<String, Question>,
-    ) -> Option<Decision> {
+    fn decide(&self, state: &Value, asked: &BTreeMap<String, Question>) -> Option<Decision> {
         match self.advice.decider.decide(state, asked) {
             Ok(decision) => {
                 (self.advice.charge)(decision.cost);
                 log::info!(
-                    "advice as the task {edge}: {} in {} ms (${:.6}): {:?}",
+                    "advice as the task starts: {} in {} ms (${:.6}): {:?}",
                     decision.model,
                     decision.millis,
                     decision.cost,
@@ -101,7 +96,7 @@ impl ConversationAdvisor<'_> {
                 Some(decision)
             }
             Err(error) => {
-                log::info!("no advice as the task {edge}: {error}");
+                log::info!("no advice as the task starts: {error}");
                 None
             }
         }
@@ -130,7 +125,7 @@ impl Advisor for ConversationAdvisor<'_> {
             },
         )]);
         let state = json!({"goal": head(goal, GOAL)});
-        let odds = odds(&self.decide("starts", &state, &asked)?, LEVEL)?;
+        let odds = odds(&self.decide(&state, &asked)?, LEVEL)?;
         let mut covered = 0.0;
         levels.into_iter().find(|effort| {
             covered += odds.get(effort.name()).copied().unwrap_or(0.0);

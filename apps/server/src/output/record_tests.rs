@@ -1,3 +1,5 @@
+use std::os::unix::fs::PermissionsExt;
+
 use serde_json::json;
 
 use super::*;
@@ -23,14 +25,7 @@ fn each_event_is_a_line_of_the_sessions_file_named_by_its_agent() {
     assert!(lines[0].get("agent").is_none());
     assert_eq!(lines[1]["agent"], "policy");
     assert!(lines[1]["at_ms"].as_u64().unwrap() > 0);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(dir.join("s1.jsonl"))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o600);
-    }
+    let kept = std::fs::metadata(dir.join("s1.jsonl")).unwrap();
+    assert_eq!(kept.permissions().mode() & 0o777, 0o600);
     let _ = std::fs::remove_dir_all(&dir);
 }

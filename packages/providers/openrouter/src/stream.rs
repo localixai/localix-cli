@@ -2,29 +2,40 @@
 //! whole: every event's deltas, in order. Streamed, a reply the output limit cut off keeps what
 //! its last call wrote; sent whole, that call comes back with `{}` and its text is lost (B7).
 
+use provider_kit::asking::Streamed;
 use provider_kit::reading::Said;
 use serde_json::{Map, Value, json};
 
 use crate::chat::THOUGHT;
 
 /// The completion `body`'s events make, as one sent whole; `None` when it holds no event (it is
-/// not a stream). An error the host reports midway is the answer: `{"error": …}`, with
-/// `"written": true` when words or calls came before it (they were billed).
-pub(crate) fn assembled(body: &str) -> Option<Value> {
+/// not a stream). One that stops with neither a reason to finish nor `[DONE]` is a connection that
+/// closed on the way, and one that finished with `error` a reply its host gave up: neither is an
+/// answer.
+pub(crate) fn assembled(body: &str) -> Option<Streamed> {
     let mut events = provider_kit::sse::events(body).peekable();
     events.peek()?;
     let mut whole = Whole::default();
     for mut event in events {
         // A `null` one is none: a compatible host may send it beside the deltas.
         if let Some(error) = event.get_mut("error").filter(|error| !error.is_null()) {
-            return Some(match whole.written() {
-                true => json!({ "error": error.take(), "written": true }),
-                false => json!({ "error": error.take() }),
+            return Some(Streamed::Failed {
+                error: error.take(),
+                written: whole.written(),
             });
         }
         whole.take(&event);
     }
-    Some(whole.completion())
+    let gave_up = whole.finish.as_ref().is_some_and(|why| why == "error");
+    if gave_up || (whole.finish.is_none() && !body.lines().any(done)) {
+        return Some(Streamed::Cut);
+    }
+    Some(Streamed::Whole(whole.completion()))
+}
+
+/// Whether `line` is the event that ends a stream.
+fn done(line: &str) -> bool {
+    (line.strip_prefix("data:")).is_some_and(|data| data.trim() == "[DONE]")
 }
 
 /// The text an event of the stream carries, as it arrives: its content's delta, the answer's
@@ -59,9 +70,10 @@ struct Whole {
     timings: Option<Value>,
 }
 
-/// One call as its deltas built it, at its index.
+/// One call as its deltas built it.
 #[derive(Default)]
 struct Call {
+    index: Option<u64>,
     id: String,
     name: String,
     arguments: String,
@@ -160,19 +172,30 @@ impl Whole {
         }
     }
 
+    /// A piece of a call: more of the last one with its index and its id, where it says them, or
+    /// the start of another. The index alone does not tell two calls apart (Gemini's endpoint
+    /// gives each the same), nor does an id begin a call by being there (some hosts repeat it, and
+    /// the name, with every piece).
     fn call(&mut self, delta: &Value) {
-        let at = (delta["index"].as_u64())
-            .and_then(|index| usize::try_from(index).ok())
-            .unwrap_or_else(|| self.calls.len().saturating_sub(1));
-        while self.calls.len() <= at {
-            self.calls.push(Call::default());
-        }
+        let index = delta["index"].as_u64();
+        let id = delta["id"].as_str().filter(|id| !id.is_empty());
+        let same = |call: &Call| {
+            (index.is_none() || call.index == index)
+                && id.is_none_or(|id| call.id.is_empty() || call.id == id)
+        };
+        let at = self.calls.iter().rposition(same).unwrap_or_else(|| {
+            self.calls.push(Call {
+                index,
+                ..Call::default()
+            });
+            self.calls.len() - 1
+        });
         let call = &mut self.calls[at];
-        if let Some(id) = delta["id"].as_str() {
+        if let Some(id) = id {
             call.id = id.to_string();
         }
         let function = &delta["function"];
-        if let Some(name) = function["name"].as_str() {
+        if let Some(name) = function["name"].as_str().filter(|name| *name != call.name) {
             call.name.push_str(name);
         }
         call.arguments

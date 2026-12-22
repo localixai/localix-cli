@@ -1,7 +1,7 @@
 //! Where the catalog comes from: the files built in, and over them models.dev's published v2 API
 //! as last fetched (`<config>/models.json`, cut down to what llx reads). A refresh asks
 //! models.dev at most once an hour, with the ETag it last had, so an unchanged catalog costs no
-//! body (a changed one is about 800 KB gzipped); a failed one changes nothing. A day was too
+//! body (a changed one is about 1 MB gzipped); a failed one changes nothing. A day was too
 //! long: a model released in the morning was missing until the next. Nothing waits on the
 //! network: the app refreshes in the background, and what it fetches is read at the next [`load`].
 
@@ -31,7 +31,7 @@ fn paths(app: App) -> Option<(PathBuf, PathBuf)> {
 pub fn load(app: App) -> Catalog {
     let fetched = paths(app)
         .and_then(|(cache, _)| store::read(&cache))
-        .and_then(|text| Catalog::read(&text).ok());
+        .and_then(|text| Catalog::read(text).ok());
     match fetched {
         Some(fetched) => fetched.over_built_in(),
         None => Catalog::built_in(),
@@ -90,8 +90,8 @@ fn settle(
             Ok(false)
         }
         200 => {
-            let catalog = Catalog::parse(&reply.body)?;
-            store::save(cache, &catalog.kept()).map_err(|error| error.to_string())?;
+            let kept = Catalog::cut_down(&reply.body)?;
+            store::save(cache, &kept).map_err(|error| error.to_string())?;
             let tag = reply.header("etag").unwrap_or("");
             store::save(etag_path, tag).map_err(|error| error.to_string())?;
             Ok(true)

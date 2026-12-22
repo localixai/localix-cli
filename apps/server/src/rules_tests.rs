@@ -31,7 +31,7 @@ fn a_long_command_that_does_not_match_a_many_wildcard_rule_is_judged_at_once() {
 
 #[test]
 fn a_wildcard_stands_for_any_text_and_the_words_before_it_limit_the_rule() {
-    // Claude Code's table of what a rule matches and what it does not.
+    // What a rule matches, and what it does not.
     for (rule, yes, no) in [
         (
             "bash(npm run build)",
@@ -561,6 +561,93 @@ fn a_deny_sees_the_program_by_its_name_past_quotes_env_sudo_and_doas() {
 }
 
 #[test]
+fn a_quote_in_a_comment_or_a_here_document_hides_no_command_after_it() {
+    // The shell opens no quote there, so what follows runs.
+    for command in [
+        "echo hi # it's\nrm -rf x # it's",
+        "# don't stop\nrm -rf x",
+        "echo a \\\n# it's\nrm -rf x # it's",
+        "echo `echo a # it's`; rm -rf x",
+        "echo $'it\\'s'; rm -rf x",
+        "cat <<'EOF'\nDon't forget\nEOF\nrm -rf x",
+        "cat <<EOF > notes.md\nDon't forget\nEOF\nrm -rf x && echo done",
+        "cat <<-END\n\tit's\n\tEND\nrm -rf x",
+        "cat <<\"A B\" | tee n\nit's\nA B\nrm -rf x",
+        "cat <<A <<B\nit's\nA\nisn't\nB\nrm -rf x",
+        "bash <<'EOF'\n# it's\nrm -rf x\nEOF",
+        // No comment inside `${…}`: what follows its brace runs.
+        "echo ${x:- # }; rm -rf x",
+    ] {
+        assert!(denied("bash(rm *)", command), "not refused: {command}");
+        assert!(!allowed("bash(echo *)", command), "allowed: {command}");
+    }
+}
+
+#[test]
+fn a_deny_sees_the_commands_of_a_control_structure_and_of_what_runs_them() {
+    for command in [
+        "for f in a b; do rm -rf $f; done",
+        "if true; then rm -rf x; fi",
+        "if rm -rf x; then echo; fi",
+        "if false; then :; elif rm -rf x; then :; else :; fi",
+        "if false; then :; else rm -rf x; fi",
+        "while rm x; do :; done",
+        "until rm x; do :; done",
+        "{ rm -rf x; }",
+        "! rm -rf x",
+        "f() { rm -rf x; }; f",
+        "function f { rm -rf x; }; f",
+        "find . -name '*.o' -print0 | xargs -0 rm -f",
+        "ls | xargs -n 1 -P4 rm",
+        "find . -name '*.o' -exec rm -f {} \\;",
+        "find . -type d -empty -print -execdir rm -r {} +",
+        "time -p rm x",
+        "command -p rm x",
+        "exec rm x",
+        "rm>/dev/null x",
+        "rm<names -rf x",
+        "2>/dev/null rm x",
+        "> log rm x",
+        "time 2>&1 rm x",
+    ] {
+        assert!(denied("bash(rm *)", command), "not refused: {command}");
+        assert!(!allowed("bash(echo *)", command), "allowed: {command}");
+    }
+    // A word in an argument is no command.
+    for command in [
+        "echo then rm x",
+        "git commit -m 'do rm x'",
+        "find . -name rm",
+        "ls | xargs -I rm echo rm",
+    ] {
+        assert!(!denied("bash(rm *)", command), "refused: {command}");
+    }
+}
+
+#[test]
+fn comments_and_blank_lines_are_no_part_of_an_allowed_command() {
+    for command in [
+        "# run the tests\ncargo test",
+        "cargo test # it's quick",
+        "cargo test\n\n# again\ncargo test -q\n",
+        "cargo test &&\n  cargo test -q",
+        "cargo test '#1' a#b",
+    ] {
+        assert!(allowed("bash(cargo test *)", command), "{command}");
+    }
+    for command in [
+        "# run the tests\nrm -rf x",
+        "cargo test\n\nrm -rf x",
+        "cargo test &&\n",
+        "cargo test a\\ # it's\nrm -rf x",
+        "# nothing",
+        "\n",
+    ] {
+        assert!(!allowed("bash(cargo test *)", command), "{command}");
+    }
+}
+
+#[test]
 fn a_deny_names_a_wrapper_or_sudo_as_written() {
     for (rule, command) in [
         ("bash(sudo *)", "sudo rm -rf /"),
@@ -611,7 +698,7 @@ fn a_pattern_needs_a_subject_to_match() {
         rules(&["bash(echo *)"], &[]).judge("bash", Subject::None),
         Ruling::Unsettled
     );
-    // `bash(*)` is the bare name, as in Claude Code: every call.
+    // `bash(*)` is the bare name: every call.
     assert!(matches!(
         rules(&[], &["bash(*)"]).judge("bash", Subject::None),
         Ruling::Denied(_)

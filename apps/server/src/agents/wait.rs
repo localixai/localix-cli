@@ -59,20 +59,26 @@ impl AgentsTool<'_, '_> {
                 .iter()
                 .any(|c| c.working && targets.contains(&c.session.id));
             if !busy {
-                return Ok(ToolOutput::from(format!(
-                    "No agent you wait for is working, and none has an answer waiting: an answer \
-                     that came already is above, as an `<agent_result>` message.{still}"
-                )));
+                return Ok(ToolOutput {
+                    report: format!(
+                        "No agent you wait for is working, and none has an answer waiting: an \
+                         answer that came already is above, as an `<agent_result>` message.{still}"
+                    ),
+                    shown: "None of them was working".into(),
+                });
             }
             drop(state);
             if (self.kit.stopped)() {
                 return Err(ToolError::Failed(crate::gate::STOPPED.into()));
             }
             if ui.is_some_and(crate::server::Ui::steering) {
-                return Ok(ToolOutput::from(format!(
-                    "The wait ended: the person wrote to you. Read it, then wait again if you \
-                     still need to.{still}"
-                )));
+                return Ok(ToolOutput {
+                    report: format!(
+                        "The wait ended: the person wrote to you. Read it, then wait again if you \
+                         still need to.{still}"
+                    ),
+                    shown: "Ended early to read your message".into(),
+                });
             }
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {

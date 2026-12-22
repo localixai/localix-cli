@@ -84,7 +84,7 @@ fn a_refused_refresh_says_to_sign_in_again_without_the_token() {
     };
     let body = json!({"error": {"code": "refresh_token_reused", "message": "secret"}});
     let http = Scripted::new(vec![(401, body.to_string())]);
-    let refused = refresh(&http, &old, 0, None).unwrap_err();
+    let refused = refresh(&http, &old, 0, None).unwrap_err().why();
     assert!(
         refused.contains("used elsewhere") && refused.contains("/login"),
         "{refused}"
@@ -101,7 +101,7 @@ fn a_refresh_token_the_issuer_no_longer_grants_says_to_sign_in_again() {
         expires: 0,
     };
     let http = Scripted::new(vec![(400, json!({"error": "invalid_grant"}).to_string())]);
-    let refused = refresh(&http, &old, 0, None).unwrap_err();
+    let refused = refresh(&http, &old, 0, None).unwrap_err().why();
     assert!(
         refused.contains("no longer valid") && refused.contains("/login"),
         "{refused}"

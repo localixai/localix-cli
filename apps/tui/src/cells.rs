@@ -114,8 +114,8 @@ pub(crate) fn error(text: &str, width: usize) -> Vec<Line<'static>> {
     )
 }
 
-/// A quiet line from llx itself: a setting changed, a session resumed.
-/// Its rows are kept as they are (a table, a list of commands), and only a row too wide wraps.
+/// A quiet line from llx itself: a setting changed, a session resumed. Its rows are kept as they
+/// are (a table, a list of commands), and only a row too wide wraps.
 pub(crate) fn note(text: &str, width: usize) -> Vec<Line<'static>> {
     let mut out = vec![];
     for row in text.trim_matches('\n').lines() {
@@ -149,8 +149,9 @@ pub(crate) fn header_of(said: &[String], width: usize) -> Vec<Line<'static>> {
     header(version, facts, width)
 }
 
-/// The session's first row: the version, then what it runs with.
-/// It stays one row: the last fact (the folder) loses its start when the row is too narrow.
+/// The session's first row: the version, then what it runs with. It stays one row: the last fact
+/// (the folder) loses its start when the row is too narrow, is left out where only its `…` would
+/// fit, and the row ends in `…` where the rest is too wide.
 pub(crate) fn header(version: &str, facts: &[impl AsRef<str>], width: usize) -> Vec<Line<'static>> {
     let mut line = Line::from(vec![Span::styled(format!("llx {version}"), style::bold())]);
     let facts: Vec<String> = (facts.iter().map(AsRef::as_ref))
@@ -159,12 +160,24 @@ pub(crate) fn header(version: &str, facts: &[impl AsRef<str>], width: usize) -> 
         .collect();
     let count = facts.len();
     for (at, mut fact) in facts.into_iter().enumerate() {
-        if at + 1 == count {
+        if at + 1 == count && count > 1 {
             let room = width.saturating_sub(line_width(&line) + 3);
+            if room < 2 && text_width(&fact) > room {
+                break;
+            }
             fact = cut_start(&fact, room);
         }
         line.spans
             .push(Span::styled(format!(" · {fact}"), style::dim()));
+    }
+    while line_width(&line) > width
+        && let Some(last) = line.spans.pop()
+    {
+        let room = width.saturating_sub(line_width(&line));
+        if room > 1 {
+            line.spans
+                .push(Span::styled(cut(&last.content, room), last.style));
+        }
     }
     vec![line]
 }

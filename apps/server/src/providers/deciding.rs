@@ -16,9 +16,10 @@ use crate::compose::APP;
 /// How long a task waits on its advisor's decision: a few of its usual half second.
 const ADVICE_PATIENCE: Duration = Duration::from_secs(4);
 
-/// The decision model `model`, its key read from the process's environment.
-pub(crate) fn decider(model: &str) -> Option<Box<dyn Decider>> {
-    waiting(model, None, None)
+/// The decision model `model`, its key read from the process's environment, each decision waited
+/// for `patience` at most.
+pub(crate) fn decider(model: &str, patience: Option<Duration>) -> Option<Box<dyn Decider>> {
+    waiting(model, None, patience)
 }
 
 /// The decision model that advises a session's tasks (C9): the default one, each decision waited

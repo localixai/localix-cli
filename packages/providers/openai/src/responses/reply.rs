@@ -3,6 +3,7 @@
 
 use contracts::chat::{ChatError, Completion, Ending, ToolCall, Usage};
 use provider_kit::reading::Said;
+use provider_kit::retry::Attempt;
 use provider_kit::sse;
 use serde_json::{Value, json};
 
@@ -21,9 +22,11 @@ pub(super) fn text(event: &Value) -> Option<Said<'_>> {
     }
 }
 
-/// The failure a reply of `host` reports before any of it was written, when a wait may mend it:
-/// an overload or a rate limit of a moment, or a code not known (as Codex asks again).
-pub(super) fn failed_for_load(body: &str, host: &str) -> Option<ChatError> {
+/// What a reply of `host` that did not come whole is worth: asked again when it reports a failure
+/// a wait may mend (an overload or a rate limit of a moment, or a code not known), and fewer times
+/// when some of it was written, and so billed, before that failure or before it just broke off.
+/// `None`: it is read as it stands, a lasting failure said.
+pub(super) fn broken(body: &str, host: &str) -> Option<Attempt<Completion, ChatError>> {
     const LASTING: [&str; 5] = [
         "context_length_exceeded",
         "insufficient_quota",
@@ -31,21 +34,26 @@ pub(super) fn failed_for_load(body: &str, host: &str) -> Option<ChatError> {
         "invalid_prompt",
         "usage_limit_reached",
     ];
+    let mut written = false;
     for event in sse::events(body) {
         match event["type"].as_str().unwrap_or("") {
             "response.failed" | "error" => {
                 let error = event.pointer("/response/error").unwrap_or(&event);
                 let code = error["code"].as_str().unwrap_or("");
                 let message = error["message"].as_str().unwrap_or("no message");
-                return (!LASTING.contains(&code))
-                    .then(|| ChatError::Unavailable(format!("{host} failed: {message}")));
+                let failed = ChatError::Unavailable(format!("{host} failed: {message}"));
+                return match (LASTING.contains(&code), written) {
+                    (true, _) => None,
+                    (false, false) => Some(Attempt::Again(failed)),
+                    (false, true) => Some(Attempt::Unanswered(failed)),
+                };
             }
-            // Words or an item written: billed, never asked again.
-            kind if kind.starts_with("response.output") => return None,
-            _ => {}
+            "response.completed" | "response.incomplete" => return None,
+            kind => written |= kind.starts_with("response.output"),
         }
     }
-    None
+    let cut = format!("{host}'s reply ended before it was complete");
+    Some(Attempt::Unanswered(ChatError::Invalid(cut)))
 }
 
 /// The completion in a streamed reply of `host`: its finished output items and the usage it
@@ -116,15 +124,13 @@ pub(super) fn read(body: &str, model: &str, host: &str) -> Result<Completion, Ch
             "response.failed" | "error" => {
                 let error = event.pointer("/response/error").unwrap_or(&event);
                 let message = error["message"].as_str().unwrap_or("no message");
-                let window = match error["code"].as_str() {
-                    Some("context_length_exceeded") => {
-                        " (the conversation is past the model's window)"
-                    }
-                    _ => "",
-                };
-                return Err(ChatError::Unavailable(format!(
-                    "{host} failed: {message}{window}"
-                )));
+                let failed = format!("{host} failed: {message}");
+                return Err(match error["code"].as_str() {
+                    Some("context_length_exceeded") => ChatError::TooLong(format!(
+                        "{failed} (the conversation is past the model's window)"
+                    )),
+                    _ => ChatError::Unavailable(failed),
+                });
             }
             _ => {}
         }
@@ -146,7 +152,7 @@ fn call(item: &Value) -> Option<ToolCall> {
         name: item["name"].as_str()?.to_string(),
         // Arguments that are not JSON stay as their text: the agent tells the model they were
         // incomplete instead of running the tool with none.
-        arguments: serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_string())),
+        arguments: provider_kit::arguments::read(raw),
     })
 }
 

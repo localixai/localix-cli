@@ -110,7 +110,7 @@ fn core_7_3_7_the_file_modification_result_is_empty_or_an_error() {
     let failing = "*** Begin Patch\n*** Update File: missing.ts\n@@\n-a\n+b\n*** End Patch";
     let model = Model::start(vec![
         Reply::create("made.ts", "made"),
-        Reply::call("apply_patch", json!({ "source": failing })),
+        Reply::call("apply_patch", json!({ "input": failing })),
         Reply::done("Done."),
     ]);
     ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));

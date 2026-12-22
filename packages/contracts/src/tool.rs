@@ -21,12 +21,13 @@ pub enum Input {
     Json(Value),
     /// Free text (a patch), with nothing to escape, in the Lark grammar given. A provider that
     /// takes such tools offers it so, holding the model to the grammar; any other offers a
-    /// function with one string argument, `source`.
+    /// function with one string argument, `input`.
     Text(String),
 }
 
-/// The one argument of a text tool offered as a function.
-const TEXT_ARGUMENT: &str = "source";
+/// The one argument of a text tool offered as a function: the name models learnt a patch's under.
+/// Offered as `source`, 13 patches of 390 still came as `input`, refused and written again.
+const TEXT_ARGUMENT: &str = "input";
 
 impl Input {
     /// The JSON Schema of the function that stands for this input.
@@ -44,12 +45,16 @@ impl Input {
 
     /// The arguments of a function call as a call to the tool: a text tool's text taken out of
     /// its argument, whatever else the model wrote beside it (a `description`, as another tool
-    /// takes one: the text is whole, and refusing it costs the model writing it again). What is
-    /// not that shape stays as it is, for the tool to refuse.
+    /// takes one: the text is whole, and refusing it costs the model writing it again), or out of
+    /// the one string it wrote under another name. What is not that shape stays as it is, for the
+    /// tool to refuse.
     #[must_use]
     pub fn from_function(&self, arguments: Value) -> Value {
         let text = match (self, &arguments) {
-            (Self::Text(_), Value::Object(map)) => map.get(TEXT_ARGUMENT),
+            (Self::Text(_), Value::Object(map)) => map.get(TEXT_ARGUMENT).or_else(|| {
+                let mut values = map.values();
+                values.next().filter(|_| values.next().is_none())
+            }),
             _ => None,
         };
         match text {
@@ -58,11 +63,14 @@ impl Input {
         }
     }
 
-    /// A call's arguments as the function that stands for the tool takes them.
+    /// A call's arguments as the function that stands for the tool takes them. What is no object
+    /// (a call that was refused, or cut off) goes as an empty one: a host reads every call of the
+    /// conversation again, and refuses it whole for one that is none.
     pub fn to_function(&self, arguments: &Value) -> Value {
         match (self, arguments) {
             (Self::Text(_), Value::String(text)) => json!({TEXT_ARGUMENT: text}),
-            _ => arguments.clone(),
+            (_, Value::Object(_)) => arguments.clone(),
+            _ => json!({}),
         }
     }
 

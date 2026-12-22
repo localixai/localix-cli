@@ -3,12 +3,13 @@
 //! `/usage` (what the session spent).
 
 use std::fmt::Write as _;
-use std::path::Path;
 use std::time::Duration;
 
 use tools::shell::Unanswered;
+use tools::workspace::Workspace;
 
 use crate::compose::Rig;
+use crate::context::repository;
 
 /// Rows of a diff shown at most; the rest is counted.
 const DIFF_ROWS: usize = 400;
@@ -26,21 +27,21 @@ CI configuration, a few representative files. Keep it short and concrete, every 
 an agent will act on. If an AGENTS.md or CLAUDE.md exists, improve it instead of replacing it.";
 
 /// `/diff`: what changed since the last commit, and the files git does not track yet.
-pub(crate) fn diff(root: &Path) -> String {
-    compared(root, GIT_WAIT)
+pub(crate) fn diff(workspace: &Workspace) -> String {
+    compared(workspace, GIT_WAIT)
 }
 
 /// [`diff`], each git query given `wait` (C2: a test sets it).
-fn compared(root: &Path, wait: Duration) -> String {
-    let git = |command: &str| {
-        let mut git = tools::shell::shell(command);
-        git.current_dir(root);
-        let printed = tools::shell::query(git, wait)?;
-        Ok(String::from_utf8_lossy(&printed).into_owned())
-    };
-    let changed = match git("git diff HEAD --no-color") {
+fn compared(workspace: &Workspace, wait: Duration) -> String {
+    const NONE: &str = "Not a git repository here: nothing to compare.\n";
+    if repository::top(workspace.root()).is_none() {
+        return NONE.into();
+    }
+    let git = |command: &str| repository::asked(workspace, command, wait);
+    let plain = "--no-color --no-ext-diff --no-textconv";
+    let changed = match git(&format!("diff HEAD {plain}")) {
         // No commit yet: the working tree against the index.
-        Err(Unanswered::Ended(_)) => git("git diff --no-color"),
+        Err(Unanswered::Ended(_)) => git(&format!("diff {plain}")),
         answered => answered,
     };
     let changed = match changed {
@@ -48,10 +49,10 @@ fn compared(root: &Path, wait: Duration) -> String {
         // Not asked again: a git that hangs here would hang there too.
         Err(late @ Unanswered::Late(_)) => return format!("git {late}: run git diff instead.\n"),
         Err(Unanswered::Start(_) | Unanswered::Lost(_) | Unanswered::Ended(_)) => {
-            return "Not a git repository here: nothing to compare.\n".into();
+            return NONE.into();
         }
     };
-    let untracked = git("git ls-files --others --exclude-standard").unwrap_or_default();
+    let untracked = git("ls-files --others --exclude-standard").unwrap_or_default();
     let mut rows: Vec<String> = changed.lines().map(str::to_string).collect();
     rows.extend(
         untracked
@@ -98,12 +99,12 @@ pub(crate) fn usage(rig: &Rig) -> String {
     let minutes = rig.begun.elapsed().as_secs() / 60;
     let session = rig.output.total();
     let mut shown = format!(
-        "tasks      {}\nagent      {} · {} turns · {} · {} out · ${:.4}\n\
+        "tasks      {}\nagent      {} · {} · {} · {} out · ${:.4}\n\
          time       {minutes} min\n\
          session    {} · {} out · ${:.4}\n",
         rig.session.turns.len(),
         rig.choice.model(),
-        spent.calls,
+        crate::output::count(usize::try_from(spent.calls).unwrap_or(usize::MAX), "turn"),
         tokens_in(spent.input_tokens, spent.cached_tokens),
         thousands(spent.output_tokens),
         spent.cost,
@@ -117,7 +118,7 @@ pub(crate) fn usage(rig: &Rig) -> String {
             "\nthe tasks before this one, in detail (`llx spend {}`):",
             rig.session.id
         );
-        shown.push_str(&crate::spend::report(&rig.session));
+        shown.push_str(&crate::spend::detail(&rig.session));
     }
     shown
 }

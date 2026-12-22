@@ -1,9 +1,9 @@
 //! `/model` and the reasoning level: one list, each provider's models a group of their own (a
 //! tab in the interface; the servers on the person's machine that answer after the catalog's,
-//! the two then named `Cloud` and `Local`), with Left/Right choosing the level inline. Shift+Up and Shift+Down
-//! also step the level. A switch to another model starts at `auto` (before its own levels, when
-//! it has any), and only its own levels are offered. The choice is put in at once (the chat
-//! model, and its key's variables kept from commands) and saved as the default for later
+//! the two then named `Cloud` and `Local`), with Left/Right choosing the level inline. Shift+Up
+//! and Shift+Down also step the level. A switch to another model starts at `auto` (before its own
+//! levels, when it has any), and only its own levels are offered. The choice is put in at once
+//! (the chat model, and its key's variables kept from commands) and saved as the default for later
 //! sessions. `/login` ends with the same model step.
 
 use std::path::PathBuf;

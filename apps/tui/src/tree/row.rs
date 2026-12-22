@@ -19,7 +19,7 @@ use crate::wrap::{cut, width as text_width};
 /// lane's count its agents').
 pub(super) fn session_row<'a>(
     view: &'a SessionView,
-    chosen: bool,
+    pointer: Pointer,
     shown: bool,
     now: Instant,
     spinner: &dyn Fn(Instant) -> Span<'static>,
@@ -44,7 +44,7 @@ pub(super) fn session_row<'a>(
         (_, AgentState::Closed, _) => (Span::styled("○", style::dim()), "closed".into()),
     };
     Row {
-        chosen,
+        pointer,
         branch: if view.parent.is_some() {
             Branch::Mid
         } else {
@@ -102,9 +102,28 @@ pub(super) enum Weight {
     Plain,
 }
 
+/// The pointer's column on a row: none while the list has not the keys; kept on every row while
+/// it has them, so a row does not step aside as the pointer comes to it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pointer {
+    None,
+    Kept,
+    Here,
+}
+
+impl Pointer {
+    /// The pointer of row `at`, the list's keys on row `focus`.
+    pub(super) fn of(focus: Option<usize>, at: usize) -> Self {
+        match focus {
+            None => Self::None,
+            Some(row) if row == at => Self::Here,
+            Some(_) => Self::Kept,
+        }
+    }
+}
+
 pub(super) struct Row<'a> {
-    /// The row the list's keys are on.
-    pub(super) chosen: bool,
+    pub(super) pointer: Pointer,
     pub(super) branch: Branch,
     pub(super) glyph: Span<'static>,
     pub(super) name: &'a str,
@@ -115,10 +134,10 @@ pub(super) struct Row<'a> {
 }
 
 pub(super) fn row(row: Row, names: usize, width: usize) -> Line<'static> {
-    // No column kept for a pointer: only the row the keys are on has one.
-    let pointer = match row.chosen {
-        true => Span::styled("❯ ", style::code()),
-        false => Span::raw(""),
+    let pointer = match row.pointer {
+        Pointer::None => Span::raw(""),
+        Pointer::Kept => Span::raw("  "),
+        Pointer::Here => Span::styled("❯ ", style::code()),
     };
     let name_style = match row.weight {
         Weight::Shown => style::bold(),

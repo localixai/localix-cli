@@ -79,8 +79,8 @@ pub(crate) fn together(
 
 /// Run `call` on the tool it names; `specs` are the tools' specs, in the same order.
 pub(crate) fn invoke(tools: &[&dyn Tool], specs: &[ToolSpec], call: &ToolCall) -> Outcome {
-    let (tool, spec) = find(tools, specs, call)
-        .ok_or_else(|| ToolError::Failed(format!("there is no tool {}", call.name)))?;
+    let (tool, spec) =
+        find(tools, specs, call).ok_or_else(|| ToolError::Failed(unknown(&call.name, specs)))?;
     if !spec.input.accepts(&call.arguments) {
         return Err(ToolError::Failed(match spec.input {
             Input::Json(_) => {
@@ -163,6 +163,15 @@ pub(crate) fn told(outcome: Outcome, cut: &str) -> Outcome {
         Err(ToolError::Failed(why)) => Err(ToolError::Failed(format!("{why} {cut}"))),
         Err(fatal @ ToolError::Fatal(_)) => Err(fatal),
     }
+}
+
+/// Said of a call to a tool there is none of: those there are, for the next one to name.
+fn unknown(name: &str, specs: &[ToolSpec]) -> String {
+    let names: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
+    format!(
+        "there is no tool {name}: the tools are {}",
+        names.join(", ")
+    )
 }
 
 /// The tool `call` names and its spec.

@@ -161,7 +161,7 @@ fn a_model_that_does_not_read_is_left_out_and_not_its_provider() {
     assert!(acme.model("odd").is_none(), "its name is a number");
     assert!(acme.models().all(|(id, _)| id != "odd"));
     assert!(catalog.callable("acme"));
-    assert!(!catalog.kept().contains("\"odd\""));
+    assert!(!Catalog::cut_down(DOC).unwrap().contains("\"odd\""));
     let unread = Catalog::parse(r#"{"x": {"name": "X", "models": {"odd": {"name": 7}}}}"#);
     let unread = unread.unwrap();
     assert!(unread.provider("x").is_some() && !unread.callable("x"));
@@ -195,7 +195,7 @@ fn large(providers: usize, models: usize) -> String {
 fn a_catalog_decodes_only_the_models_asked_for() {
     let catalog = Catalog::parse(&large(40, 25)).unwrap();
     let decoded = || {
-        let read = catalog.providers.values().filter_map(Entry::get);
+        let read = (catalog.providers.values()).filter_map(|p| p.get(&catalog.text));
         read.map(Provider::decoded).sum::<usize>()
     };
     assert_eq!(decoded(), 0, "read, and nothing decoded");
@@ -225,8 +225,8 @@ impl Catalog {
 
 #[test]
 fn a_fetched_catalog_goes_over_the_built_in_one_and_is_kept_cut_down() {
-    let fetched = Catalog::parse(DOC).unwrap();
-    let kept = Catalog::parse(&fetched.kept()).unwrap();
+    let fetched = Catalog::cut_down(DOC).unwrap();
+    let kept = Catalog::parse(&fetched).unwrap();
     let models: Vec<&str> = kept
         .provider("acme")
         .unwrap()
@@ -239,7 +239,7 @@ fn a_fetched_catalog_goes_over_the_built_in_one_and_is_kept_cut_down() {
         "the chat models and the decision model"
     );
     let built_in = Catalog::built_in();
-    let merged = Catalog::parse(&fetched.kept()).unwrap().over_built_in();
+    let merged = Catalog::parse(&fetched).unwrap().over_built_in();
     assert_eq!(
         merged.provider("acme"),
         kept.provider("acme"),
@@ -544,8 +544,8 @@ fn a_kept_catalog_reads_only_the_provider_asked_for() {
     // A refresh keeps thousands of models of hundreds of providers and a start asks for one:
     // the kept document is found line by line, and no other provider is read (a start of 26 ms
     // against 9 with nothing kept, when all 330 were).
-    let kept = Catalog::parse(&large(40, 25)).unwrap().kept();
-    let catalog = Catalog::read(&kept).unwrap();
+    let kept = Catalog::cut_down(&large(40, 25)).unwrap();
+    let catalog = Catalog::read(kept).unwrap();
     let read = || catalog.providers.values().filter(|p| p.is_read()).count();
     assert_eq!(read(), 0, "indexed, and no provider read");
     assert_eq!(catalog.entry("p7", "m3").unwrap().name, "M3");
@@ -556,20 +556,26 @@ fn a_kept_catalog_reads_only_the_provider_asked_for() {
 
 #[test]
 fn a_kept_catalog_cut_short_is_no_catalog() {
-    let kept = Catalog::parse(&large(3, 2)).unwrap().kept();
-    assert!(Catalog::read(&kept).is_ok());
+    let kept = Catalog::cut_down(&large(3, 2)).unwrap();
+    assert!(Catalog::read(kept.clone()).is_ok());
     let cut = kept.get(..kept.len() - 10).unwrap();
-    assert!(Catalog::read(cut).is_err(), "its last line is missing");
+    assert!(
+        Catalog::read(cut.into()).is_err(),
+        "its last line is missing"
+    );
     let within = kept.get(..kept.len() / 2).unwrap();
-    assert!(Catalog::read(within).is_err(), "cut inside a provider");
+    assert!(
+        Catalog::read(within.into()).is_err(),
+        "cut inside a provider"
+    );
 }
 
 #[test]
 fn a_catalog_kept_as_one_document_still_reads() {
     // What an earlier llx kept, and what models.dev answers: one JSON document, read whole.
-    let catalog = Catalog::read(&large(3, 2)).unwrap();
+    let catalog = Catalog::read(large(3, 2)).unwrap();
     assert_eq!(catalog.entry("p1", "m1").unwrap().name, "M1");
-    let kept = Catalog::parse(DOC).unwrap().kept();
+    let kept = Catalog::cut_down(DOC).unwrap();
     let whole: Value = serde_json::from_str(&kept).unwrap();
     assert!(
         whole.get("acme").is_some(),
@@ -579,10 +585,10 @@ fn a_catalog_kept_as_one_document_still_reads() {
 
 #[test]
 fn a_kept_provider_that_does_not_read_is_left_out_alone() {
-    let kept = Catalog::parse(&large(3, 2)).unwrap().kept();
+    let kept = Catalog::cut_down(&large(3, 2)).unwrap();
     let broken = kept.replacen(r#""p1":{"name":"P1""#, r#""p1":{"name":7"#, 1);
     assert_ne!(broken, kept);
-    let catalog = Catalog::read(&broken).unwrap();
+    let catalog = Catalog::read(broken).unwrap();
     assert!(catalog.provider("p1").is_none());
     assert_eq!(catalog.entry("p2", "m0").unwrap().name, "M0");
 }

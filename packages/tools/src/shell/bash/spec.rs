@@ -48,12 +48,14 @@ pub(super) fn description(shell: &str, shown: usize) -> String {
     format!("{run}{TIME}{SANDBOX}")
 }
 
-/// The arguments of a command run to its end.
+/// The arguments of a command run to its end. The command is held to no length: a host that
+/// writes a call by its schema makes a string so held one with no escape in it, and a command
+/// then arrives with no newline, quote or backslash. An empty one is answered as a call.
 pub(super) fn parameters() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "command": {"type": "string", "minLength": 1, "description": "The command to run."},
+            "command": {"type": "string", "description": "The command to run."},
             "timeout_ms": {"type": "integer", "minimum": 1, "maximum": MAX_BACKGROUND_MS,
                 "description": format!("How long to wait for it, in milliseconds, at most \
                     {WAIT_MS} where the session keeps jobs (then it moves to the background), \

@@ -36,6 +36,9 @@ const GOAL_LIMIT: usize = 500;
 pub(crate) struct Environment<'a> {
     /// The workspace root (canonical).
     pub root: &'a Path,
+    /// llx's own files (its keys, its sessions), which no instruction file of the project's may
+    /// bring in.
+    pub private: &'a [PathBuf],
     /// The mode: what runs without asking, what is refused, whether questions are answered.
     pub mode: &'a str,
     /// Unix seconds now.
@@ -73,7 +76,7 @@ pub(crate) fn gather(environment: &Environment) -> String {
         )),
         Answer::Plain => {}
     }
-    let instructions = instructions(environment.root);
+    let instructions = instructions(environment.root, environment.private);
     if !instructions.is_empty() {
         parts.push(instructions);
     }
@@ -115,7 +118,7 @@ fn describe(environment: &Environment) -> String {
         environment.root.display(),
         std::env::consts::OS,
         std::env::consts::ARCH,
-        date(environment.now),
+        crate::clock::date(environment.now),
         environment.mode,
     )
 }
@@ -136,14 +139,14 @@ fn runnable(path: &Path) -> bool {
 }
 
 /// The person's own instructions, then the project's from the repository root down to `root`,
-/// each in its own block, capped.
-fn instructions(root: &Path) -> String {
+/// each in its own block, capped, with nothing under `private`.
+fn instructions(root: &Path, private: &[PathBuf]) -> String {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut blocks = vec![];
     if let Some(own) = instructions::personal(home.as_deref()) {
         blocks.push(instructions::block("personal_instructions", &own));
     }
-    let project = instructions::project(root);
+    let project = instructions::project(root, private);
     if project.is_empty() {
         // Said, so the model does not walk the disk for a file that is not there.
         blocks.push(NONE_FOUND.to_string());
@@ -214,34 +217,6 @@ pub(crate) fn cut(text: &str, limit: usize) -> &str {
         .rev()
         .find(|at| text.is_char_boundary(*at));
     text.get(..end.unwrap_or(0)).unwrap_or_default()
-}
-
-/// The civil date of `days` since the Unix epoch: year, month, day (Howard Hinnant's
-/// civil-from-days algorithm: no date crate needed).
-pub(crate) fn civil(days: u64) -> (i64, u32, u32) {
-    // A count of days is far below i64::MAX: the cast keeps it.
-    let z = days.cast_signed() + 719_468;
-    let era = z / 146_097;
-    let day_of_era = z - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted_month = (5 * day_of_year + 2) / 153;
-    // The algorithm keeps them in 1..=31 and 1..=12.
-    let day = u32::try_from(day_of_year - (153 * shifted_month + 2) / 5 + 1).unwrap_or(1);
-    let month = u32::try_from(if shifted_month < 10 {
-        shifted_month + 3
-    } else {
-        shifted_month - 9
-    })
-    .unwrap_or(1);
-    (year_of_era + era * 400 + i64::from(month <= 2), month, day)
-}
-
-/// `2026-10-22` for Unix seconds, in UTC.
-pub(crate) fn date(unix: u64) -> String {
-    let (year, month, day) = civil(unix / 86_400);
-    format!("{year:04}-{month:02}-{day:02}")
 }
 
 #[cfg(test)]

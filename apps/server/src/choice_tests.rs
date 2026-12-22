@@ -26,21 +26,22 @@ fn at(choice: Choice, effort: Effort) -> Choice {
     }
 }
 
+/// The choice kept in settings that hold `text`.
+fn kept(text: &str) -> Option<Choice> {
+    Choice::kept(&serde_json::from_str(text).unwrap())
+}
+
 #[test]
 fn a_saved_choice_reads_back_and_a_level_its_model_lost_falls_to_the_default() {
     let choice = at(Choice::new(Provider::openai(), "gpt-6-sol"), Effort::Max);
-    assert_eq!(Choice::from_json(&choice.to_json()), Some(choice));
-    let stale = json!({"provider": "openai", "model": "gpt-5.5", "reasoning": "max"});
-    let read = Choice::from_json(&stale).unwrap();
+    assert_eq!(Choice::kept(&choice.fields()), Some(choice));
+    let stale = r#"{"provider": "openai", "model": "gpt-5.5", "reasoning": "max"}"#;
     assert_eq!(
-        read.selection.effort(),
+        kept(stale).unwrap().selection.effort(),
         Effort::Medium,
         "gpt-5.5 tops out at xhigh"
     );
-    assert_eq!(
-        Choice::from_json(&json!({"provider": "elsewhere", "model": "m"})),
-        None
-    );
+    assert_eq!(kept(r#"{"provider": "elsewhere", "model": "m"}"#), None);
 }
 
 #[test]
@@ -94,27 +95,16 @@ fn a_level_the_model_does_not_take_is_a_usage_error() {
 }
 
 #[test]
-fn saving_a_choice_keeps_the_rest_of_the_settings() {
-    let choice = Choice::new(Provider::openai(), "gpt-6-sol");
-    let before = r#"{"modes":{"review":{"allow":["bash"]}},"model":"old"}"#;
-    let kept: Value = serde_json::from_str(&merged(Some(before), &choice)).unwrap();
-    assert_eq!(kept["modes"]["review"]["allow"][0], "bash");
-    assert_eq!(kept["model"], "gpt-6-sol");
-    let fresh: Value = serde_json::from_str(&merged(Some("not json"), &choice)).unwrap();
-    assert_eq!(fresh["provider"], "openai");
-}
-
-#[test]
 fn a_level_neither_given_nor_saved_is_auto_and_one_saved_by_name_stays() {
     let new = Choice::new(Provider::openai(), "gpt-6-sol");
     assert_eq!(new.level, Level::Auto);
     assert!(new.label().ends_with("· auto"), "{}", new.label());
-    assert_eq!(new.to_json()["reasoning"], "auto");
-    assert_eq!(Choice::from_json(&new.to_json()), Some(new));
-    let unsaved = json!({"provider": "openai", "model": "gpt-6-sol"});
-    assert_eq!(Choice::from_json(&unsaved).unwrap().level, Level::Auto);
-    let named = json!({"provider": "openai", "model": "gpt-6-sol", "reasoning": "high"});
-    let named = Choice::from_json(&named).unwrap();
+    assert_eq!(new.fields()["reasoning"], "auto");
+    assert_eq!(Choice::kept(&new.fields()), Some(new));
+    let unsaved = r#"{"provider": "openai", "model": "gpt-6-sol"}"#;
+    assert_eq!(kept(unsaved).unwrap().level, Level::Auto);
+    let named = r#"{"provider": "openai", "model": "gpt-6-sol", "reasoning": "high"}"#;
+    let named = kept(named).unwrap();
     assert_eq!(
         (named.level, named.selection.effort()),
         (Level::Fixed, Effort::High)

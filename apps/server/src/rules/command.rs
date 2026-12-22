@@ -4,8 +4,10 @@
 //! was written.
 
 use super::glob::{self, Wild};
+use super::script;
+use super::split::split;
 use super::words::{self, name};
-use super::wrappers::{Before, WRAPPERS, privileged, unwrapped};
+use super::wrappers::{Before, WRAPPERS, grouped, privileged, unwrapped};
 
 /// The shells `-c` makes run a command.
 const SHELLS: [&str; 9] = [
@@ -16,7 +18,7 @@ const SHELLS: [&str; 9] = [
 /// substitution or another word the shell builds (`$X`, `{a,b}`), a here-document, a write to a
 /// file, an unclosed quote, a dangling operator, or a command that runs another (`eval`, `sh -c`).
 pub(super) fn sure(line: &str) -> Option<Vec<String>> {
-    let split = split(line);
+    let split = split(&script::read(line).commands);
     if split.unsure || split.parts.iter().any(String::is_empty) {
         return None;
     }
@@ -26,10 +28,19 @@ pub(super) fn sure(line: &str) -> Option<Vec<String>> {
 
 /// Every command of `line` a deny rule looks at, past any assignment and wrapper (`sudo` too):
 /// each layer (as written, unwrapped, past each `sudo`) as written, with its words unquoted, and
-/// with its program by name (`/usr/bin/git` is `git`).
+/// with its program by name (`/usr/bin/git` is `git`). The line is read as it is, and again with
+/// its comments and here-documents apart, each line of these a line of its own: what the one
+/// reading would miss, the other finds.
 pub(super) fn every(line: &str) -> Vec<String> {
-    let split = split(line);
-    let parts = split.parts.iter().filter(|part| !part.is_empty());
+    let script = script::read(line);
+    let documents = script.documents.iter().map(|line| script::read(line));
+    let mut texts = vec![line.to_string()];
+    texts.extend(documents.map(|document| document.commands));
+    if script.commands != line {
+        texts.push(script.commands);
+    }
+    let parts = (texts.iter()).flat_map(|text| split(text).parts);
+    let parts = parts.flat_map(|part| words::undirected(&part).into_iter().chain([part]));
     let spellings = |command: String| {
         let mut words = words::words(&command);
         let unquoted = words.join(" ");
@@ -39,16 +50,19 @@ pub(super) fn every(line: &str) -> Vec<String> {
         [command, unquoted, words.join(" ")]
     };
     parts
-        .flat_map(|part| layers(part))
+        .filter(|part| !part.is_empty())
+        .flat_map(|part| layers(&part))
         .flat_map(spellings)
         .collect()
 }
 
-/// A part as written, past its assignments and wrappers, and past each `sudo` or `doas` in turn:
-/// a rule may name the wrapper (`bash(sudo *)`) or what it runs.
+/// A part as written, past the words of a group or a control structure, its assignments and
+/// wrappers, and past each `sudo` or `doas` in turn: a rule may name the wrapper (`bash(sudo *)`)
+/// or what it runs. And what a `find` in it runs.
 fn layers(part: &str) -> Vec<String> {
     let mut layers = vec![part.to_string()];
-    let mut command = unwrapped(part).0;
+    layers.extend(found(part));
+    let mut command = unwrapped(grouped(part)).0;
     loop {
         let inner = privileged(&command).map(|(inner, _)| inner.to_string());
         layers.push(command);
@@ -60,6 +74,18 @@ fn layers(part: &str) -> Vec<String> {
             None => return layers,
         }
     }
+}
+
+/// Each command `find` runs on the files it finds: the words after its `-exec` and the like.
+fn found(part: &str) -> Vec<String> {
+    let words = words::words(part);
+    if !words.iter().any(|word| name(word) == "find") {
+        return vec![];
+    }
+    (words.iter().enumerate())
+        .filter(|(_, word)| ["-exec", "-execdir", "-ok", "-okdir"].contains(&word.as_str()))
+        .filter_map(|(at, _)| Some(words.get(at + 1..)?.join(" ")))
+        .collect()
 }
 
 /// `text` matched by `pattern`, where `*` stands for any text, spaces too. A pattern whose one
@@ -127,8 +153,8 @@ fn runs_another(part: &str) -> bool {
             false
         }
         _ if WRAPPERS.contains(&first) => words.len() > 1,
-        // What follows them is judged as a part of its own: an assignment stops it too.
-        // A glob among their own options may be `-s` too.
+        // What follows them is judged as a part of its own: an assignment stops it too. A glob
+        // among their own options may be `-s`.
         "sudo" | "doas" => privileged(part).is_some_and(|(inner, shell)| {
             let own = words.len().saturating_sub(words::words(inner).len());
             shell
@@ -167,167 +193,4 @@ fn runs_another(part: &str) -> bool {
         "git" => super::git::runs_another(part) || spills(options),
         _ => false,
     }
-}
-
-/// A line cut at its operators, outside quotes, with a mark for what an allow cannot be sure of.
-struct Split {
-    parts: Vec<String>,
-    unsure: bool,
-}
-
-fn split(line: &str) -> Split {
-    let chars: Vec<char> = line.chars().collect();
-    let mut split = Split {
-        parts: vec![],
-        unsure: false,
-    };
-    let mut part = String::new();
-    let (mut single, mut double) = (false, false);
-    let mut at = 0;
-    while let Some(&c) = chars.get(at) {
-        let next = chars.get(at + 1).copied();
-        let cut = |width: usize, split: &mut Split, part: &mut String| {
-            split.parts.push(part.trim().to_string());
-            part.clear();
-            width
-        };
-        let width = match c {
-            '\'' if !double => {
-                single = !single;
-                part.push(c);
-                1
-            }
-            _ if single => {
-                part.push(c);
-                1
-            }
-            '\\' => {
-                part.push(c);
-                part.extend(next);
-                2
-            }
-            '"' => {
-                double = !double;
-                part.push(c);
-                1
-            }
-            '`' => {
-                split.unsure = true;
-                cut(1, &mut split, &mut part)
-            }
-            '$' if next == Some('(') => {
-                split.unsure = true;
-                cut(2, &mut split, &mut part)
-            }
-            ')' if !double => cut(1, &mut split, &mut part),
-            // A parameter (`$X`, `${X:-…}`, `$@`) or `$'…'`: what the word is, the shell decides.
-            '$' if next.is_some_and(|next| expands(next, double)) => {
-                split.unsure = true;
-                part.push(c);
-                1
-            }
-            _ if double => {
-                part.push(c);
-                1
-            }
-            '<' | '>' if next == Some('(') => {
-                split.unsure = true;
-                cut(2, &mut split, &mut part)
-            }
-            '(' => {
-                split.unsure = true;
-                cut(1, &mut split, &mut part)
-            }
-            '{' if brace(&chars[at..]) => {
-                split.unsure = true;
-                part.push(c);
-                1
-            }
-            '<' if next == Some('<') => {
-                split.unsure = true;
-                part.push(c);
-                1
-            }
-            '>' => redirect(&chars, at, &mut part, &mut split),
-            '&' if next == Some('>') => {
-                split.unsure = true;
-                part.push(c);
-                1
-            }
-            '&' | '|' if next == Some(c) => cut(2, &mut split, &mut part),
-            '|' if next == Some('&') => cut(2, &mut split, &mut part),
-            '&' | '|' | ';' | '\n' => cut(1, &mut split, &mut part),
-            _ => {
-                part.push(c);
-                1
-            }
-        };
-        at += width;
-    }
-    split.unsure |= single || double;
-    split.parts.push(part.trim().to_string());
-    split
-}
-
-/// Whether `$` before `next` expands: a name, a digit, a special parameter, `${`, and, outside
-/// double quotes, `$'…'` and `$"…"` (inside them, `"foo$"` is a `$`).
-fn expands(next: char, double: bool) -> bool {
-    next.is_ascii_alphanumeric() || "_{@*#?-$!".contains(next) || (!double && "'\"".contains(next))
-}
-
-/// Whether `rest`, from an unquoted `{`, is a brace expansion: an unquoted `,` or `..` before its
-/// unquoted `}`, in one word as the shell reads it, quotes and `\ ` inside it (`{a,"b c"}`,
-/// `{1..3}`; not `HEAD@{1}`).
-fn brace(rest: &[char]) -> bool {
-    let (mut quote, mut listed, mut at) = (None, false, 1);
-    while let Some(&c) = rest.get(at) {
-        match (quote, c) {
-            (None, '}') => return listed,
-            (None, c) if c.is_whitespace() || ";|&<>()".contains(c) => return false,
-            (None, '\'' | '"') => quote = Some(c),
-            (Some(open), c) if c == open => quote = None,
-            (None | Some('"'), '\\') => at += 1,
-            (None, ',') => listed = true,
-            (None, '.') => listed |= rest.get(at + 1) == Some(&'.'),
-            _ => {}
-        }
-        at += 1;
-    }
-    false
-}
-
-/// An output redirect kept in the part; one to a file, not `/dev/null` or a descriptor, makes the
-/// line unsure (the rule names the command, not what it writes). A descriptor is the whole word
-/// after `&`: digits, `-`, or digits and `-`; the shell takes `>&2x` as the file `2x`.
-fn redirect(chars: &[char], at: usize, part: &mut String, split: &mut Split) -> usize {
-    let mut end = at + 1;
-    if chars.get(end) == Some(&'>') {
-        end += 1;
-    }
-    let rest: String = chars[end..].iter().collect();
-    let rest = rest.trim_start();
-    let target = rest
-        .split(|c: char| c.is_whitespace() || ";|&".contains(c))
-        .next()
-        .unwrap_or_default();
-    let descriptor = rest.strip_prefix('&').and_then(|after| {
-        let fd = after
-            .split(|c: char| c.is_whitespace() || ";|&<>()".contains(c))
-            .next()
-            .unwrap_or_default();
-        let digits = fd.strip_suffix('-').unwrap_or(fd);
-        (!fd.is_empty() && digits.chars().all(|c| c.is_ascii_digit())).then_some(fd)
-    });
-    part.extend(&chars[at..end]);
-    let Some(fd) = descriptor else {
-        split.unsure |= target != "/dev/null";
-        return end - at;
-    };
-    part.push('&');
-    part.push_str(fd);
-    let space = chars[end..]
-        .iter()
-        .take_while(|c| c.is_whitespace())
-        .count();
-    end - at + space + 1 + fd.len()
 }

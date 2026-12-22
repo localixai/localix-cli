@@ -20,11 +20,11 @@ Another agent (Claude Code, Codex) runs `llx decide` as a command and hands bulk
 `llx exec`: each one's --help says when it pays and how.
 
 It works in a directory (the current one, or -C DIR) with its tools: bash, the shell it reads \
-files and runs commands with (each run to its end), apply_patch, the patch it changes files with, \
-ask, a question to you (in a session only), agents: other agents \
-it starts in parallel, each a session of its own (in a session, a list under the prompt shows \
-them: down arrow, then enter to see one), and jobs: monitors (a background command whose lines \
-come back) and schedules (a prompt at a time).
+files and runs commands with (one still running after two minutes goes on in the background), \
+apply_patch, the patch it changes files with, ask, a question to you (in a session only), agents: \
+other agents it starts in parallel, each a session of its own (in a session, a list under the \
+prompt shows them: down arrow, then enter to see one), and jobs: the commands in the background, \
+monitors (a check run again and again until it passes) and schedules (a prompt at a time).
 
 With no command, llx opens a session at the terminal: PROMPT, when given, is its first message (a \
 /command in it is carried out), and each line you type goes on from the last. `llx exec` (or -p) \
@@ -52,8 +52,8 @@ bash(cargo test *), jobs. In a session, /mode switches it and Shift+Tab goes rou
 (after the task if working); the mode is always shown under the prompt, and /status shows it too. \
 Markdown tables wrap their cells to the terminal width. Tab completes a slash command (with a \
 space for commands taking an argument); Enter runs the typed command when it is a whole one, else \
-the one marked. Pasted text is shown as [Paste] until sent; pasted file paths become file or image \
-marks.
+the one marked. A long paste is shown as [Paste: 120 lines] until sent; pasted file paths become \
+file or image marks.
 
 Sessions run side by side: /new opens another and shows it while the one before goes on in the \
 background. The Left arrow on an empty prompt lists the sessions in this project (those open, a \

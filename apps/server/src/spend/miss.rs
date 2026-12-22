@@ -9,6 +9,7 @@ const MISSED: u64 = 20_000;
 /// The prompt cache's shortest lifetime (Anthropic's, five minutes): a stream idle this long
 /// finds its cache gone.
 pub(super) const LIFETIME_MS: u64 = 5 * 60 * 1000;
+
 /// Why a request missed the prompt cache, as far as its steps tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Cause {

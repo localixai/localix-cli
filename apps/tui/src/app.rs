@@ -148,6 +148,7 @@ impl App {
 
     /// The finished blocks to print, and whether a question is open; they are printed once.
     pub(crate) fn take_history(&mut self) -> History {
+        self.redrawn();
         History {
             blocks: std::mem::take(&mut self.pending),
             asking: !self.questions.is_empty(),
@@ -283,7 +284,7 @@ impl App {
     }
 
     /// What the terminal pasted: into the question open, else the composer. A dropped file
-    /// arrives as a path; other clipboard text is shown as [Paste].
+    /// arrives as a path; long text is shown as a mark (`composer/marks.rs`).
     fn paste(&mut self, text: &str) -> Option<Action> {
         if let Some(asked) = self.questions.front_mut() {
             asked.select.paste(text);
@@ -291,7 +292,7 @@ impl App {
             self.composer.paste(text);
             self.adopt_paths();
         } else {
-            self.composer.paste_marked(text);
+            self.composer.paste_text(text);
         }
         None
     }

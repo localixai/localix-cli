@@ -1,11 +1,13 @@
-//! `llx doctor`: is everything a run needs in place? The sign-in to each provider, both models
-//! (each asked one tiny question), and the shell `bash` runs in. A missing decision model only
-//! leaves out `llx decide` and the advice, so it warns without failing.
+//! `llx doctor`: is everything a run needs in place? The shell `bash` runs in, the settings (told
+//! of only when they stop a run), the sign-in to each provider, and both models (each asked one
+//! tiny question). A missing decision model only leaves out `llx decide` and the advice, so it
+//! warns without failing.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use contracts::chat::{Calling, Chat, Message, Request, TaskId};
+use contracts::chat::{Calling, Chat, Message, Request, TaskId, Words};
 use contracts::model::{Decider, Question};
 use serde_json::json;
 
@@ -34,6 +36,9 @@ fn line(mark: Mark, text: &str) -> Result<(), Failure> {
 
 pub(crate) fn doctor(args: &DoctorArgs) -> Result<i32, Failure> {
     let mut ok = report(shell())?;
+    if let Err(why) = crate::modes::Modes::load() {
+        ok &= report((Mark::Fail, format!("settings: {why}")))?;
+    }
     let choice = choice::resolve(&args.models, choice::saved(), None)?;
     // The provider in use, and every other one signed in to: the catalog lists hundreds.
     for provider in Provider::all() {
@@ -69,7 +74,7 @@ pub(crate) fn doctor(args: &DoctorArgs) -> Result<i32, Failure> {
         Some(chat) => ok &= report(agent_model(chat.as_ref(), &choice.label()))?,
         None => ok = false,
     }
-    match providers::decider(&args.decision_model) {
+    match providers::decider(&args.decision_model, Some(DECISION_WAIT)) {
         Some(decider) => ok &= report(decision_model(decider.as_ref(), &args.decision_model))?,
         None => line(
             Mark::Warn,
@@ -97,6 +102,28 @@ fn shell() -> (Mark, String) {
     }
 }
 
+/// How long a decision may take: a few times its usual half second.
+const DECISION_WAIT: Duration = Duration::from_secs(10);
+
+/// A check's reply, which nobody reads: given up once it was asked for twice, or the host asks for
+/// a long wait. A task waits minutes for a host in a bad spell; what is asked here is whether it
+/// answers now.
+#[derive(Default)]
+struct Tried(AtomicUsize);
+
+impl Words for Tried {
+    fn more(&self, _text: &str) {}
+    fn thought(&self, _text: &str) {}
+    fn again(&self) {}
+    fn waits(&self, _why: &str, pause: Duration) {
+        let long = usize::from(pause > Duration::from_secs(5));
+        self.0.fetch_add(1 + long, Ordering::SeqCst);
+    }
+    fn unwanted(&self) -> bool {
+        self.0.load(Ordering::SeqCst) > 1
+    }
+}
+
 fn agent_model(chat: &dyn Chat, model: &str) -> (Mark, String) {
     let hello = [Message::User("Reply with the word ready.".into())];
     let request = Request {
@@ -106,7 +133,7 @@ fn agent_model(chat: &dyn Chat, model: &str) -> (Mark, String) {
         deadline: None,
         effort: None,
         task: TaskId::NONE,
-        words: &contracts::chat::Unread,
+        words: &Tried::default(),
     };
     match chat.complete(request) {
         Ok(completion) => (
@@ -140,3 +167,7 @@ fn decision_model(decider: &dyn Decider, model: &str) -> (Mark, String) {
         Err(error) => (Mark::Fail, format!("decision model {model}: {error}")),
     }
 }
+
+#[cfg(test)]
+#[path = "doctor_tests.rs"]
+mod tests;

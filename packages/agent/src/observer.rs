@@ -32,7 +32,8 @@ pub trait Observer {
     fn thought(&self, _text: &str) {}
     /// One model turn ended, and what it took.
     fn turn(&self, _usage: &Usage) {}
-    /// How the turn's reply ended (after [`Observer::turn`]): whole, or cut off by the output limit.
+    /// How the turn's reply ended (after [`Observer::turn`]): whole, or cut off by the output
+    /// limit.
     fn ended(&self, _ending: Ending) {}
     /// The conversation neared the model's limit, and was prepared so: what each stage did.
     fn fitted(&self, _report: &crate::history::Report) {}

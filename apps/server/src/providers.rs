@@ -144,8 +144,8 @@ impl Provider {
     }
 
     /// The models it is called with: OpenAI's over the Responses API (the ChatGPT backend with a
-    /// sign-in, the API with a key), any other provider's over chat completions.
-    /// A host on the person's machine: those it says it runs, none when it does not answer.
+    /// sign-in, the API with a key), any other provider's over chat completions; a host's of the
+    /// person's own, those it says it runs, none when it does not answer.
     pub(crate) fn models(&self) -> Vec<ModelEntry> {
         match self.host(None) {
             Some(host) => hosts::running(&host).unwrap_or_default(),
@@ -284,8 +284,6 @@ impl Provider {
     }
 }
 
-/// OpenRouter's client for `key`, at the address the session's environment names for a server
-/// standing in for it, else at its own.
 /// What of a value an old turn carried back may go (the history's `Shed`): each provider that
 /// takes it knows its own; chat completions' hosts let none go (DeepSeek and Kimi ask for their
 /// reasoning back through a task's calls, Gemini for its signatures).
@@ -293,6 +291,8 @@ pub(crate) fn shed(kept: &mut serde_json::Value) -> bool {
     openai::responses::shed(kept) || anthropic::chat::shed(kept)
 }
 
+/// OpenRouter's client for `key`, at the address the session's environment names for a server
+/// standing in for it, else at its own.
 pub(crate) fn openrouter_client(key: String, vars: Vars) -> openrouter::client::OpenRouter {
     match var(vars, "OPENROUTER_BASE_URL") {
         Some(base) => openrouter::client::OpenRouter::standing_in(&base, key, APP),
@@ -304,13 +304,7 @@ pub(crate) fn openrouter_client(key: String, vars: Vars) -> openrouter::client::
 /// `openrouter.provider` (OpenRouter's own object: `only`, `order`, `allow_fallbacks`…); the
 /// decision model keeps OpenRouter's choice, as a provider pinned for one model may serve no other.
 pub(crate) fn openrouter_routing() -> Option<serde_json::Value> {
-    // A unit test reads no settings of the machine it runs on.
-    if cfg!(test) {
-        return None;
-    }
-    let text =
-        crate::choice::settings_path().and_then(|path| std::fs::read_to_string(path).ok())?;
-    let settings: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let settings = crate::settings::now();
     let routing = settings.get("openrouter")?.get("provider")?;
     // A pin written wrong would route anywhere, unnoticed and at another price: the log says so.
     if !routing.is_object() {
@@ -320,8 +314,7 @@ pub(crate) fn openrouter_routing() -> Option<serde_json::Value> {
     Some(routing.clone())
 }
 
-/// What `llx decide` and `llx doctor` say with no key for the decision model, read
-/// off no catalog.
+/// What `llx decide` and `llx doctor` say with no key for the decision model, read off no catalog.
 pub(crate) fn how_to_decide() -> String {
     sign_in_words(openrouter::NAME, Some(openrouter::auth::KEY_VARIABLE))
 }

@@ -106,6 +106,30 @@ fn the_report_sums_by_task_agent_and_model_and_lists_the_misses() {
 }
 
 #[test]
+fn one_request_is_said_as_one() {
+    let shown = report(&session(vec![model("", (60_000, 0), 0.15, 0)]));
+    assert!(shown.contains("total      1 request · "), "{shown}");
+}
+
+#[test]
+fn a_table_of_the_report_fits_a_terminal_of_eighty_columns() {
+    // Wider, its rows wrap in a terminal as it comes, and the columns are lost.
+    let shown = report(&session(vec![
+        model("", (999_900, 999_000), 123.4567, 0),
+        model(
+            "a-long-agent-name-that-is-clipped",
+            (200_000, 198_000),
+            0.03,
+            4_000,
+        ),
+    ]));
+    let wide: Vec<&str> = (shown.lines())
+        .filter(|row| row.chars().count() > 80)
+        .collect();
+    assert!(wide.is_empty(), "{wide:#?}");
+}
+
+#[test]
 fn a_count_just_short_of_a_million_reads_as_one_million() {
     let shown = report(&session(vec![model("", (999_960, 0), 2.5, 0)]));
     assert!(shown.contains("1.0M"), "{shown}");

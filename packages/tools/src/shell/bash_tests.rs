@@ -172,8 +172,7 @@ fn a_denied_command_does_not_run() {
 
 #[test]
 fn an_empty_command_runs_nothing_and_is_not_a_failure() {
-    // Models send one now and then, as a pause (Codex runs `zsh -lc ''`): a failure would cost
-    // the turn's later calls.
+    // Models send one now and then, as a pause: a failure would cost the turn's later calls.
     let dir = Scratch::new();
     let gate = Recorder::default();
     for arguments in [json!({"command": "  "}), json!({"timeout_ms": 120_000})] {

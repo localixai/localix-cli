@@ -15,6 +15,7 @@ use provider_kit::failure::ApiError;
 use crate::client::Messages;
 use crate::request::{BLOCKS, body, signature, signatures, words};
 use provider_kit::reading::{Piece, Reading};
+use provider_kit::waiting::Wait;
 
 pub use crate::request::Thinking;
 
@@ -61,10 +62,21 @@ impl Chat for ChatModel {
             Piece::Again => request.words.again(),
         };
         let mut reading = Reading::new(crate::stream::text, &shown);
+        let unwanted = || request.words.unwanted();
+        let pausing = |why: &str, pause| {
+            request
+                .words
+                .waits(&format!("{} {why}", self.client.name), pause)
+        };
+        let wait = Wait {
+            until: request.deadline,
+            unwanted: Some(&unwanted),
+            pausing: Some(&pausing),
+        };
         let mut sent = |thinking: Option<Thinking>, forgotten: &HashSet<String>| {
             let body = body(&selection, thinking, &request, forgotten);
             let beta = (thinking == Some(Thinking::Budget)).then_some(INTERLEAVED);
-            let posted = (self.client).post_reading(&body, request.deadline, beta, &mut reading);
+            let posted = (self.client).post_reading(&body, wait, beta, &mut reading);
             (posted, body)
         };
         let answered = match sent(Some(self.thinking), &self.forget(vec![])) {
@@ -86,10 +98,14 @@ impl Chat for ChatModel {
             }
             (other, _) => other,
         };
-        let (value, millis) = answered.map_err(|error| match error {
-            ApiError::Invalid(message) => ChatError::Invalid(message),
-            other @ (ApiError::Auth(_) | ApiError::Http(..) | ApiError::Network(_)) => {
-                ChatError::Unavailable(format!("{} {other}", self.client.name))
+        let (value, millis) = answered.map_err(|error| {
+            let said = format!("{} {error}", self.client.name);
+            match error {
+                ApiError::Invalid(message) => ChatError::Invalid(message),
+                ApiError::Http(..) if error.too_long() => ChatError::TooLong(said),
+                ApiError::Auth(_) | ApiError::Http(..) | ApiError::Network(_) => {
+                    ChatError::Unavailable(said)
+                }
             }
         })?;
         read(&value, model, millis, request.tools)
@@ -114,7 +130,7 @@ fn ending(value: &Value) -> Result<Ending, ChatError> {
                 "the model declined to answer: {why}"
             )))
         }
-        Some("model_context_window_exceeded") => Err(ChatError::Invalid(
+        Some("model_context_window_exceeded") => Err(ChatError::TooLong(
             "the conversation no longer fits the model's context window".into(),
         )),
         Some(_) => Ok(Ending::Whole),

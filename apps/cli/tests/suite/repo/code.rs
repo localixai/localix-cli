@@ -173,8 +173,9 @@ fn every_build_unwinds_a_panic() {
 /// `expect` is a rule set aside in one place for a reason; one more raises this number in the
 /// commit that adds it, where a review sees it, and one fewer lowers it, so the room a fix made
 /// is not taken again unseen.
-// 27 (CLI-020): the MCP types flowapi prints for the whole schema, included in `tools/src/mcp/spec.rs`
-// under one `expect`, as llx builds a few of them and cannot reword the generator's output.
+// 27: the MCP types flowapi prints for the whole schema, included in
+// `tools/src/mcp/spec.rs` under one `expect`, as llx builds a few of them and cannot reword the
+// generator's output.
 // 28 (CLI-027): the ACP types flowapi prints for the v1 and v2 schemas, included in
 // `packages/acp/src/lib.rs` under one `expect`, for the same reason.
 const ALLOWED: usize = 28;

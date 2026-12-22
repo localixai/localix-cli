@@ -35,7 +35,7 @@ pub(in super::super) fn number(id: &Value) -> Option<u64> {
 }
 
 /// The scope of an elicitation serving the client's request `id`. JSON-RPC ids reach here as a
-/// string or an integer (`rpc::read`); anything else has no request to name.
+/// string or an integer (`rpc::decode`); anything else has no request to name.
 fn serving(id: &Value) -> Option<ElicitationScope> {
     let request_id = match id {
         Value::String(id) => RequestId::String(id.clone()),

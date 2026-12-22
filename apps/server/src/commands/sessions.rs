@@ -60,7 +60,7 @@ fn row(session: &Session, agents: usize) -> String {
     let shown = first_task(session);
     let place = match session.workspace.as_str() {
         "" => "?".to_string(),
-        dir => printable(&home_relative(dir)),
+        dir => printable(&home_relative(Path::new(dir))),
     };
     let tasks = tasks(session);
     let agents = match agents {
@@ -118,18 +118,18 @@ pub(crate) fn here(mut list: Vec<Session>, dir: &str) -> Vec<Session> {
 }
 
 /// `dir` with the home directory written `~`, as a person recognizes it.
-pub(crate) fn home_relative(dir: &str) -> String {
+pub(crate) fn home_relative(dir: &Path) -> String {
     // The workspace is written as it really is, so a home reached through a link (macOS's
     // `/tmp`, `/var`) is looked for as it really is too.
     let home = tools::home();
     let home = home.as_deref();
     let real = home.and_then(|home| dunce::canonicalize(home).ok());
-    let inside = (home.into_iter().chain(real.as_deref()))
-        .find_map(|home| Path::new(dir).strip_prefix(home).ok());
+    let inside =
+        (home.into_iter().chain(real.as_deref())).find_map(|home| dir.strip_prefix(home).ok());
     match inside {
         Some(rest) if rest.as_os_str().is_empty() => "~".into(),
         Some(rest) => Path::new("~").join(rest).display().to_string(),
-        None => dir.to_string(),
+        None => dir.display().to_string(),
     }
 }
 

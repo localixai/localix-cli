@@ -2,12 +2,12 @@
 //! knows each provider package's own (K1, A5). Where the person is sent, how the code comes
 //! back, and what keeping it says, with no secret in the words.
 
-use std::path::Path;
 use std::time::Duration;
 
 use provider_kit::store::masked;
 
 use super::{Provider, Vars};
+use crate::commands::sessions::home_relative;
 use crate::compose::APP;
 
 /// A browser sign-in begun.
@@ -74,7 +74,7 @@ impl Login {
                 Ok(format!(
                     "Signed in to ChatGPT account {}; saved in {}.",
                     tokens.account,
-                    from_home(&file)
+                    home_relative(&file)
                 ))
             }
             Self::OpenRouter(login, client) => {
@@ -85,14 +85,9 @@ impl Login {
                 Ok(format!(
                     "Signed in: the key {} is saved in {}.",
                     masked(&key),
-                    from_home(&file)
+                    home_relative(&file)
                 ))
             }
         }
     }
-}
-
-/// Where a sign-in was saved, as a person knows the place.
-fn from_home(file: &Path) -> String {
-    crate::commands::sessions::home_relative(&file.display().to_string())
 }

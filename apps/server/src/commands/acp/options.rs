@@ -6,7 +6,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::config::{Change, MODE};
+use super::config::MODE;
 use super::rpc::{self, Error};
 use super::wire::Version;
 use super::{Connection, Served, commands};
@@ -77,10 +77,10 @@ impl Connection {
             let value = (set.value.as_str())
                 .ok_or_else(|| Error::params("value must be one of the option's values"))?;
             self.change(&set.session_id, &set.config_id, value)
-                .map(|change| (set.session_id, set.config_id, change))
+                .map(|()| (set.session_id, set.config_id))
         });
         let (session, option) = match result {
-            Ok((session, option, _)) => (session, option),
+            Ok(set) => set,
             Err(error) => return self.reply(id, Err(error)),
         };
         let options = self.lanes[&session].settings.options(version);
@@ -102,7 +102,7 @@ impl Connection {
     pub(super) fn set_mode(&mut self, id: &Value, params: Value) -> Served {
         let result = rpc::params::<SetMode>(params).and_then(|set| {
             self.change(&set.session_id, MODE, &set.mode_id)
-                .map(|_| set)
+                .map(|()| set)
         });
         match result {
             Ok(set) => {
@@ -116,26 +116,20 @@ impl Connection {
         }
     }
 
-    pub(super) fn change(
-        &mut self,
-        session: &str,
-        option: &str,
-        value: &str,
-    ) -> rpc::Result<Change> {
+    pub(super) fn change(&mut self, session: &str, option: &str, value: &str) -> rpc::Result<()> {
         let lane = (self.lanes.get_mut(session)).ok_or_else(|| Error::missing(session))?;
         // A value is one the option offers, exactly as offered (v2 session-config-options).
         if !lane.settings.offers(option, value) {
             let why = format!("{value:?} is not one of the values the option {option} offers");
             return Err(Error::params(why));
         }
-        let change = lane.settings.set(option, value)?;
         // The session's choice changes only once its worker took it: a refusal changes nothing.
-        if let Change::Choice(choice) = &change {
+        if let Some(choice) = lane.settings.set(option, value)? {
             lane.choose(choice.clone()).map_err(Error::internal)?;
-            lane.settings.chosen(choice.clone());
+            lane.settings.chosen(choice);
         }
         lane.settings.told();
-        Ok(change)
+        Ok(())
     }
 
     /// A mode `/mode` switched to in `session`'s turn, told the client.

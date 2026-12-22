@@ -3,6 +3,7 @@
 use protocol::{Answer, Approval, Asked, Question, Reply};
 use serde_json::{Value, json};
 
+use super::rpc;
 use super::wire::Version;
 
 const ALLOW: &str = "allow-once";
@@ -66,7 +67,7 @@ impl Pending {
                 (Kind::Form { .. }, _) => params["toolCallId"] = json!(call),
             }
         }
-        let request = json!({"jsonrpc":"2.0","id":wire_id(id),"method":method,"params":params});
+        let request = rpc::request(&json!(wire_id(id)), method, &params);
         Some((
             Self {
                 session,

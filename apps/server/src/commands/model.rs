@@ -119,19 +119,16 @@ pub(super) fn pick_among(
     let (at, level) = terminal.pick_adjustable(title, &items, &adjustments, &groups)?;
     let (provider, model) = offered.swap_remove(at);
     let auto = after_auto(&model);
-    if auto == 1 && level == 0 {
-        return Some(Choice {
-            provider,
-            selection: Selection::new(model),
-            level: Level::Auto,
-        });
-    }
-    let effort = *model.offered().get(level.checked_sub(auto)?)?;
-    Some(Choice {
+    let choice = Choice {
         provider,
-        selection: Selection::new(model).with_effort(effort)?,
-        level: Level::Fixed,
-    })
+        selection: Selection::new(model),
+        level: Level::Auto,
+    };
+    if auto == 1 && level == 0 {
+        return Some(choice);
+    }
+    let offered = choice.selection.model().offered();
+    choice.at(*offered.get(level.checked_sub(auto)?)?)
 }
 
 /// Where `model`'s own levels start in its row: after `auto` (1) when it takes any, else at 0.
@@ -226,7 +223,7 @@ fn adopt(rig: &mut Rig, choice: Choice) -> Result<std::io::Result<PathBuf>, Stri
 pub(super) fn adopted(rig: &mut Rig, choice: Choice) -> String {
     let saved = match adopt(rig, choice) {
         Ok(Ok(path)) => {
-            let path = super::sessions::home_relative(&path.display().to_string());
+            let path = super::sessions::home_relative(&path);
             format!("saved as the default in {path}")
         }
         Ok(Err(error)) => format!("not saved: {error}"),

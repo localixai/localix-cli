@@ -21,12 +21,12 @@ fn git(dir: &Path, args: &[&str]) {
     );
 }
 
-/// Everything in `dir` committed.
 /// The workspace at `scratch`.
 fn at(scratch: &Scratch) -> Workspace {
     Workspace::new(scratch.path()).unwrap()
 }
 
+/// Everything in `dir` committed.
 fn commit(dir: &Path) {
     git(dir, &["add", "."]);
     git(

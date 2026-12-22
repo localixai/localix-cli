@@ -69,7 +69,7 @@ pub(super) fn header(rig: &Rig) -> Event {
     Event::Header(vec![
         env!("CARGO_PKG_VERSION").to_string(),
         rig.choice.label(),
-        super::sessions::home_relative(&rig.shared.workspace.root().display().to_string()),
+        super::sessions::home_relative(rig.shared.workspace.root()),
     ])
 }
 
@@ -133,7 +133,7 @@ pub(crate) fn status(rig: &Rig) -> String {
         "model      {} ({})\nworkspace  {}\nmode       {}\nsession    {} ({} tasks)\n",
         rig.choice.label(),
         login::signed(&rig.choice, rig.shared.workspace.env()),
-        super::sessions::home_relative(&rig.shared.workspace.root().display().to_string()),
+        super::sessions::home_relative(rig.shared.workspace.root()),
         rig.mode.get().name(),
         rig.session.id,
         rig.session.turns.len(),

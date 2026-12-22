@@ -42,6 +42,15 @@ impl Choice {
         }
     }
 
+    /// The same model at `effort`, chosen by the person; `None` when the model does not offer it.
+    pub(crate) fn at(&self, effort: Effort) -> Option<Self> {
+        Some(Self {
+            provider: self.provider.clone(),
+            selection: self.selection.with_effort(effort)?,
+            level: Level::Fixed,
+        })
+    }
+
     /// The level's name: `auto`, or the one chosen.
     pub(crate) fn level_name(&self) -> &'static str {
         match self.level {
@@ -84,15 +93,11 @@ impl Choice {
             .get("reasoning")
             .and_then(Value::as_str)
             .and_then(Effort::named);
-        let selection = effort.and_then(|effort| choice.selection.with_effort(effort));
-        Some(match selection {
-            Some(selection) => Self {
-                selection,
-                level: Level::Fixed,
-                ..choice
-            },
-            None => choice,
-        })
+        Some(
+            effort
+                .and_then(|effort| choice.at(effort))
+                .unwrap_or(choice),
+        )
     }
 }
 
@@ -151,19 +156,15 @@ pub(crate) fn resolve(
             ..choice
         });
     }
-    let effort = Effort::named(name);
-    match effort.and_then(|effort| choice.selection.with_effort(effort)) {
-        Some(selection) => Ok(Choice {
-            selection,
-            level: Level::Fixed,
-            ..choice
-        }),
-        None => Err(Failure::Usage(format!(
-            "--reasoning {name}: {} takes {}",
-            choice.model(),
-            levels(&choice.selection)
-        ))),
-    }
+    Effort::named(name)
+        .and_then(|effort| choice.at(effort))
+        .ok_or_else(|| {
+            Failure::Usage(format!(
+                "--reasoning {name}: {} takes {}",
+                choice.model(),
+                levels(&choice.selection)
+            ))
+        })
 }
 
 /// The levels a selection's model takes, for a message: `low, medium, high`.

@@ -76,7 +76,7 @@ impl Connection {
                     });
                 self.reply(&id, result)
             }
-            Some(Way::Browser(provider)) => self.sign_in_by_browser(id, provider, client.url),
+            Some(Way::Browser(_, provider)) => self.sign_in_by_browser(id, provider, client.url),
             Some(Way::Key(provider)) if client.form => self.ask_key(id, provider),
             Some(Way::Key(provider)) => {
                 let why = format!(
@@ -252,7 +252,7 @@ pub(super) fn signed_in(models: &ModelOptions) -> bool {
         .is_ok_and(|choice| choice.provider.signed_in().is_some())
 }
 
-/// Sign in to `provider` in the browser and reply to request `id`; when the choice sessions
+/// Sign in to `provider` in the browser and post how it ended (`Connection::signed` replies); when the choice sessions
 /// start with is not signed in to, this provider's default model becomes the saved one.
 fn browser(
     login: &Browser,

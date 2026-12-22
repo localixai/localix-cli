@@ -34,36 +34,35 @@ const OFFERED: [(&str, &str, Option<&str>); 5] = [
 
 /// The commands, as `version` shapes them.
 pub(super) fn available(version: Version) -> Value {
-    let mut commands: Vec<Value> = OFFERED
-        .iter()
-        .map(|(name, description, hint)| {
-            let mut command = json!({"name":name,"description":description});
-            if version == Version::V2 {
-                command["type"] = json!("command");
-            }
-            if let Some(hint) = hint {
-                command["input"] = match version {
-                    Version::V1 => json!({"hint":hint}),
-                    Version::V2 => json!({"type":"text","hint":hint}),
-                };
-            }
-            command
-        })
-        .collect();
-    let offered = |name: &str| OFFERED.iter().any(|(offered, ..)| *offered == name);
+    let own = (OFFERED.iter())
+        .map(|(name, description, hint)| command(version, name, description, *hint));
     let skills = crate::plugins::Plugins::current().map(crate::plugins::Plugins::commands);
-    for (name, description) in skills.into_iter().flatten() {
-        if !offered(&name) {
-            let mut command = json!({"name": name, "description": description,
-                "input": {"hint": "what to do with it (optional)"}});
-            if version == Version::V2 {
-                command["type"] = json!("command");
-                command["input"]["type"] = json!("text");
-            }
-            commands.push(command);
-        }
+    let skills = (skills.into_iter().flatten())
+        .filter(|(name, _)| !offered(name))
+        .map(|(name, description)| {
+            let hint = Some("what to do with it (optional)");
+            command(version, &name, &description, hint)
+        });
+    Value::Array(own.chain(skills).collect())
+}
+
+fn command(version: Version, name: &str, description: &str, hint: Option<&str>) -> Value {
+    let mut command = json!({"name":name,"description":description});
+    if version == Version::V2 {
+        command["type"] = json!("command");
     }
-    json!(commands)
+    if let Some(hint) = hint {
+        command["input"] = match version {
+            Version::V1 => json!({"hint":hint}),
+            Version::V2 => json!({"type":"text","hint":hint}),
+        };
+    }
+    command
+}
+
+/// Whether `name` is one of llx's own commands offered here.
+fn offered(name: &str) -> bool {
+    OFFERED.iter().any(|(offered, ..)| *offered == name)
 }
 
 /// What a prompt comes to.
@@ -76,7 +75,6 @@ pub(super) enum Run {
 
 /// What prompt `text` comes to in `rig`'s session.
 pub(super) fn run(rig: &mut Rig, text: &str) -> Run {
-    let offered = |name: &str| OFFERED.iter().any(|(offered, ..)| *offered == name);
     let name = text.trim().strip_prefix('/').map(|rest| {
         rest.split_whitespace()
             .next()

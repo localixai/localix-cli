@@ -55,13 +55,13 @@ impl Connection {
     }
 
     fn status(&self) -> Value {
-        let state = match super::auth::signed_in(&self.options.models) {
-            true => "authenticated",
-            false => "unauthenticated",
-        };
         let current = crate::choice::resolve(&self.options.models, crate::choice::saved(), None)
             .ok()
             .map(|choice| choice.provider);
+        let state = match current.as_ref().and_then(Provider::signed_in) {
+            Some(_) => "authenticated",
+            None => "unauthenticated",
+        };
         let accounts: Vec<Value> = (Provider::all().into_iter())
             .filter_map(|provider| {
                 let from = provider.signed_in()?;

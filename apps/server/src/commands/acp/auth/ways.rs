@@ -18,21 +18,36 @@ pub(in super::super) const TERMINAL: &str = "terminal";
 /// What follows a provider's id in its key method's.
 const KEY: &str = ":key";
 
-/// The browser sign-ins: the method's id, what the client shows, and the provider.
-const BROWSER: [(&str, &str, &str, &str); 2] = [
-    (
-        "chatgpt",
-        "Sign in with ChatGPT",
-        "Opens ChatGPT in your browser; llx uses your ChatGPT plan.",
-        "openai",
-    ),
-    (
-        "openrouter",
-        "Sign in to OpenRouter",
-        "Opens OpenRouter in your browser and saves the key it issues.",
-        "openrouter",
-    ),
+/// A browser sign-in: its method's id, what the client shows, and the provider's id.
+#[derive(Debug, PartialEq)]
+pub(in super::super) struct InBrowser {
+    id: &'static str,
+    name: &'static str,
+    description: &'static str,
+    provider: &'static str,
+}
+
+/// The browser sign-ins offered.
+const BROWSER: &[InBrowser] = &[
+    InBrowser {
+        id: "chatgpt",
+        name: "Sign in with ChatGPT",
+        description: "Opens ChatGPT in your browser; llx uses your ChatGPT plan.",
+        provider: "openai",
+    },
+    InBrowser {
+        id: "openrouter",
+        name: "Sign in to OpenRouter",
+        description: "Opens OpenRouter in your browser and saves the key it issues.",
+        provider: "openrouter",
+    },
 ];
+
+impl InBrowser {
+    fn way(&'static self) -> Option<Way> {
+        Provider::named(self.provider).map(|provider| Way::Browser(self, provider))
+    }
+}
 
 /// How a method signs in.
 #[derive(Debug, PartialEq)]
@@ -40,7 +55,7 @@ pub(in super::super) enum Way {
     /// The client ran `llx acp --login`; the login only checks it took.
     Terminal,
     /// OAuth in a browser, back to a local callback.
-    Browser(Provider),
+    Browser(&'static InBrowser, Provider),
     /// A key the person types into the client's form.
     Key(Provider),
 }
@@ -54,17 +69,14 @@ impl Way {
         if let Some(provider) = id.strip_suffix(KEY) {
             return Provider::named(provider).map(Self::Key);
         }
-        let (_, _, _, provider) = BROWSER.iter().find(|entry| entry.0 == id)?;
-        Provider::named(provider).map(Self::Browser)
+        BROWSER.iter().find(|browser| browser.id == id)?.way()
     }
 
     /// Its method's id.
     fn id(&self) -> String {
         match self {
             Self::Terminal => TERMINAL.to_string(),
-            Self::Browser(provider) => (BROWSER.iter())
-                .find(|entry| entry.3 == provider.id())
-                .map_or_else(|| provider.id().to_string(), |entry| entry.0.to_string()),
+            Self::Browser(browser, _) => browser.id.to_string(),
             Self::Key(provider) => format!("{}{KEY}", provider.id()),
         }
     }
@@ -76,12 +88,7 @@ impl Way {
                 "Sign in from the terminal".into(),
                 "Any provider llx knows: a ChatGPT account, an API key or a local model.".into(),
             ),
-            Self::Browser(provider) => (BROWSER.iter())
-                .find(|entry| entry.3 == provider.id())
-                .map_or_else(
-                    || (provider.name(), "Signs in in a browser.".into()),
-                    |entry| (entry.1.into(), entry.2.into()),
-                ),
+            Self::Browser(browser, _) => (browser.name.into(), browser.description.into()),
             Self::Key(provider) => {
                 let name = provider.name();
                 let how = format!("Asks for a {name} API key and keeps it in llx's config.");
@@ -94,9 +101,9 @@ impl Way {
 /// The ways offered: the browser sign-ins, a key for each popular provider, and the terminal one
 /// when the client can run it.
 fn offered(terminal: bool) -> Vec<Way> {
-    let browsers = BROWSER.iter().filter_map(|entry| Provider::named(entry.3));
+    let browsers = BROWSER.iter().filter_map(InBrowser::way);
     let keys = (models::POPULAR.iter()).filter_map(|id| Provider::named(id));
-    (browsers.map(Way::Browser))
+    browsers
         .chain(keys.map(Way::Key))
         .chain(terminal.then_some(Way::Terminal))
         .collect()
@@ -127,7 +134,7 @@ fn v1_method(way: &Way) -> v1::AuthMethod {
             r#type: v1::AuthMethodAllOfType::Terminal,
             extra: BTreeMap::new(),
         }),
-        Way::Browser(_) | Way::Key(_) => v1::AuthMethod::AuthMethodAgent(v1::AuthMethodAgent {
+        Way::Browser(..) | Way::Key(_) => v1::AuthMethod::AuthMethodAgent(v1::AuthMethodAgent {
             meta: None,
             description,
             id,
@@ -151,7 +158,7 @@ fn v2_method(way: &Way) -> v2::AuthMethod {
             r#type: v2::AuthMethodAllOfType::Terminal,
             extra: BTreeMap::new(),
         }),
-        Way::Browser(_) | Way::Key(_) => v2::AuthMethod::AllOf2(v2::AuthMethodAllOf2 {
+        Way::Browser(..) | Way::Key(_) => v2::AuthMethod::AllOf2(v2::AuthMethodAllOf2 {
             meta: None,
             description,
             method_id,

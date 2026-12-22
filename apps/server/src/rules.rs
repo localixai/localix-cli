@@ -2,7 +2,8 @@
 //! (`bash(cargo test *)`, `apply_patch(docs/**)`, `jobs`). A deny rule refuses what it names in
 //! every mode; an allow rule lets what it names run where the mode would ask or, with no one to
 //! ask, refuse. A read-only mode stays read-only whatever is allowed. They come from the command
-//! line only: a rule read from the repository would let a pull request allow itself.
+//! line and the person's settings: a rule read from the repository would let a pull request allow
+//! itself.
 
 mod command;
 mod git;

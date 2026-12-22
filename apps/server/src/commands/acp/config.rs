@@ -29,13 +29,6 @@ pub(super) struct Settings {
     told: String,
 }
 
-/// What a set changed.
-pub(super) enum Change {
-    Mode,
-    /// The model or its level: the worker puts it in before the next task.
-    Choice(Choice),
-}
-
 impl Settings {
     pub(super) fn new(mode: Mode, modes: Modes, choice: Choice) -> Self {
         Self {
@@ -93,20 +86,20 @@ impl Settings {
             .map(|level| json!({"value":level,"name":title(level)}))
             .collect();
         Value::Array(vec![
-            select(version, MODE, "Mode", &self.mode(), &json!(modes)),
+            select(version, MODE, "Mode", &self.mode(), Value::Array(modes)),
             select(
                 version,
                 MODEL,
                 "Model",
                 &value(&self.choice),
-                &self.models(version),
+                self.models(version),
             ),
             select(
                 version,
                 LEVEL,
                 "Reasoning",
                 self.choice.level_name(),
-                &json!(levels),
+                Value::Array(levels),
             ),
         ])
     }
@@ -157,7 +150,7 @@ impl Settings {
             })
             .filter(|group| group["options"].as_array().is_some_and(|o| !o.is_empty()))
             .collect();
-        json!(groups)
+        Value::Array(groups)
     }
 
     /// Whether option `id` offers `value`, exactly as it is written in its options.
@@ -181,30 +174,31 @@ impl Settings {
         self.choice = choice;
     }
 
-    /// Set option `id` to `value`; what changed, or why it cannot. A new choice of model or level
-    /// is only said: it is the session's once its worker took it ([`Settings::chosen`]).
-    pub(super) fn set(&mut self, id: &str, value: &str) -> rpc::Result<Change> {
+    /// Set option `id` to `value`, or say why it cannot. A mode is set at once (`None`); a new
+    /// choice of model or level is only said: it is the session's once its worker took it
+    /// ([`Settings::chosen`]).
+    pub(super) fn set(&mut self, id: &str, value: &str) -> rpc::Result<Option<Choice>> {
         match id {
             MODE => {
                 let mode = (self.modes.named(value))
                     .ok_or_else(|| Error::params(format!("unknown mode {value}")))?;
                 self.cell.set(mode);
-                Ok(Change::Mode)
+                Ok(None)
             }
-            MODEL => model(&self.choice, value).map(Change::Choice),
-            LEVEL => level(&self.choice, value).map(Change::Choice),
+            MODEL => model(&self.choice, value).map(Some),
+            LEVEL => level(&self.choice, value).map(Some),
             _ => Err(Error::params(format!("unknown config option {id}"))),
         }
     }
 }
 
-fn select(version: Version, id: &str, name: &str, current: &str, options: &Value) -> Value {
+fn select(version: Version, id: &str, name: &str, current: &str, options: Value) -> Value {
     let key = match version {
         Version::V1 => "id",
         Version::V2 => "configId",
     };
-    let mut option = json!({"type":"select","name":name,"category":id,
-        "currentValue":current,"options":options.clone()});
+    let mut option = json!({"type":"select","name":name,"category":id,"currentValue":current});
+    option["options"] = options;
     option[key] = json!(id);
     option
 }
@@ -262,14 +256,7 @@ fn model(current: &Choice, value: &str) -> rpc::Result<Choice> {
     }
     let choice = Choice::new(provider, id);
     Ok(match current.level {
-        Level::Fixed => match choice.selection.with_effort(current.selection.effort()) {
-            Some(selection) => Choice {
-                selection,
-                level: Level::Fixed,
-                ..choice
-            },
-            None => choice,
-        },
+        Level::Fixed => (choice.at(current.selection.effort())).unwrap_or(choice),
         Level::Auto => choice,
     })
 }
@@ -282,22 +269,11 @@ fn level(current: &Choice, value: &str) -> rpc::Result<Choice> {
             ..current.clone()
         });
     }
-    let selection = Effort::named(value)
-        .and_then(|effort| current.selection.with_effort(effort))
-        .filter(|_| {
-            current
-                .selection
-                .model()
-                .offered()
-                .iter()
-                .any(|e| e.name() == value)
-        })
-        .ok_or_else(|| Error::params(format!("{} takes no level {value}", current.model())))?;
-    Ok(Choice {
-        selection,
-        level: Level::Fixed,
-        ..current.clone()
-    })
+    // Exactly as the option spells it: `Effort::named` reads other spellings too.
+    Effort::named(value)
+        .filter(|effort| effort.name() == value)
+        .and_then(|effort| current.at(effort))
+        .ok_or_else(|| Error::params(format!("{} takes no level {value}", current.model())))
 }
 
 /// `bypass` as `Bypass`.

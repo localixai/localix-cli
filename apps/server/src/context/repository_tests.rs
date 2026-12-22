@@ -98,7 +98,9 @@ fn a_repository_names_no_program_that_runs_as_a_session_begins() {
     let scratch = Scratch::new();
     let aside = Scratch::new();
     let dir = scratch.path();
-    let signs = "cat > /dev/null; echo '[GNUPG:] SIG_CREATED ' >&2; echo SIGNED";
+    // A line before the one that says it signed, as gpg prints: git before 2.36 looks for both.
+    let signs = "cat > /dev/null; printf '[GNUPG:] BEGIN_SIGNING\\n[GNUPG:] SIG_CREATED \\n' >&2; \
+                 echo SIGNED";
     let signer = marking(aside.path(), "signer", signs);
     git(dir, &["init", "-q"]);
     std::fs::write(dir.join("a"), "a\n").unwrap();

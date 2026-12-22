@@ -203,8 +203,9 @@ fn entries(mut file: &File) -> io::Result<impl Iterator<Item = io::Result<Option
     file.rewind()?;
     let mut reader = BufReader::new(file);
     header(&mut reader)?;
-    Ok(reader.lines().map(|line| {
-        match serde_json::from_str(&line?) {
+    // By bytes: a line cut short inside a letter is no text, and is left out as any cut line is.
+    Ok(reader.split(b'\n').map(|line| {
+        match serde_json::from_slice(&line?) {
             Ok(value) => Ok(Some(value)),
             // A crash may have cut a line short before it was acknowledged.
             Err(why) => {

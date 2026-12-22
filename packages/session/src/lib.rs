@@ -7,7 +7,7 @@
 pub mod held;
 mod journal;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -51,7 +51,7 @@ impl History for Sessions {
     }
 
     fn load(&self, id: &str) -> Result<Session, HistoryError> {
-        let text = std::fs::read_to_string(self.file(id)).map_err(|error| {
+        let text = text(&self.file(id)).map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
                 HistoryError::NotFound(id.to_string())
             } else {
@@ -94,6 +94,13 @@ impl Sessions {
     }
 }
 
+/// The file at `path` as text. A line cut short inside a letter ends in a byte that is none: it is
+/// read as `\u{fffd}`, so only that line is lost ([`journal::read`]), not the session with it.
+fn text(path: &Path) -> std::io::Result<String> {
+    let read = String::from_utf8(std::fs::read(path)?);
+    Ok(read.unwrap_or_else(|cut| String::from_utf8_lossy(cut.as_bytes()).into_owned()))
+}
+
 /// Files read by one thread at least: below it, a thread costs more than it saves.
 const PER_THREAD: usize = 64;
 /// Threads that read at most: past them, the disk is the limit.
@@ -107,7 +114,7 @@ fn read_all(paths: &[PathBuf]) -> Vec<Session> {
         (paths.iter())
             .filter_map(|path| {
                 let id = path.file_stem()?.to_str()?;
-                journal::read(id, &std::fs::read_to_string(path).ok()?).ok()
+                journal::read(id, &text(path).ok()?).ok()
             })
             .collect()
     };

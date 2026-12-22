@@ -271,6 +271,58 @@ fn prompt_receipt_replay_and_idempotency_survive_restarting_the_agent() {
 }
 
 #[test]
+fn a_session_whose_last_lines_were_cut_inside_a_letter_is_listed_and_resumed() {
+    // A crash or a full disk cuts either of a session's files wherever it stands: inside a letter
+    // of two bytes too.
+    let home = Home::new();
+    let model = Model::start(vec![Reply::done("An answer."), Reply::done("Another.")]);
+    let mut client = Client::start(&home, &model);
+    client.initialize(2);
+    let session = client.open(&home);
+    client.call(3, "session/prompt", prompt(&session, "Mend the café.", "a"));
+    client.wait(|msg| msg["params"]["update"]["state"] == "idle");
+    client.close(&session);
+    client.finish();
+    for (file, line) in [
+        ("jsonl", r#"{"type":"turn","goal":"mend the café"#),
+        (
+            "acp",
+            r#"{"sessionUpdate":"agent_message","content":[{"text":"mend the café"#,
+        ),
+    ] {
+        let path = home
+            .path()
+            .join("sessions")
+            .join(format!("{session}.{file}"));
+        let mut file = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+        file.write_all(&line.as_bytes()[..line.len() - 1]).unwrap();
+    }
+
+    let mut client = Client::start(&home, &model);
+    client.initialize(2);
+    client.call(2, "session/list", root(&home));
+    assert_eq!(
+        client.response(2)["result"]["sessions"][0]["sessionId"],
+        session
+    );
+    client.call(3, "session/resume", resume(&home, &session));
+    let answer = client.wait(|msg| {
+        assert!(msg.get("error").is_none(), "{msg}");
+        msg["params"]["update"]["sessionUpdate"] == "agent_message"
+    });
+    let text = &answer["params"]["update"]["content"][0]["text"];
+    assert_eq!(text, "An answer.");
+    settled(&client.response(3));
+    client.call(4, "session/prompt", prompt(&session, "Go on.", "b"));
+    assert_eq!(
+        client.update("agent_message")["content"][0]["text"],
+        "Another."
+    );
+    client.close(&session);
+    client.finish();
+}
+
+#[test]
 fn cancelling_foreground_withdraws_permission_and_held_prompts_before_next_work() {
     let home = Home::new();
     let model = Model::start(vec![

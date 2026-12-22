@@ -160,6 +160,29 @@ fn a_line_a_crash_cut_short_is_left_out_and_the_next_one_follows_it() {
 }
 
 #[test]
+fn a_line_cut_inside_a_letter_costs_that_line_and_not_the_session() {
+    let scratch = Scratch::new("cut-letter");
+    let sessions = scratch.sessions();
+    let session = saved(&sessions, "1-cut", 1);
+    let whole = r#"{"type":"turn","goal":"mend the café"#.as_bytes();
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(scratch.0.join("1-cut.jsonl"))
+        .unwrap();
+    // The last letter takes two bytes, and the crash came after its first.
+    std::io::Write::write_all(&mut file, &whole[..whole.len() - 1]).unwrap();
+    drop(file);
+    assert_eq!(sessions.load("1-cut").unwrap().turns.len(), 1);
+    assert_eq!(sessions.list().len(), 1, "it is still listed");
+    // Gone on with, the cut line stands in the middle of the file.
+    let record = sessions.hold(&session).unwrap();
+    record.turn(&turn("after the crash", 2)).unwrap();
+    let listed = sessions.list();
+    let goals: Vec<&str> = listed[0].turns.iter().map(|t| t.goal.as_str()).collect();
+    assert_eq!(goals, ["a task", "after the crash"]);
+}
+
+#[test]
 fn sessions_started_in_the_same_second_never_share_an_id() {
     // Agents spawned in one turn start together, and their ids key their files, their stops
     // and their answers.

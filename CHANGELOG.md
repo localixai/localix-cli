@@ -8,6 +8,30 @@
 - **`llx acp`: opening a session no longer holds the others.** It waited for git to say what changed
   in the repository, up to seconds in a large tree, and every other session's messages waited with
   it. git is now asked on the session's own thread; the model is told the same as before.
+- **A session cut off in the middle of a letter is still there.** When a crash or a full disk cut a
+  session's last line inside a letter of more than one byte (Cyrillic, Greek, an accent), the whole
+  session left the list and could not be resumed, in `llx acp` too. Only the cut line is lost now.
+- **A slider whose `min` is above its `max` no longer brings the interface down.** The first arrow
+  key on one (`min=200` with no `max` was enough) ended llx. It stays at its `min`.
+- **A background command's output file grows as the command prints.** The model is told to read it
+  while the command runs, but the file stayed empty until 8 KiB had come, so a dev server that was
+  up looked as if it hung.
+- **A patch no longer calls a file that is there missing.** After a move onto a file that exists, or
+  an edit of a file that is not UTF-8, a second change to the same file in the patch was answered
+  with `does not exist` as well.
+- **No stray `B` in a terminal's log.** The model read `ESC ( B`, which many programs print as they
+  reset a colour, as a letter `B` stuck to the next word.
+- **`llx acp`: after a change of mode the model knows you can approve.** It was told that no one was
+  there to approve what must leave the sandbox, though the editor is asked, so it had reason not to
+  try. The agents it starts were told the same.
+- **A wrong OpenAI key says what to do**: `OpenAI refused the key: …; type /login, or check the key's
+  variable`, as on every other provider, where it was `OpenAI answered 401: …`.
+- **`llx acp`: `auto` after a fixed level is `auto`.** The editor showed Auto while requests still
+  went out at the level set before, when no decision model picked one.
+- **`llx acp`: a cancelled agent's approval does not wait for ever.** In an editor on ACP v1 that
+  shows agents, cancelling one that waited for approval left its approval pending in the chat.
+- **`llx acp --atif FILE` is refused.** Every session of the connection wrote its trajectory over the
+  same file. `--atif` goes with `exec` or `-p`, as the other options that answer one task do.
 
 ## 0.14.0
 

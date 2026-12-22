@@ -35,7 +35,8 @@ enum Line<'a> {
 }
 
 /// Session `id` read back from its file's `text`: the header first, then each line in order. A
-/// line that does not read as one is left out: only the last can be, cut short by a crash.
+/// line that does not read as one is left out: a crash cut it short, and what came after a session
+/// went on ([`Journal::hold`]) follows it.
 pub(crate) fn read(id: &str, text: &str) -> Result<Session, HistoryError> {
     let corrupt = |why: String| HistoryError::Corrupt {
         id: id.to_string(),

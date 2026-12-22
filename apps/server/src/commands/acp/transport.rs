@@ -7,10 +7,10 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::thread::{self, JoinHandle};
 
 use protocol::ToClient;
-use serde_json::Value;
+use serde::Serialize;
 
 use super::rpc::{self, Incoming};
-use super::stdin::{self, Stdin};
+use super::stdin::{self, Stdin, Stop};
 use crate::error::Failure;
 
 /// Enough for a prompt carrying an inline picture, but not an unbounded line from the peer.
@@ -46,8 +46,7 @@ pub(super) struct Pipe {
     inbox: Option<Receiver<Input>>,
     seen: Option<SyncSender<()>>,
     mail: Mail,
-    stop: Arc<AtomicBool>,
-    reader: Option<JoinHandle<()>>,
+    reader: Option<(JoinHandle<()>, Stop)>,
     out: io::BufWriter<io::StdoutLock<'static>>,
 }
 
@@ -56,8 +55,7 @@ impl Pipe {
         let (send, inbox) = sync_channel(MAILBOX);
         let (seen, receipt) = sync_channel(1);
         let input = send.clone();
-        let stop = Arc::new(AtomicBool::new(false));
-        let stdin = Stdin::open(Arc::clone(&stop))?;
+        let (stdin, stop) = Stdin::open()?;
         let reader = thread::Builder::new()
             .name("llx-acp-stdin".into())
             .spawn(move || {
@@ -72,8 +70,7 @@ impl Pipe {
             inbox: Some(inbox),
             seen: Some(seen),
             mail,
-            stop,
-            reader: Some(reader),
+            reader: Some((reader, stop)),
             out: io::BufWriter::new(io::stdout().lock()),
         })
     }
@@ -97,7 +94,7 @@ impl Pipe {
         input.ok_or(Failure::Closed)
     }
 
-    pub(super) fn write(&mut self, message: &Value) -> Result<(), Failure> {
+    pub(super) fn write(&mut self, message: &impl Serialize) -> Result<(), Failure> {
         serde_json::to_writer(&mut self.out, message).map_err(|why| match why.io_error_kind() {
             Some(kind) => Failure::from_write(&io::Error::new(kind, why)),
             None => Failure::Environment(why.to_string()),
@@ -111,11 +108,10 @@ impl Pipe {
 
 impl Drop for Pipe {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
         drop(self.inbox.take());
         drop(self.seen.take());
-        if let Some(reader) = self.reader.take() {
-            stdin::wake(&reader);
+        if let Some((reader, stop)) = self.reader.take() {
+            stdin::wake(stop, &reader);
             let _ = reader.join();
         }
     }

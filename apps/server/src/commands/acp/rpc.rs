@@ -1,5 +1,6 @@
 //! JSON-RPC envelopes and ACP error codes. Unknown fields are ignored; batches are not ACP.
 
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -116,10 +117,13 @@ pub(super) fn params<T: DeserializeOwned>(value: Value) -> Result<T> {
 }
 
 pub(super) fn response(id: &Value, result: Result) -> Value {
-    match result {
-        Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
-        Err(error) => json!({"jsonrpc":"2.0","id":id,"error":error.into_value()}),
-    }
+    let (key, value) = match result {
+        Ok(result) => ("result", result),
+        Err(error) => ("error", error.into_value()),
+    };
+    let mut message = json!({"jsonrpc":"2.0","id":id});
+    message[key] = value;
+    message
 }
 
 /// A request llx makes of the client, answered under `id`.
@@ -131,6 +135,28 @@ pub(super) fn notice(method: &str, params: &Value) -> Value {
     json!({"jsonrpc":"2.0","method":method,"params":params})
 }
 
-pub(super) fn update(session: &str, update: &Value) -> Value {
-    json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":session,"update":update}})
+/// A `session/update`, borrowed: every word and tool output goes out in one, only to be written.
+#[derive(Serialize)]
+pub(super) struct Update<'a> {
+    jsonrpc: &'static str,
+    method: &'static str,
+    params: Updated<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Updated<'a> {
+    session_id: &'a str,
+    update: &'a Value,
+}
+
+pub(super) fn update<'a>(session: &'a str, update: &'a Value) -> Update<'a> {
+    Update {
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: Updated {
+            session_id: session,
+            update,
+        },
+    }
 }

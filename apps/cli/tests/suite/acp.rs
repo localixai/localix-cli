@@ -32,6 +32,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::common::eventually;
 use crate::common::home::{Home, detach};
 use crate::common::model::{Model, Reply};
 
@@ -648,4 +649,27 @@ fn prompt_content_is_preserved_on_the_wire_and_converted_for_the_model() {
             format!("data:image/gif;base64,{GIF}")
         ]
     );
+}
+
+#[test]
+fn a_client_that_stops_reading_ends_the_agent_while_its_own_end_stays_open() {
+    let home = Home::new();
+    let model = Model::start(vec![]);
+    let mut command = home.with_model(&model, &["acp", "--no-advice"]);
+    detach(&mut command);
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    // Held to the end: the agent must not wait for a line or an end of input that never comes.
+    let mut input = child.stdin.take().unwrap();
+    writeln!(input, r#"{{"jsonrpc":"2.0","id":1,"method":"none"}}"#).unwrap();
+    let ended = eventually(Duration::from_secs(10), Duration::from_millis(20), || {
+        child.try_wait().unwrap()
+    });
+    let _ = child.kill();
+    assert_eq!(ended.and_then(|status| status.code()), Some(0));
+    drop(input);
 }

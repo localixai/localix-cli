@@ -27,7 +27,7 @@ curl -fsSL https://raw.githubusercontent.com/localixai/localix-cli/main/scripts/
 
 ## Windows
 
-Windows is in beta, from 0.14.0 on: tell us what does not work in an
+Windows is in beta, from 0.14.1 on: tell us what does not work in an
 [issue](https://github.com/localixai/localix-cli/issues).
 
 1. Install [Git for Windows](https://gitforwindows.org) (`winget install Git.Git`): llx runs its

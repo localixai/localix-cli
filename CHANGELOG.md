@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.14.1
+
+0.14.0 was tagged and never published, so this release brings its changes too: Windows in beta among
+them ([0.14.0](https://github.com/localixai/localix-cli/blob/main/CHANGELOG.md#0140)).
+
 - **`llx acp`: a connection no longer ends while replies stream.** Each piece of a reply took a place
   in the connection's queue only to be dropped there, so a few agents writing at once, while the
   client was slow to read, could fill it, and llx left with `ACP connection's output queue is full`.

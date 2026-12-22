@@ -122,32 +122,24 @@ pub(crate) const CUT: &str = "not run: your reply was cut off at your output lim
     call, so it may be missing its end. Write it again in smaller pieces, a long piece of work \
     in several calls";
 
-/// What a call the output limit cut off comes to (B7).
-pub(crate) enum Cut {
-    /// The call of what its tool can tell is whole, and what its result is to say of the cut:
-    /// carried out as any call is, so the hooks see what runs (G5).
-    Whole(ToolCall, String),
-    /// Nothing of it runs: answered unrun, past the hooks, as nothing is dispatched.
-    Unrun(Outcome),
-}
-
-/// A call the output limit cut off, as its tool makes it (B7). Arguments the tool does not take
-/// are refused whole, so never carried out cut.
-pub(crate) fn salvage(tools: &[&dyn Tool], specs: &[ToolSpec], call: &ToolCall) -> Cut {
-    let made = find(tools, specs, call)
+/// The call of what is whole of `call`, which the output limit cut off, as its tool makes it, and
+/// what its result is to say of the cut (B7): carried out as any call is, so the hooks see what
+/// runs (G5). An error when nothing of it runs: answered unrun, past the hooks, as nothing is
+/// dispatched. Arguments the tool does not take are refused whole, so never carried out cut.
+pub(crate) fn salvage(
+    tools: &[&dyn Tool],
+    specs: &[ToolSpec],
+    call: &ToolCall,
+) -> Result<(ToolCall, String), ToolError> {
+    let Salvaged { arguments, cut } = find(tools, specs, call)
         .filter(|(_, spec)| spec.input.accepts(&call.arguments))
-        .and_then(|(tool, _)| tool.salvage(&call.arguments));
-    match made {
-        Some(Ok(Salvaged { arguments, cut })) => Cut::Whole(
-            ToolCall {
-                arguments,
-                ..call.clone()
-            },
-            cut,
-        ),
-        Some(Err(error)) => Cut::Unrun(Err(error)),
-        None => Cut::Unrun(Err(ToolError::Failed(CUT.into()))),
-    }
+        .and_then(|(tool, _)| tool.salvage(&call.arguments))
+        .unwrap_or_else(|| Err(ToolError::Failed(CUT.into())))?;
+    let whole = ToolCall {
+        arguments,
+        ..call.clone()
+    };
+    Ok((whole, cut))
 }
 
 /// `outcome` with `cut`, where the cut fell, said after it.

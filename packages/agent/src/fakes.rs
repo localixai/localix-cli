@@ -1,6 +1,7 @@
 //! Fakes of the ports the agent speaks to, for its tests: a scripted chat model, a scripted
 //! tool, an observer that writes events down and one that shows nothing, and `Keep`, the history
-//! strategy that sends a conversation as it is. No network, no real tool.
+//! strategy that sends a conversation as it is; and `agent`, the agent a test starts from. No
+//! network, no real tool.
 
 use std::sync::Mutex;
 
@@ -11,9 +12,29 @@ use contracts::chat::{
 use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
 use serde_json::{Value, json};
 
+use crate::agent::Agent;
 use crate::conversation::Conversation;
 use crate::history::{Limits, Report, Strategy};
 use crate::observer::Observer;
+
+/// An agent of `chat` and `tools`, five turns at most, with nothing else set; a test names what it
+/// sets otherwise.
+pub(crate) fn agent<'a>(chat: &'a dyn Chat, tools: &'a [&'a dyn Tool]) -> Agent<'a> {
+    Agent {
+        chat,
+        tools,
+        context: "",
+        max_turns: 5,
+        observer: &Silent,
+        schema: None,
+        inbox: None,
+        window: 0,
+        model: String::new(),
+        strategy: &Keep,
+        advisor: None,
+        hooks: None,
+    }
+}
 
 /// A chat model that replies from a script, and remembers what each request allowed.
 pub(crate) struct Scripted {

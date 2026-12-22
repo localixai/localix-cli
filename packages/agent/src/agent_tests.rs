@@ -18,18 +18,9 @@ fn agent<'a>(
     observer: &'a dyn Observer,
 ) -> Agent<'a> {
     Agent {
-        chat,
-        tools,
-        context: "",
-        max_turns: 5,
         observer,
         schema,
-        inbox: None,
-        window: 0,
-        model: String::new(),
-        strategy: &crate::fakes::Keep,
-        advisor: None,
-        hooks: None,
+        ..crate::fakes::agent(chat, tools)
     }
 }
 
@@ -470,20 +461,6 @@ fn turn_of(names: &[&str]) -> Completion {
             .collect(),
         ..Completion::default()
     }
-}
-
-#[test]
-fn a_turn_whose_calls_all_fail_counts_once() {
-    let failed = || Err(ToolError::Failed("no such file".into()));
-    let chat = Scripted::new(vec![
-        turn_of(&["echo", "echo", "echo"]),
-        calls("echo", json!({})),
-        done("Found it."),
-    ]);
-    let echo = Echo::new(vec![failed(), ok("found")]);
-    let run = agent(&chat, &[&echo], None, &Silent).run(None, "Find the manifest", &[]);
-    assert_eq!(*chat.calling.lock().unwrap(), ["any", "any", "any"]);
-    assert_eq!(run.status, Status::Done);
 }
 
 #[test]

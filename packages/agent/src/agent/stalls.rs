@@ -6,7 +6,7 @@
 use contracts::chat::{ChatError, Completion, Ending, Message};
 use serde_json::Value;
 
-use super::{Agent, Run, Status};
+use super::{Agent, Run, Status, said};
 
 /// Replies in a row, cut off or empty, with nothing done, that a task goes on from; the next one
 /// ends it with an error.
@@ -39,8 +39,7 @@ const REPEATED: &str = "\n\n[The same call with the same result, ";
 
 /// Whether a reply says nothing and calls nothing: it is no answer.
 pub(super) fn empty(completion: &Completion) -> bool {
-    let said = completion.text.as_deref().map_or("", str::trim);
-    completion.calls.is_empty() && said.is_empty()
+    completion.calls.is_empty() && said(completion).is_empty()
 }
 
 /// One more reply, ended as `ending` says, with nothing done; whether that is one too many in a
@@ -65,10 +64,9 @@ impl Agent<'_> {
     /// Words alone: the reasoning's own parts, cut midway, may be refused when they go back.
     /// The note to go on with reaches the model as the loop's own words (`Agent::note`).
     pub(super) fn go_on(&self, completion: &Completion, run: &mut Run) {
-        let said = (completion.text.as_deref()).is_some_and(|text| !text.trim().is_empty());
         let thought = (completion.thought.as_deref())
             .map(str::trim)
-            .filter(|thought| !said && !thought.is_empty());
+            .filter(|thought| said(completion).is_empty() && !thought.is_empty());
         if let Some(thought) = thought {
             run.conversation.push(Message::Assistant {
                 text: Some(thought.into()),

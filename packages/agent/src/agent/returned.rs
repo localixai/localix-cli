@@ -11,7 +11,7 @@ use contracts::chat::{Calling, Completion, Ending, Request, TaskId, ToolCall};
 use contracts::shape::Shape;
 use contracts::tool::{ToolError, ToolOutput, ToolSpec};
 
-use super::{Agent, DATA_NOW, MAX_FIXES, RETURNED, Run};
+use super::{Agent, DATA_NOW, MAX_FIXES, RETURNED, Run, said};
 use crate::calls;
 use crate::schema;
 
@@ -53,18 +53,10 @@ impl Agent<'_> {
         };
         if let ([call], Ending::Whole) = (calls.as_slice(), completion.ending) {
             self.say(completion);
-            let said = completion
-                .text
-                .as_deref()
-                .is_some_and(|text| !text.trim().is_empty());
+            let said = !said(completion).is_empty();
             // What reached the run, or is still to come, comes before the data, as before an
-            // answer in words. Asked before the look, as a source that is done posted its last
-            // entry before it said so: one that ends in between is in what the look takes.
-            let expecting = self.expecting();
-            let mut came = self.take();
-            if came.is_empty() && expecting {
-                came = self.inbox.map(|inbox| inbox.wait()).unwrap_or_default();
-            }
+            // answer in words.
+            let came = self.coming(|| {});
             if !came.is_empty() {
                 self.refuse(call, NOT_YET, run);
                 self.deliver(run, came);
@@ -145,12 +137,7 @@ impl Agent<'_> {
             let Some(call) = (completion.calls.iter()).find(|call| call.name == schema::TOOL)
             else {
                 // Words where the host forces no call: asked again, after them.
-                if !others
-                    && completion
-                        .text
-                        .as_deref()
-                        .is_some_and(|text| !text.is_empty())
-                {
+                if !others && !said(&completion).is_empty() {
                     self.note(run, DATA_NOW.into());
                 }
                 continue;
@@ -173,9 +160,9 @@ impl Agent<'_> {
         schema: &dyn Shape,
         run: &mut Run,
     ) -> Result<(), String> {
-        self.observer.call(call);
         match schema::take(&call.arguments, schema) {
             Ok(data) => {
+                self.observer.call(call);
                 let outcome = Ok(ToolOutput::from(RETURNED.to_string()));
                 self.observer.result(call, &outcome);
                 run.conversation.result(&call.id, RETURNED);
@@ -183,17 +170,14 @@ impl Agent<'_> {
                 Ok(())
             }
             Err(why) => {
-                let said = format!("The result is not taken: {why}.");
-                let outcome = Err(ToolError::Failed(said.clone()));
-                self.observer.result(call, &outcome);
-                run.conversation.failure(&call.id, &said);
+                self.refuse(call, &format!("The result is not taken: {why}."), run);
                 Err(why)
             }
         }
     }
 
     /// `call` answered as failed, with `why`.
-    fn refuse(&self, call: &ToolCall, why: &str, run: &mut Run) {
+    pub(super) fn refuse(&self, call: &ToolCall, why: &str, run: &mut Run) {
         let outcome = Err(ToolError::Failed(why.into()));
         self.observer.call(call);
         self.observer.result(call, &outcome);

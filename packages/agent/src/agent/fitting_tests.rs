@@ -4,7 +4,7 @@ use contracts::chat::{Chat, ChatError, Completion, Request};
 use serde_json::json;
 
 use crate::agent::{Agent, Status};
-use crate::fakes::{Echo, Recorder, calls, done, ok};
+use crate::fakes::{Echo, agent, calls, done, ok};
 use crate::history::Pipeline;
 
 /// A host whose model takes `room` characters of results, less than its catalog says: it refuses
@@ -40,20 +40,11 @@ impl Chat for Narrow {
 fn read_on(chat: &Narrow) -> Status {
     let text = "word ".repeat(4_000);
     let echo = Echo::new((0..20).map(|at| ok(&format!("{at} {text}"))).collect());
-    let recorder = Recorder::default();
     Agent {
-        chat,
-        tools: &[&echo],
-        context: "",
         max_turns: 40,
-        observer: &recorder,
-        schema: None,
-        inbox: None,
         window: 1_000_000,
-        model: String::new(),
         strategy: &Pipeline::default(),
-        advisor: None,
-        hooks: None,
+        ..agent(chat, &[&echo])
     }
     .run(None, "Read them", &[])
     .status

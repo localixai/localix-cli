@@ -1,7 +1,7 @@
 //! A turn's calls carried out and answered in the conversation.
 
 use contracts::chat::{Ending, ToolCall};
-use contracts::tool::{Tool, ToolError, ToolSpec};
+use contracts::tool::{ToolError, ToolSpec};
 
 use super::{Agent, Run, Status, stalls};
 use crate::calls::{self, Outcome};
@@ -44,7 +44,7 @@ impl Agent<'_> {
             let end = calls::batch_end(whole, start, parallel);
             let batch = &whole[start..end];
             let outcomes = if end - start == 1 {
-                vec![self.handle(&whole[start], specs, calls::invoke)]
+                vec![self.handle(&whole[start], specs)]
             } else {
                 calls::together(batch, self.tools, specs, self.hooks, self.observer)
             };
@@ -70,10 +70,7 @@ impl Agent<'_> {
                 Some(cut) if std::ptr::eq(cut, call) => calls::CUT,
                 Some(_) | None => NOT_RUN,
             };
-            let outcome = Err(ToolError::Failed(why.into()));
-            self.observer.call(call);
-            self.observer.result(call, &outcome);
-            answer_call(run, call, outcome);
+            self.refuse(call, why, run);
         }
         if stalls::looping(run) {
             return Came::Ended;
@@ -85,26 +82,18 @@ impl Agent<'_> {
     /// it run through the hooks, which see what runs, and the result told where the cut fell (B7).
     fn salvage(&self, call: &ToolCall, specs: &[ToolSpec]) -> Outcome {
         self.observer.call(call);
-        let outcome = match calls::salvage(self.tools, specs, call) {
-            calls::Cut::Whole(whole, cut) => {
-                let run = || calls::invoke(self.tools, specs, &whole);
-                calls::told(calls::hooked(self.hooks, specs, &whole, &run), &cut)
-            }
-            calls::Cut::Unrun(outcome) => outcome,
-        };
+        let outcome = calls::salvage(self.tools, specs, call).and_then(|(whole, cut)| {
+            let run = || calls::invoke(self.tools, specs, &whole);
+            calls::told(calls::hooked(self.hooks, specs, &whole, &run), &cut)
+        });
         self.observer.result(call, &outcome);
         outcome
     }
 
-    /// Carry out `call` with `how`, shown to the observer as it starts and ends.
-    fn handle(
-        &self,
-        call: &ToolCall,
-        specs: &[ToolSpec],
-        how: fn(&[&dyn Tool], &[ToolSpec], &ToolCall) -> Outcome,
-    ) -> Outcome {
+    /// Carry out `call`, shown to the observer as it starts and ends.
+    fn handle(&self, call: &ToolCall, specs: &[ToolSpec]) -> Outcome {
         self.observer.call(call);
-        let run = || how(self.tools, specs, call);
+        let run = || calls::invoke(self.tools, specs, call);
         let outcome = calls::hooked(self.hooks, specs, call, &run);
         self.observer.result(call, &outcome);
         outcome
@@ -112,22 +101,16 @@ impl Agent<'_> {
 
     /// Answer `call` with `outcome`; whether the run ends with it (a fatal failure).
     fn record(call: &ToolCall, outcome: Outcome, run: &mut Run) -> bool {
-        let ends = match &outcome {
-            Ok(_) | Err(ToolError::Failed(_)) => false,
-            Err(ToolError::Fatal(why)) => {
-                run.status = Status::Error(why.clone());
-                true
+        match outcome {
+            Ok(output) => run.conversation.result(&call.id, &output.report),
+            Err(error) => {
+                run.conversation.failure(&call.id, &error.to_string());
+                if let ToolError::Fatal(why) = error {
+                    run.status = Status::Error(why);
+                    return true;
+                }
             }
-        };
-        answer_call(run, call, outcome);
-        ends
-    }
-}
-
-/// Answer `call` in the conversation.
-fn answer_call(run: &mut Run, call: &ToolCall, outcome: Outcome) {
-    match outcome {
-        Ok(output) => run.conversation.result(&call.id, &output.report),
-        Err(error) => run.conversation.failure(&call.id, &error.to_string()),
+        }
+        false
     }
 }

@@ -13,18 +13,9 @@ fn agent<'a>(
     max_turns: usize,
 ) -> Agent<'a> {
     Agent {
-        chat,
-        tools,
-        context: "",
         max_turns,
         observer,
-        schema: None,
-        inbox: None,
-        window: 0,
-        model: String::new(),
-        strategy: &crate::fakes::Keep,
-        advisor: None,
-        hooks: None,
+        ..crate::fakes::agent(chat, tools)
     }
 }
 

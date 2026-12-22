@@ -12,7 +12,7 @@ pub trait Observer {
     /// says (empty for none) and the tools, as they go with every request.
     fn offered(&self, _system: &str, _context: &str, _tools: &[ToolSpec]) {}
     /// What the run says to the model between its turns, as the model reads it: what reached it
-    /// meanwhile (a job's end, a message), a hook's reasons, a nudge to go on, the advisor's line.
+    /// meanwhile (a job's end, a message), a hook's reasons, a nudge to go on.
     fn told(&self, _text: &str) {}
     /// The model asked for `call`; it is about to be carried out.
     fn call(&self, _call: &ToolCall) {}

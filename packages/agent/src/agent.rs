@@ -20,7 +20,6 @@ mod stalls;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use advice::Begun;
 use fitting::Fit;
 use handling::Came;
 use returned::Returned;
@@ -141,11 +140,10 @@ impl Agent<'_> {
             conversation
         });
         let mut conversation = self.tell(conversation, &format!("Goal: {goal}"));
-        let begun = Begun::at(goal, &conversation);
         for (name, image) in attached {
             conversation.attach(name, image.clone());
         }
-        self.reach(conversation, begun)
+        self.reach(conversation, goal)
     }
 
     /// Say `message` at the end of `conversation` (its open calls closed first), or open a new one
@@ -167,7 +165,7 @@ impl Agent<'_> {
         conversation
     }
 
-    fn reach(&self, conversation: Conversation, begun: Begun<'_>) -> Run {
+    fn reach(&self, conversation: Conversation, goal: &str) -> Run {
         let task = TaskId(TASKS.fetch_add(1, Ordering::Relaxed));
         // `result` among them from the first request: the tools are the start of every prompt,
         // and a list that changed at the data's request would cost the whole prompt cache.
@@ -184,7 +182,7 @@ impl Agent<'_> {
             used: 0,
         };
         let mut fit = Fit::new(self.window, &specs, &run.conversation);
-        self.advise_start(&begun, &mut run);
+        self.advise_start(goal, &mut run.conversation);
         let (mut stalls, mut fixes, mut continuing) = (0, 0, false);
         for turn in 0..self.max_turns {
             self.deliver(&mut run, self.take());
@@ -221,11 +219,11 @@ impl Agent<'_> {
                 stalls = 0;
             }
             // An answer waits for what is still to come (not on the last turn: then it stands).
-            let mut said = false;
+            let mut shown = false;
             if turn + 1 < self.max_turns {
                 match self.awaited(&completion, &mut run) {
                     Waited::Came => continue,
-                    Waited::Said => said = true,
+                    Waited::Said => shown = true,
                     Waited::No => {}
                 }
             }
@@ -243,7 +241,7 @@ impl Agent<'_> {
                 // A message with no call is the answer: the task ends with it, as a person's
                 // final message ends their turn, unless the hooks hold an answer in words for one
                 // more turn (G5).
-                let answer = completion.text.as_deref().map_or("", str::trim).to_string();
+                let answer = said(&completion).to_string();
                 if turn + 1 < self.max_turns
                     && !returned_data
                     && self.held(&mut continuing, &mut run)
@@ -252,7 +250,7 @@ impl Agent<'_> {
                 }
                 run.status = Status::Done;
                 run.answer = answer;
-                run.shown = said || returned == Returned::Data { said: true };
+                run.shown = shown || returned == Returned::Data { said: true };
                 if !returned_data {
                     self.conclude(&mut run, task, &specs);
                 }
@@ -296,11 +294,7 @@ impl Agent<'_> {
         run.spend.add(&completion.usage);
         run.used = completion.usage.input_tokens + completion.usage.output_tokens;
         // A reply that says nothing and calls nothing is not kept: some hosts reject it.
-        let said = completion
-            .text
-            .as_deref()
-            .is_some_and(|text| !text.is_empty());
-        if said || !completion.calls.is_empty() {
+        if !said(&completion).is_empty() || !completion.calls.is_empty() {
             // What goes back with the turn (a sealed reasoning, often the largest part of it) is
             // the conversation's alone from here: moved, not copied.
             run.conversation.push(Message::Assistant {
@@ -313,30 +307,42 @@ impl Agent<'_> {
     }
 
     /// Whether an answer (a message with no call) was held for what reached the run meanwhile,
-    /// or is still to come: then it was delivered and the run goes on. Whether more is to come is
-    /// asked before taking: a source that is done posts its last entry before it says so, so
-    /// nothing it sent is left behind. On the last turn the answer stands (the caller skips
-    /// this), and what is still to come waits for the next goal.
+    /// or is still to come: then it was delivered and the run goes on. On the last turn the
+    /// answer stands (the caller skips this), and what is still to come waits for the next goal.
     fn awaited(&self, completion: &Completion, run: &mut Run) -> Waited {
         if !completion.calls.is_empty() {
             return Waited::No;
         }
-        let expecting = self.expecting();
-        let mut came = self.take();
-        if came.is_empty() {
-            if !expecting {
-                return Waited::No;
-            }
+        let mut shown = false;
+        let came = self.coming(|| {
             self.say(completion);
-            came = self.inbox.map(|inbox| inbox.wait()).unwrap_or_default();
-            if came.is_empty() {
-                return Waited::Said;
-            }
-        } else {
-            self.say(completion);
+            shown = true;
+        });
+        match (came.is_empty(), shown) {
+            (true, true) => return Waited::Said,
+            (true, false) => return Waited::No,
+            (false, true) => {}
+            (false, false) => self.say(completion),
         }
         self.deliver(run, came);
         Waited::Came
+    }
+
+    /// What reached the run, or, when nothing has and more is to come, what the wait for it
+    /// brings, `waiting` called as it begins. Whether more is to come is asked before taking: a
+    /// source that is done posts its last entry before it says so, so one that ends in between is
+    /// in what is taken.
+    fn coming(&self, waiting: impl FnOnce()) -> Vec<String> {
+        let Some(inbox) = self.inbox else {
+            return vec![];
+        };
+        let expecting = inbox.expecting();
+        let came = inbox.take();
+        if !came.is_empty() || !expecting {
+            return came;
+        }
+        waiting();
+        inbox.wait()
     }
 
     /// Whether the hooks hold an answer for one more turn, their reasons said (G5); `continuing`
@@ -362,18 +368,14 @@ impl Agent<'_> {
 
     /// Show what the model said in a turn the run goes on from: it is not the answer.
     fn say(&self, completion: &Completion) {
-        let text = completion.text.as_deref().map(str::trim);
-        if let Some(text) = text.filter(|text| !text.is_empty()) {
+        let text = said(completion);
+        if !text.is_empty() {
             self.observer.said(text);
         }
     }
 
     fn take(&self) -> Vec<String> {
         self.inbox.map(|inbox| inbox.take()).unwrap_or_default()
-    }
-
-    fn expecting(&self) -> bool {
-        self.inbox.is_some_and(|inbox| inbox.expecting())
     }
 
     /// Say what came in, after the results of the last turn's calls.
@@ -388,6 +390,11 @@ impl Agent<'_> {
         self.observer.told(&message);
         run.conversation.push(Message::User(message));
     }
+}
+
+/// The words of a reply, trimmed: empty when it says nothing.
+fn said(completion: &Completion) -> &str {
+    completion.text.as_deref().map_or("", str::trim)
 }
 
 #[cfg(test)]

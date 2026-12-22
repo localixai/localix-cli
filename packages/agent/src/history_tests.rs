@@ -494,7 +494,6 @@ mod dialogue {
 
     use super::*;
     use crate::agent::Agent;
-    use crate::fakes::Silent;
 
     const TURNS: usize = 300;
     /// Real tokens per estimated one, as the model reports them.
@@ -608,18 +607,11 @@ mod dialogue {
         let tools: [&dyn Tool; 1] = [&Shell];
         let pipeline = Pipeline::default();
         let agent = Agent {
-            chat: &model,
-            tools: &tools,
             context,
             max_turns: TURNS + 5,
-            observer: &Silent,
-            schema: None,
-            inbox: None,
             window: WINDOW,
-            model: String::new(),
             strategy: &pipeline,
-            advisor: None,
-            hooks: None,
+            ..crate::fakes::agent(&model, &tools)
         };
         let run = agent.run(None, "read the project", &[]);
         assert_eq!(run.answer, "Done.");

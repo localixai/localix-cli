@@ -6,7 +6,6 @@ use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
 use serde_json::{Value, json};
 
 use crate::agent::Agent;
-use crate::fakes::Silent;
 use crate::fakes::{Recorder, Scripted, done};
 
 /// Where the calls of a test's tools run, whichever tool they belong to: how many run now,
@@ -128,18 +127,8 @@ fn results(messages: &[Message]) -> Vec<(String, String)> {
 
 fn agent<'a>(chat: &'a Scripted, tools: &'a [&'a dyn Tool]) -> Agent<'a> {
     Agent {
-        chat,
-        tools,
-        context: "",
         max_turns: 6,
-        observer: &Silent,
-        schema: None,
-        inbox: None,
-        window: 0,
-        model: String::new(),
-        strategy: &crate::fakes::Keep,
-        advisor: None,
-        hooks: None,
+        ..crate::fakes::agent(chat, tools)
     }
 }
 

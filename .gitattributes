@@ -1,0 +1,3 @@
+# Every file as it is committed, on Windows too, where git would write each line's end anew: the
+# prompt, the schemas (held by their hashes) and the shell scripts are read byte for byte.
+* -text

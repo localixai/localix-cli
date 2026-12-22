@@ -144,9 +144,13 @@ fn local(at: u64) -> Local {
     // SAFETY: a tm is integers and a pointer localtime_r sets: all zero is one.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     // SAFETY: localtime_r fills `tm` from `time`; both live through the call.
-    let filled = unsafe { libc::localtime_r(&time, &mut tm) };
-    if !filled.is_null() {
-        // localtime_r gives each field in its range: none is negative.
+    #[cfg(unix)]
+    let filled = !unsafe { libc::localtime_r(&time, &mut tm) }.is_null();
+    // SAFETY: as above; Windows names it so, and takes the two the other way round.
+    #[cfg(windows)]
+    let filled = unsafe { libc::localtime_s(&mut tm, &time) } == 0;
+    if filled {
+        // It gives each field in its range: none is negative.
         return Local {
             minute: tm.tm_min.cast_unsigned(),
             hour: tm.tm_hour.cast_unsigned(),

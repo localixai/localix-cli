@@ -23,6 +23,7 @@ fn refused(stderr: &str) -> bool {
     stderr.contains("not permitted") || stderr.contains("Permission denied")
 }
 
+#[cfg(unix)]
 #[test]
 fn a_read_only_command_reads_and_runs_but_changes_nothing() {
     let dir = Scratch::new();
@@ -40,6 +41,7 @@ fn a_read_only_command_reads_and_runs_but_changes_nothing() {
     assert_eq!(left.len(), 1, "{left:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_read_only_command_writes_nowhere_outside_either() {
     let dir = Scratch::new();
@@ -50,6 +52,7 @@ fn a_read_only_command_writes_nowhere_outside_either() {
     assert!(!target.exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_read_only_command_has_a_scratch_directory_of_its_own_and_dev_null() {
     let dir = Scratch::new();
@@ -65,6 +68,7 @@ fn a_read_only_command_has_a_scratch_directory_of_its_own_and_dev_null() {
     assert!(!std::path::Path::new(scratch).exists(), "{scratch}");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_scratch_directory_survives_an_environment_given() {
     // An environment given whose own `TMPDIR` is not writable from the sandbox: the scratch
@@ -88,6 +92,7 @@ fn the_scratch_directory_survives_an_environment_given() {
     assert_eq!(finished.output, "kept");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_read_only_command_opens_no_socket() {
     let dir = Scratch::new();

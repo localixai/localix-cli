@@ -29,14 +29,18 @@ A version with a suffix (`v1.0.0-rc.1`) is published as a prerelease, which `ins
 
 1. **check**: the tag must equal `v` + the workspace version, and `CHANGELOG.md` must have its
    section; otherwise nothing is built.
-2. **test**: clippy and the tests on macOS, Linux x86_64 and Linux arm64.
+2. **test**: clippy and the tests on macOS, Linux x86_64 and Linux arm64, and `scripts/check --only windows`
+   on Windows.
 3. **build**, one job per platform, each running `scripts/dist.sh` from a clean state (no cache):
    - macOS (`macos-15`): `aarch64-apple-darwin`, `x86_64-apple-darwin`, and
      `universal-apple-darwin` joined with `lipo`;
    - Linux (`ubuntu-22.04`, for an older glibc): `x86_64-unknown-linux-gnu`;
-   - Linux arm64 (`ubuntu-22.04-arm`): `aarch64-unknown-linux-gnu`.
+   - Linux arm64 (`ubuntu-22.04-arm`): `aarch64-unknown-linux-gnu`;
+   - Windows (`windows-latest`): `x86_64-pc-windows-msvc`, and `aarch64-pc-windows-msvc`, which is
+     built there and not run. The C runtime is in the binary (`.cargo/config.toml`).
 
-   Each archive (`localix-cli-<target>.tar.gz`) holds the binary, `README.md` and `LICENSE`. The binary
+   Each archive (`localix-cli-<target>.tar.gz`) holds the binary (`llx.exe` for Windows), `README.md` and
+   `LICENSE`. The x86_64 Windows archive is unpacked and must answer an editor's `initialize`. The binary
    is run with `--version` before upload; on Linux it must also run `--version` in a plain
    `ubuntu:22.04` container with no network, and on macOS the universal archive must unpack, run
    and hold both architectures.
@@ -62,7 +66,7 @@ A version with a suffix (`v1.0.0-rc.1`) is published as a prerelease, which `ins
 `mise use -g github:localixai/localix-cli` picks the archive for the machine by its name, and
 `cargo binstall --git https://github.com/localixai/localix-cli localix-cli` takes it by
 `[package.metadata.binstall]` in `apps/cli/Cargo.toml`: keep the archives' names
-`localix-cli-<target>.tar.gz`, with `llx` at their top, or both break. After a release that changes the
+`localix-cli-<target>.tar.gz`, with `llx` (`llx.exe`) at their top, or both break. After a release that changes the
 archives, their targets or the image, try each once (`mise`, `cargo binstall`, the image) on a
 clean machine.
 

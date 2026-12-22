@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **llx for Windows** (x86_64 and arm64): the terminal interface, `llx exec` and `llx acp`, one
+  `llx.exe` in the release's archive. Commands run in the bash of
+  [Git for Windows](https://gitforwindows.org), which must be installed, whole and never in `cmd` or
+  PowerShell; a command is ended with everything it started, also when llx itself is killed. Windows
+  has no sandbox llx could run a command in, and it says so: in `default` each command is asked of
+  you (in `exec`, refused, unless a rule or `-y` allows it), and in `plan` none runs. Keys are kept
+  in `%USERPROFILE%\.config\llx`, a folder only you can open. Ctrl-V in the interface takes a
+  picture or text from the clipboard.
+
 ## 0.13.0
 
 - **Esc stops a reply the model is writing.** A command already stopped at once; a reply was

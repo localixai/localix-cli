@@ -13,7 +13,7 @@ pub(crate) fn event(mut event: Event, root: Option<&Path>) -> Event {
     }
     // An agent's step is a line the server wrote, `name: Ran command`: the same paths.
     if let (Event::Step(line), Some(root)) = (&mut event, known(root)) {
-        *line = CDS.iter().fold(relative(line, root), |line, cd| {
+        *line = CDS.iter().fold(relative(line, &root), |line, cd| {
             line.replacen(&format!(" {cd}"), " ", 1)
         });
     }
@@ -23,10 +23,15 @@ pub(crate) fn event(mut event: Event, root: Option<&Path>) -> Event {
 /// A command's own `cd` into the project, once its path reads from the project.
 const CDS: [&str; 3] = ["cd . && ", "cd .; ", "cd . ; "];
 
-/// The project's directory as text, when there is one to read paths from.
-fn known(root: Option<&Path>) -> Option<&str> {
+/// The project's directory as text, when there is one to read paths from; on Windows as the server
+/// writes paths there, with `/`.
+fn known(root: Option<&Path>) -> Option<String> {
     let root = root.and_then(Path::to_str).filter(|root| root.len() > 1)?;
-    Some(root.trim_end_matches('/'))
+    let root = match cfg!(windows) {
+        true => root.replace('\\', "/"),
+        false => root.to_string(),
+    };
+    Some(root.trim_end_matches('/').to_string())
 }
 
 /// `label` as it reads at `root`.
@@ -34,7 +39,7 @@ pub(crate) fn shown(mut label: Label, root: Option<&Path>) -> Label {
     let Some(root) = known(root) else {
         return label;
     };
-    let subject = relative(&label.subject, root);
+    let subject = relative(&label.subject, &root);
     label.subject = match CDS.iter().find_map(|cd| subject.strip_prefix(cd)) {
         Some(rest) => rest.to_string(),
         None => subject,

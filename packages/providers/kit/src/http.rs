@@ -106,6 +106,13 @@ fn agent(app: App, timeout: Duration) -> ureq::Agent {
                 .build(),
         )
         .build();
+    #[cfg(windows)]
+    return ureq::Agent::with_parts(
+        config,
+        crate::looking::connector(),
+        ureq::unversioned::resolver::DefaultResolver::default(),
+    );
+    #[cfg(not(windows))]
     ureq::Agent::new_with_config(config)
 }
 

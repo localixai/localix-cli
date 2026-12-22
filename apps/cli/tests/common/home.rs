@@ -2,7 +2,6 @@
 //! nothing of the person's read.
 
 use std::io::Write;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -190,7 +189,9 @@ pub(crate) fn feed(child: &mut Child, stdin: &str) {
 }
 
 /// `command`'s child leads a session of its own, with no terminal.
+#[cfg(unix)]
 pub(crate) fn detach(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
     let lead = || {
         // SAFETY: setsid takes nothing and only makes the child a session's leader.
         unsafe { libc::setsid() };
@@ -201,9 +202,20 @@ pub(crate) fn detach(command: &mut Command) {
     unsafe { command.pre_exec(lead) };
 }
 
+/// `command`'s child has a console of its own that nobody sees, as an editor or a service starts it.
+#[cfg(windows)]
+pub(crate) fn detach(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    /// `CREATE_NO_WINDOW`.
+    const NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(NO_WINDOW);
+}
+
 /// `command`'s child leads a session of its own whose terminal is its stdin (a pseudo-terminal),
 /// so `/dev/tty` is that one and never the terminal the tests run in.
+#[cfg(unix)]
 pub(crate) fn own_terminal(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
     let lead = || {
         // SAFETY: setsid takes nothing and only makes the child a session's leader.
         unsafe { libc::setsid() };
@@ -223,7 +235,11 @@ pub(crate) fn isolate(command: &mut Command, home: &Path) {
     command.env_clear();
     // What the system itself needs to start a process and find a temporary directory, and where
     // an instrumented binary writes its coverage.
-    for name in ["PATH", "TMPDIR", "LLVM_PROFILE_FILE"] {
+    #[cfg(unix)]
+    let system = ["PATH", "TMPDIR", "LLVM_PROFILE_FILE"];
+    #[cfg(windows)]
+    let system = ["PATH", "PATHEXT", "SYSTEMROOT", "TEMP", "PROGRAMFILES"];
+    for name in system {
         if let Some(value) = std::env::var_os(name) {
             command.env(name, value);
         }

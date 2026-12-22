@@ -136,6 +136,7 @@ fn a_stop_ends_the_wait_between_checks_and_during_one() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_check_longer_than_its_interval_is_killed_there_with_what_it_started() {
     let scratch = crate::testing::Scratch::new();
@@ -157,6 +158,7 @@ fn a_check_longer_than_its_interval_is_killed_there_with_what_it_started() {
 
 /// Whether `pid` is gone within two seconds: a killed orphan stays a zombie, which signal 0 still
 /// finds, until init reaps it, and on macOS that can come after the monitor has returned.
+#[cfg(unix)]
 #[expect(
     clippy::disallowed_methods,
     reason = "a test looks again until it is so, for a bounded time: there is no event to wait on"
@@ -207,7 +209,7 @@ fn a_monitor_runs_with_the_environment_it_is_given() {
         ("LLX_GIVEN".to_string(), "given".to_string()),
     ];
     let given = here().with_env(vars.to_vec());
-    let command = r#"echo "$LLX_GIVEN ${HOME-none}""#;
+    let command = r#"echo "$LLX_GIVEN ${CARGO-none}""#;
     let every = (UNHURRIED, 30);
     let (waited, _) = wait_for((command, Scope::Open), (&given, &[]), every, &|| false);
     assert_eq!(printed(&waited), "given none");
@@ -237,6 +239,7 @@ fn a_confined_monitor_has_a_scratch_tmpdir_of_its_own() {
 
 /// A descriptor this process has open without close-on-exec when a check starts (one another
 /// thread is making, before it marks it close-on-exec) never reaches it.
+#[cfg(unix)]
 #[test]
 fn a_check_inherits_only_its_output() {
     use std::os::fd::FromRawFd;

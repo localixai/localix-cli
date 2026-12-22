@@ -3,14 +3,15 @@
 //! lives, and the operating system lets the lock go when the process ends, however it ends.
 
 use std::borrow::Cow;
-use std::fs::{File, OpenOptions, TryLockError};
+use std::fs::{File, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use contracts::history::{HistoryError, Record, Session, Turn};
 use serde::{Deserialize, Serialize};
+
+use crate::held;
 
 /// One line of a session's file: a task and a title borrowed as they are written, owned as they
 /// are read.
@@ -88,14 +89,10 @@ impl Journal {
     /// another. A new file starts with the header; one a crash cut short is given its line's end,
     /// so the next line is whole.
     pub(crate) fn hold(path: PathBuf, session: &Session) -> Result<Self, HistoryError> {
-        let file = (OpenOptions::new().read(true).append(true).create(true))
-            .open(&path)
-            .map_err(|error| written(&error))?;
-        match file.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => return Err(HistoryError::Held(session.id.clone())),
-            Err(TryLockError::Error(error)) => return Err(written(&error)),
-        }
+        let mut options = OpenOptions::new();
+        let file = held::open(options.read(true).append(true).create(true), &path)
+            .map_err(|error| written(&error))?
+            .ok_or_else(|| HistoryError::Held(session.id.clone()))?;
         let length = file.metadata().map_err(|error| written(&error))?.len();
         let journal = Self {
             file,
@@ -112,9 +109,7 @@ impl Journal {
                 name: session.name.clone(),
             })?;
         } else {
-            let mut last = [0u8];
-            (journal.file.read_exact_at(&mut last, length - 1)).map_err(|error| written(&error))?;
-            if last != *b"\n" {
+            if held::last(&journal.file).map_err(|error| written(&error))? != b'\n' {
                 (&journal.file)
                     .write_all(b"\n")
                     .map_err(|error| written(&error))?;

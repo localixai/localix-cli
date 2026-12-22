@@ -1,14 +1,17 @@
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::time::{Duration, SystemTime};
 
 use super::*;
 use crate::testing::Scratch;
 
+#[cfg(unix)]
 fn mode(path: &Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
 
+#[cfg(unix)]
 #[test]
 fn a_spill_is_a_private_file_of_every_line() {
     let root = Scratch::new();
@@ -30,12 +33,13 @@ fn two_spills_never_share_a_file() {
     assert_ne!(one, two);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_directory_another_could_write_is_not_used() {
     // On a shared /tmp another user could make the directory first, or a link in its place.
     let root = Scratch::new();
     let dir = root.path().join(name());
-    DirBuilder::new().create(&dir).unwrap();
+    fs::create_dir_all(&dir).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o777)).unwrap();
     assert!(Spill::open(root.path()).is_none());
     fs::remove_dir(&dir).unwrap();

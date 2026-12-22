@@ -1,9 +1,10 @@
 # Installing llx
 
-llx is one binary for macOS (Apple silicon and Intel) and Linux (x86_64 and arm64). For the short
-version see the [README](../README.md#quick-start).
+llx is one binary for macOS (Apple silicon and Intel), Linux and Windows (x86_64 and arm64). For the
+short version see the [README](../README.md#quick-start).
 
 - [The install script](#the-install-script)
+- [Windows](#windows)
 - [Updating](#updating)
 - [npm](#npm)
 - [Other ways](#other-ways)
@@ -23,6 +24,23 @@ It is [scripts/install.sh](../scripts/install.sh) as `main` has it, read before 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/localixai/localix-cli/main/scripts/install.sh | LLX_VERSION=0.3.0 sh
 ```
+
+## Windows
+
+Windows comes with the release after 0.13.0: 0.13.0 and earlier have no archive for it.
+
+1. Install [Git for Windows](https://gitforwindows.org) (`winget install Git.Git`): llx runs its
+   commands in the bash that comes with it. Without it llx starts, and each command says what is
+   missing.
+2. Download `localix-cli-x86_64-pc-windows-msvc.tar.gz` (or `aarch64` for an ARM computer) from the
+   [latest release](https://github.com/localixai/localix-cli/releases/latest), unpack it
+   (`tar -xf <file>`), and put `llx.exe` in a folder on your `PATH`.
+
+Use Windows Terminal, or any window that gives programs a console; in Git's own window start it as
+`winpty llx`. Windows has no sandbox llx could run commands in, so in the `default` mode you are asked
+about each one, and in `plan` none runs: [Modes and trust](modes.md#where-there-is-no-sandbox).
+llx's files are where they are on other systems, `.config\llx` and `.llx` in your user folder. To
+update, download the archive again.
 
 ## Updating
 

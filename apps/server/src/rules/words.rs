@@ -113,5 +113,10 @@ pub(super) fn glob_first(text: &str) -> bool {
 
 /// A program by its name, wherever it is: `/bin/sh` is `sh`.
 pub(super) fn name(word: &str) -> &str {
-    word.rsplit('/').next().unwrap_or(word)
+    let name = word.rsplit('/').next().unwrap_or(word);
+    match cfg!(windows) {
+        // `git.exe` is `git`.
+        true => name.strip_suffix(".exe").unwrap_or(name),
+        false => name,
+    }
 }

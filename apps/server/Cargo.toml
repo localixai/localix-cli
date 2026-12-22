@@ -40,14 +40,26 @@ plugins.workspace = true
 session.workspace = true
 tools.workspace = true
 clap.workspace = true
+dunce.workspace = true
 base64.workspace = true
 serde.workspace = true
 sha2.workspace = true
 serde_json.workspace = true
 log.workspace = true
 unicode-width.workspace = true
-# Signals and files' modes: calls std has no wrapper for.
+# Signals, the local time and files' modes: calls std has no wrapper for.
 libc.workspace = true
+
+# The console, its events and what stdin is, on Windows: the same.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+] }
 
 [lints]
 workspace = true

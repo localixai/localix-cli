@@ -41,7 +41,7 @@ impl Location {
             .into_iter()
             .chain([crate::commands::sessions::store().dir]);
         if private
-            .filter_map(|path| path.canonicalize().ok())
+            .filter_map(|path| dunce::canonicalize(path).ok())
             .any(|path| workspace.root().starts_with(path))
         {
             return Err(Error::params("cwd is in llx's private storage"));

@@ -69,6 +69,7 @@ fn a_failed_background_check_says_nothing() {
     assert!(notice.try_recv().is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_update_directory_must_hold_the_running_binary() {
     let scratch = crate::test_support::Scratch::new();

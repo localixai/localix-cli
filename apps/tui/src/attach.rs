@@ -22,13 +22,24 @@ pub(crate) fn resolve(token: &str) -> Option<Dropped> {
         .strip_prefix('\'')
         .and_then(|t| t.strip_suffix('\''))
         .or_else(|| token.strip_prefix('"').and_then(|t| t.strip_suffix('"')));
-    let path = unquoted.map_or_else(|| unescape(token), str::to_string);
+    // On Windows a backslash parts names; with `/` the agent's shell reads the path as it is too.
+    let path = match cfg!(windows) {
+        true => unquoted.unwrap_or(token).replace('\\', "/"),
+        false => unquoted.map_or_else(|| unescape(token), str::to_string),
+    };
     let path = match path.strip_prefix("file://") {
-        Some(address) => unescaped(address.strip_prefix("localhost").unwrap_or(address)),
+        Some(address) => {
+            let named = unescaped(address.strip_prefix("localhost").unwrap_or(address));
+            match named.strip_prefix('/') {
+                // `file:///C:/x` is `C:/x`.
+                Some(drive) if cfg!(windows) => drive.to_string(),
+                Some(_) | None => named,
+            }
+        }
         None => path,
     };
     let path = match path.strip_prefix("~/") {
-        Some(rest) => PathBuf::from(std::env::var_os("HOME")?).join(rest),
+        Some(rest) => home()?.join(rest),
         None => PathBuf::from(&path),
     };
     if !path.is_absolute() || !path.exists() {
@@ -94,15 +105,28 @@ pub(crate) fn keep(path: &Path, dir: &Path) -> PathBuf {
 /// Where pictures the person pasted or dropped in are kept: beside the sessions, so they outlive
 /// the files they came from.
 pub(crate) fn pasted_dir() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    home.join(".llx").join("pasted")
+    home().unwrap_or_default().join(".llx").join("pasted")
+}
+
+/// The person's home directory: `HOME`, or `USERPROFILE`, which Windows sets instead.
+fn home() -> Option<PathBuf> {
+    let set = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    set.map(PathBuf::from)
+}
+
+/// What the clipboard held as the person pressed Ctrl-V.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Pasted {
+    /// A picture, saved as this PNG.
+    Picture(PathBuf),
+    /// Text. A terminal pastes it by itself, but for Windows' own console, which hands the key on.
+    #[cfg(windows)]
+    Text(String),
 }
 
 /// The clipboard's picture, saved as a PNG under `dir`; why not when there is none.
 #[cfg(target_os = "macos")]
-pub(crate) fn clipboard(dir: &Path) -> Result<PathBuf, String> {
+pub(crate) fn clipboard(dir: &Path) -> Result<Pasted, String> {
     std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     let stamp = super::time::now_ms();
     let path = dir.join(format!("pasted-{stamp}.png"));
@@ -116,7 +140,7 @@ pub(crate) fn clipboard(dir: &Path) -> Result<PathBuf, String> {
     osascript.args(["-e", &script]);
     let ran = super::within::within(osascript, std::time::Duration::from_secs(5));
     match ran {
-        Some(_) if path.metadata().is_ok_and(|m| m.len() > 0) => Ok(path),
+        Some(_) if path.metadata().is_ok_and(|m| m.len() > 0) => Ok(Pasted::Picture(path)),
         _ => {
             let _ = std::fs::remove_file(&path);
             Err("the clipboard holds no picture".into())
@@ -124,8 +148,34 @@ pub(crate) fn clipboard(dir: &Path) -> Result<PathBuf, String> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn clipboard(_: &Path) -> Result<PathBuf, String> {
+/// The clipboard's picture, saved as a PNG under `dir`, else its text; why not when it has neither.
+#[cfg(windows)]
+pub(crate) fn clipboard(dir: &Path) -> Result<Pasted, String> {
+    /// Saves the picture where `LLX_PASTED` says, or prints the text as UTF-8.
+    const SCRIPT: &str = "$picture = Get-Clipboard -Format Image; \
+         if ($picture) { \
+         $picture.Save($env:LLX_PASTED, [Drawing.Imaging.ImageFormat]::Png) } else { \
+         [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); \
+         [Console]::Out.Write((Get-Clipboard -Raw)) }";
+    std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let path = dir.join(format!("pasted-{}.png", super::time::now_ms()));
+    let mut powershell = std::process::Command::new("powershell");
+    powershell
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .env("LLX_PASTED", &path);
+    let printed = super::within::within(powershell, std::time::Duration::from_secs(10));
+    if path.metadata().is_ok_and(|picture| picture.len() > 0) {
+        return Ok(Pasted::Picture(path));
+    }
+    let text = String::from_utf8(printed.unwrap_or_default()).unwrap_or_default();
+    match text.is_empty() {
+        true => Err("the clipboard holds no picture and no text".into()),
+        false => Ok(Pasted::Text(text)),
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+pub(crate) fn clipboard(_: &Path) -> Result<Pasted, String> {
     Err("pasting a picture is not supported here yet: drag the file in instead".into())
 }
 

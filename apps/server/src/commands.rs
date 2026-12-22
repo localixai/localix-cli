@@ -26,6 +26,16 @@ use run::{Front, Kind};
 /// through `front`, the binary's side; the process's exit code.
 pub fn main(front: &'static dyn Front) -> i32 {
     if let Some(config) = provider_kit::store::dir(compose::APP) {
+        // On Windows a file is as private as the folder it is in: the keys' own is made the
+        // person's alone before anything is kept there.
+        #[cfg(windows)]
+        if let Err(error) = tools::private::folder(&config) {
+            error::note(&format!(
+                "llx: {} could not be made yours alone ({error}): others of this computer may \
+                 read the keys kept there\n",
+                config.display()
+            ));
+        }
         logs::start(&config);
     }
     let cli = match Cli::try_parse() {

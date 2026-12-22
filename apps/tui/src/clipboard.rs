@@ -12,7 +12,17 @@ const WAIT: Duration = Duration::from_secs(3);
 /// The system's tools, each with its arguments, tried in order.
 #[cfg(target_os = "macos")]
 const TOOLS: &[&[&str]] = &[&["pbcopy"]];
-#[cfg(not(target_os = "macos"))]
+/// PowerShell's own, told that what it reads is UTF-8 (`clip` takes no other than the old code page).
+#[cfg(windows)]
+const TOOLS: &[&[&str]] = &[&[
+    "powershell",
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    "[Console]::InputEncoding = [Text.UTF8Encoding]::new($false); \
+     Set-Clipboard -Value ([Console]::In.ReadToEnd())",
+]];
+#[cfg(not(any(target_os = "macos", windows)))]
 const TOOLS: &[&[&str]] = &[
     &["wl-copy"],
     &["xclip", "-selection", "clipboard"],

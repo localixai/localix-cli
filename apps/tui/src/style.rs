@@ -9,6 +9,18 @@ use std::io::IsTerminal;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
 
+/// The font of Windows' own console draws a box for the signs it has not: there these are others.
+/// The tests read one screen on every system.
+const PLAIN: bool = cfg!(all(windows, not(any(test, feature = "testing"))));
+/// Where the next letter of a search goes.
+pub(crate) const CARET: &str = if PLAIN { "_" } else { "▏" };
+/// Before what waits to be sent.
+pub(crate) const RETURN: &str = if PLAIN { "»" } else { "⏎" };
+/// An answer checked.
+pub(crate) const CHECKED: &str = if PLAIN { "[x] " } else { "[✔] " };
+/// What stands before the person's words and the row chosen.
+pub(crate) const POINTER: &str = if PLAIN { "› " } else { "❯ " };
+
 pub(crate) fn dim() -> Style {
     Style::new().add_modifier(Modifier::DIM)
 }
@@ -50,7 +62,8 @@ fn colour(terminal: bool, var: &dyn Fn(&str) -> Option<String>) -> bool {
 
 /// Colour for `stream`: stderr where the trace goes, stdout where the answer goes.
 pub(crate) fn colour_on(stream: &impl IsTerminal) -> bool {
-    colour(stream.is_terminal(), &|name| std::env::var(name).ok())
+    let terminal = stream.is_terminal() && super::terminal::draws();
+    colour(terminal, &|name| std::env::var(name).ok())
 }
 
 /// `line` as the terminal draws it: SGR codes around each styled span, or plain text.

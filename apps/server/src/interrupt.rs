@@ -1,4 +1,5 @@
-//! The person stopping a task: Ctrl-C (SIGINT), SIGTERM or SIGHUP (the terminal gone) during it.
+//! The person stopping a task: Ctrl-C (SIGINT), SIGTERM or SIGHUP (the terminal gone) during it, or
+//! Windows' console events for the same.
 //! The task ends the way the time limit ends it: the command running is killed with everything it
 //! started (commands run in their own session, so the terminal's signal never reaches them); the
 //! gate approves nothing more, and the task ends at its next model turn as `interrupted` (exit
@@ -6,10 +7,21 @@
 //! task runs (at the prompt line), quits at once. A signal stops every session's task; the
 //! interface's keys stop one session's, by its id.
 
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::sync::lock;
+
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod windows;
+
+// How each system says so, and how the process ends at once there.
+#[cfg(unix)]
+use self::unix as os;
+#[cfg(windows)]
+use self::windows as os;
 
 /// What the signal handler stops: every task running, in every session. Only atomics, so a signal
 /// handler may use it.
@@ -166,9 +178,6 @@ pub(crate) fn stop(id: &str) -> bool {
     quit
 }
 
-/// The write end of the pipe that wakes the quitting thread, or -1 before [`install`].
-static QUIT_FD: AtomicI32 = AtomicI32::new(-1);
-
 /// What the quitting thread does last, before the process ends: the binary's, which gives the
 /// terminal back (a signal at the prompt quits through that thread, never past the interface).
 static ON_QUIT: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
@@ -179,75 +188,28 @@ pub fn on_quit(last: fn()) {
     let _ = ON_QUIT.set(last);
 }
 
-/// Quit now, as a second Ctrl-C does: every command and monitor started is killed first (their
-/// sessions outlive the process otherwise), by a thread that can do what a signal handler cannot;
-/// this only wakes it, and may be called from a handler.
+/// Every command and monitor started is killed (they outlive the process otherwise), then what the
+/// binary does last.
+fn last() {
+    tools::shell::kill_all();
+    if let Some(last) = ON_QUIT.get() {
+        last();
+    }
+}
+
+/// Quit now, as a second Ctrl-C does, with [`last`] done first; it may be called from a signal
+/// handler.
 pub fn quit_now() -> ! {
-    let fd = QUIT_FD.load(Ordering::SeqCst);
-    // SAFETY: write is async-signal-safe and reads one static byte.
-    if fd >= 0 && unsafe { libc::write(fd, b"q".as_ptr().cast(), 1) } == 1 {
-        loop {
-            // SAFETY: pause only waits for a signal; the quitting thread ends the process.
-            unsafe { libc::pause() };
-        }
-    }
-    // SAFETY: _exit ends the process at once.
-    unsafe { libc::_exit(crate::exit::INTERRUPTED) }
+    os::quit_now()
 }
 
-/// Start the thread that ends the process when [`quit_now`] wakes it. Without one (no pipe, no
-/// thread) a quit is a plain `_exit`.
-fn reaper() {
-    let mut ends = [-1 as libc::c_int; 2];
-    // SAFETY: pipe fills the two descriptors of `ends`, which lives here.
-    if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {
-        return;
-    }
-    let [read, write] = ends;
-    let thread = std::thread::Builder::new().name("llx-quit".into());
-    let started = thread.spawn(move || {
-        let mut byte = 0_u8;
-        // SAFETY: read fills one byte of `byte`, which lives here; the descriptor is this thread's.
-        while unsafe { libc::read(read, (&raw mut byte).cast(), 1) } < 0 {}
-        tools::shell::kill_all();
-        if let Some(last) = ON_QUIT.get() {
-            last();
-        }
-        // SAFETY: _exit ends the process at once.
-        unsafe { libc::_exit(crate::exit::INTERRUPTED) }
-    });
-    if started.is_ok() {
-        QUIT_FD.store(write, Ordering::SeqCst);
-    }
-}
-
-/// Handle SIGINT, SIGTERM and SIGHUP (the terminal gone) for the rest of the process.
+/// Told of Ctrl-C, a request to end and the terminal's going, for the rest of the process.
 pub(crate) fn install() {
-    reaper();
-    extern "C" fn on_signal(_: libc::c_int) {
-        const NOTE: &[u8] = b"\nllx: stopping the task (Ctrl-C again quits now)\n";
-        if PROCESS.stop() {
-            quit_now();
-        }
-        // SAFETY: write is async-signal-safe, and NOTE outlives the call.
-        unsafe { libc::write(2, NOTE.as_ptr().cast(), NOTE.len()) };
-    }
-    // SAFETY: a sigaction is integers, a mask and a handler's address: all zero is one, with
-    // no handler, until it is set below.
-    let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
-    action.sa_sigaction = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
-    // SA_RESTART keeps a model request or a read in progress from failing half-way: the task
-    // stops at its next turn instead.
-    action.sa_flags = libc::SA_RESTART;
-    // SAFETY: sigemptyset writes only the mask, which lives here.
-    unsafe { libc::sigemptyset(&mut action.sa_mask) };
-    // The action is fully initialized before it is installed, and the handler does only what a
-    // signal handler may (atomics, write, pause, _exit).
-    for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
-        // SAFETY: as said above; the action outlives the call, which copies it.
-        unsafe { libc::sigaction(signal, &action, std::ptr::null_mut()) };
-    }
+    os::install();
 }
+
+/// What the person is told when a signal stops the task.
+const NOTE: &[u8] = b"\nllx: stopping the task (Ctrl-C again quits now)\n";
 
 #[cfg(test)]
 #[path = "interrupt_tests.rs"]

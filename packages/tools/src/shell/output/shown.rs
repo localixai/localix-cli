@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::{Captured, Cut, Entry, LINE, REPEAT_NOTE, Spill, Window};
+use crate::workspace::written;
 
 impl Window {
     pub(super) fn finish(&mut self) -> Captured {
@@ -14,7 +15,7 @@ impl Window {
             let _ = writeln!(
                 text,
                 "... the whole output, long lines too, is in {} ...",
-                path.display()
+                written(path)
             );
         }
         Captured {
@@ -57,7 +58,7 @@ impl Window {
                 text,
                 "; read them with `sed -n '{first},{last}p' {}` (the whole output is in that \
                  file) ...",
-                path.display()
+                written(path)
             ),
             None => writeln!(
                 text,

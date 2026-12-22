@@ -96,7 +96,8 @@ const SHELL_WAIT: Duration = Duration::from_secs(5);
 /// The shell `bash` runs commands with, as the tool names it.
 fn shell() -> (Mark, String) {
     let name = tools::shell::SHELL;
-    match tools::shell::query(tools::shell::shell("echo ok"), SHELL_WAIT) {
+    let started = tools::shell::shell("echo ok").map_err(tools::shell::Unanswered::Start);
+    match started.and_then(|shell| tools::shell::query(shell, SHELL_WAIT)) {
         Ok(_) => (Mark::Pass, format!("shell: {name}")),
         Err(why) => (Mark::Fail, format!("shell: {name} {why}")),
     }

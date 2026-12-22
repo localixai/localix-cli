@@ -18,15 +18,6 @@ use super::{cells, style, wrap};
 /// The trace's width where stderr is not a terminal.
 const WIDTH: usize = 100;
 
-/// The columns of the terminal stderr goes to.
-fn stderr_width() -> Option<usize> {
-    // SAFETY: a winsize is four integers: all zero is one.
-    let mut size: libc::winsize = unsafe { std::mem::zeroed() };
-    // SAFETY: TIOCGWINSZ only fills the struct, which outlives the call.
-    let ok = unsafe { libc::ioctl(2, libc::TIOCGWINSZ, &mut size) } == 0;
-    (ok && size.ws_col > 0).then_some(usize::from(size.ws_col))
-}
-
 /// One run's trace.
 pub struct Trace {
     colour: bool,
@@ -44,7 +35,7 @@ impl Trace {
     /// For the process's stderr as it is now: its colour and its width.
     pub fn here() -> Self {
         let colour = style::colour_on(&std::io::stderr());
-        let trace = Self::new(colour, stderr_width().unwrap_or(WIDTH));
+        let trace = Self::new(colour, super::terminal::stderr_width().unwrap_or(WIDTH));
         match std::env::current_dir() {
             Ok(root) => trace.within(&root),
             Err(_) => trace,

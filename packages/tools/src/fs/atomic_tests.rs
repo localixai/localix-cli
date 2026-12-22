@@ -15,6 +15,7 @@ fn a_write_creates_the_parents_and_leaves_no_temporary_file() {
     assert_eq!(names, ["c.txt"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn an_executable_stays_executable() {
     use std::os::unix::fs::PermissionsExt;
@@ -86,6 +87,7 @@ fn a_long_name_still_gets_a_temporary_beside_it() {
     assert!(name.file_name().unwrap().len() < 140, "{}", name.display());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_symlink_planted_at_a_temporary_name_is_never_written_through() {
     let dir = Scratch::new();

@@ -97,7 +97,7 @@ pub(crate) fn render(app: &App, now: Instant) -> (Vec<Line<'static>>, Option<Cur
         out.extend(super::watch::render(app, width));
         return (out, None);
     }
-    let prompt = Span::styled("❯ ", style::bold());
+    let prompt = Span::styled(style::POINTER, style::bold());
     let shown = app.shown();
     let viewing = shown.parent.as_ref().map(|_| {
         let lane = app.home_title();
@@ -215,7 +215,7 @@ fn waiting_rows(app: &App, width: usize) -> Vec<Line<'static>> {
         .chain(
             lane.queued
                 .iter()
-                .map(|text| format!("⏎ {}", waiting(text))),
+                .map(|text| format!("{} {}", style::RETURN, waiting(text))),
         )
         .chain(lane.background.iter().cloned());
     (waiting.map(|entry| dimmed(&printable(&entry.replace('\n', " ")), width))).collect()

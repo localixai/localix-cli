@@ -22,9 +22,19 @@ flowdown.workspace = true
 flowdown-widgets.workspace = true
 ratatui.workspace = true
 unicode-width.workspace = true
-# The terminal's modes, signals and size: calls std has no wrapper for.
-libc.workspace = true
 vt100 = { workspace = true, optional = true }
+
+# The terminal's modes, signals and size: calls std has no wrapper for.
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+# Windows' console: the same.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_System_Console",
+] }
 
 [dev-dependencies]
 insta.workspace = true

@@ -14,7 +14,7 @@ use super::background::{self, Background, Hand, Handed};
 use super::output;
 use super::process::{self, Ending, Finished, Job};
 use super::sandbox::{self, Scope};
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, written};
 
 mod spec;
 
@@ -176,7 +176,7 @@ impl BashTool<'_> {
             false if real == dir => format!("{shown}, outside the workspace"),
             false => format!(
                 "{shown}, which leads to {}, outside the workspace",
-                real.display()
+                written(&real)
             ),
         }
     }

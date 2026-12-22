@@ -4,20 +4,17 @@
 //! it prints is rendered or cut for a model.
 
 use std::fmt;
-use std::io::{self, Write};
-use std::os::fd::AsRawFd;
-use std::process::{ChildStdin, Command, Stdio};
+use std::io;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use super::os;
 use super::process::{self, Ending};
 
 /// What is kept of what a query prints at most: an answer, not a stream.
 const MOST: usize = 64 << 20;
-/// How long the input's writer waits for room in the pipe before it looks again whether the
-/// command ended.
-const ROOM_WAIT_MS: libc::c_int = 100;
 
 /// Why a query gave no answer.
 #[derive(Debug)]
@@ -84,24 +81,21 @@ fn run(
         Some(_) => Stdio::piped(),
         None => Stdio::null(),
     };
-    let mut child = (command.stdin(stdin).stdout(writer))
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(Unanswered::Start)?;
+    command.stdin(stdin).stdout(writer).stderr(Stdio::null());
+    // Listed until it is reaped, for a quit that cannot wait for it (`leaders`).
+    let (mut child, _listed) = super::leaders::spawn(&mut command).map_err(Unanswered::Start)?;
     let done = Arc::new(AtomicBool::new(false));
     let writer = match (input, child.stdin.take()) {
         (Some(input), Some(stdin)) => {
             let (input, ended) = (input.to_vec(), Arc::clone(&done));
             let writing = std::thread::Builder::new().name("llx-query-input".into());
             // With no thread, the pipe goes with the closure: the command reads an empty input.
-            writing.spawn(move || feed(stdin, &input, &ended)).ok()
+            writing.spawn(move || os::feed(stdin, &input, &ended)).ok()
         }
         (Some(_) | None, _) => None,
     };
     // The command holds the pipe's writing end now: ours goes, so its end is the output's end.
     drop(command);
-    // Listed until it is reaped, for a quit that cannot wait for it (`leaders`).
-    let _listed = super::leaders::track(&child);
     let started = Instant::now();
     let printed = Arc::new(Mutex::new(vec![]));
     let shared = Arc::clone(&printed);
@@ -122,6 +116,12 @@ fn run(
     // The command ended: what still holds its stdin without reading it is not written to.
     done.store(true, Ordering::SeqCst);
     if let Some(writer) = writer {
+        // On Windows a write waits on whatever holds the other end: what the command left goes with
+        // it (G6), so the thread is never held.
+        #[cfg(windows)]
+        if let Some(left) = super::leaders::tree(&child) {
+            left.end(process::DRAIN_GRACE);
+        }
         let _ = writer.join();
     }
     let (ending, _, closed) = watched.map_err(Unanswered::Lost)?;
@@ -150,42 +150,6 @@ fn run(
         Ending::Stopped { .. } => "was stopped".into(),
     };
     Err(Unanswered::Ended(how))
-}
-
-/// Writes `input` to `stdin` until it is all written, the command closes it, or `done` says the
-/// command ended. Its end of the pipe is made non-blocking, so a write never holds the thread
-/// past the command's end, whatever the command left holding the pipe.
-fn feed(mut stdin: ChildStdin, input: &[u8], done: &AtomicBool) {
-    let fd = stdin.as_raw_fd();
-    // SAFETY: `fd` is open, owned by `stdin` for the whole call; reading its flags changes nothing.
-    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
-    // SAFETY: as above; only our own end of the pipe is made non-blocking.
-    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
-        // Unlikely on a pipe; written as it is, the input could hold the thread forever.
-        return;
-    }
-    let mut at = 0;
-    while let Some(rest) = input.get(at..).filter(|rest| !rest.is_empty()) {
-        match stdin.write(rest) {
-            Ok(0) => return,
-            Ok(written) => at += written,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                if done.load(Ordering::SeqCst) {
-                    return;
-                }
-                let mut room = libc::pollfd {
-                    fd,
-                    events: libc::POLLOUT,
-                    revents: 0,
-                };
-                // SAFETY: one `pollfd` that lives through the call; a wait bounded by its timeout.
-                unsafe { libc::poll(&raw mut room, 1, ROOM_WAIT_MS) };
-            }
-            // A command that ends without reading it all closes the pipe: that is its business.
-            Err(_) => return,
-        }
-    }
 }
 
 #[cfg(test)]

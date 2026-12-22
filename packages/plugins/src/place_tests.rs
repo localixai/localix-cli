@@ -27,6 +27,7 @@ fn a_command_is_a_bare_name_or_a_path_inside_the_root() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_out_of_the_root_is_outside_and_one_within_is_not() {
     let root = folder("place");

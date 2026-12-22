@@ -77,6 +77,6 @@ pub(super) fn shell(
         shell.arg(format!("-DKEPT{at}={}", path.display()));
     }
     shell.arg("-p").arg(profile).args(["sh", "-c", command]);
-    super::super::process::lead(&mut shell);
+    super::super::os::lead(&mut shell);
     Ok(shell)
 }

@@ -8,6 +8,7 @@
 //! - [`shell`]: `bash`: a command run in the workspace, its exit code and its output; the model
 //!   reads, searches and runs the checks with it. The app starts its own commands the same way (a
 //!   monitor's, a short query).
+//! - [`private`]: a folder that is the person's alone, for what the tools and the app keep.
 //! - [`ask`]: questions to the person (`contracts::person::Person`), who answers in the app.
 
 use contracts::tool::ToolError;
@@ -15,11 +16,18 @@ use contracts::tool::ToolError;
 pub mod ask;
 pub mod fs;
 pub mod mcp;
+pub mod private;
 pub mod shell;
 pub mod workspace;
 
 #[cfg(test)]
 mod testing;
+
+/// The person's home directory: `HOME`, or `USERPROFILE`, which Windows sets instead.
+pub fn home() -> Option<std::path::PathBuf> {
+    let set = |name| std::env::var_os(name).filter(|home| !home.is_empty());
+    set("HOME").or_else(|| set("USERPROFILE")).map(Into::into)
+}
 
 /// A gate's refusal, as the model reads it, so it can try another way.
 fn refused(reason: &str) -> ToolError {

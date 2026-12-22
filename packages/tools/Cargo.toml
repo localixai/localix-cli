@@ -12,11 +12,25 @@ license.workspace = true
 # Images go to the model as base64.
 base64.workspace = true
 contracts.workspace = true
+dunce.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
 # The unix calls std has no wrapper for: a command's own session and its kill (setsid, kill), the
 # sandboxes' system calls, the listing of processes and descriptors.
+[target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+# Windows' for the same: a command's job, and the access list of a folder that is the person's alone.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
 
 # MCP's types, made from `mcp/<revision>/schema.json` at build time (build.rs): the binary holds the
 # types, not their generator.

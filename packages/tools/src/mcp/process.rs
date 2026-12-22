@@ -56,14 +56,13 @@ impl Pipe {
             sandbox.scratch(),
         );
         let cwd = plugin.map_or_else(|| workspace.root(), |plugin| &plugin.cwd);
-        let mut child = launcher
+        launcher
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
+            .stderr(Stdio::null());
+        let (mut child, tracked) = shell::spawn(&mut launcher)
             .map_err(|_private| Failure::Broken("cannot launch the MCP process"))?;
-        let tracked = shell::track(&child);
         let stdin = child.stdin.take();
         let stdout = child.stdout.take();
         // Room for a burst of the server's own pings beside our requests.

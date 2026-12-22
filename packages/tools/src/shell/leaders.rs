@@ -1,49 +1,63 @@
-//! The sessions the shell tools have running, so a process that must end at once (a second Ctrl-C,
-//! a hangup) can end them first: a command runs in a session of its own, which the terminal's
-//! signals never reach and which outlives its parent. The ids are the leaders' pids, which stay
-//! taken while a leader is not reaped (see `sweep`).
+//! The commands the shell tools have running, each with what ends it and all it started
+//! ([`Tree`]), so a process that must end at once (a second Ctrl-C, a hangup) can end them first: a
+//! command runs apart from llx's terminal, whose signals never reach it, and may outlive its
+//! parent. A command is known by its pid, which stays taken while it is not reaped.
 
-use std::process::Child;
+use std::io;
+use std::process::{Child, Command};
 use std::sync::Mutex;
 use std::time::Duration;
 
-/// How long the sweep of one session may last when everything is ending.
+use super::os::Tree;
+
+/// How long the end of one command may last when everything is ending.
 const WAIT: Duration = Duration::from_millis(300);
 
-static LIVE: Mutex<Vec<libc::pid_t>> = Mutex::new(Vec::new());
+static LIVE: Mutex<Vec<(u32, Tree)>> = Mutex::new(Vec::new());
 
-/// A command's session, listed until this is dropped (after the command is reaped).
-#[must_use = "the session is unlisted when this is dropped"]
+/// A command, listed until this is dropped (after the command is reaped).
+#[must_use = "the command is unlisted when this is dropped"]
 #[derive(Debug)]
-pub struct Tracked(libc::pid_t);
+pub struct Tracked(u32);
 
-/// List the session `child` leads.
-pub fn track(child: &Child) -> Tracked {
-    let leader = child.id().cast_signed();
-    crate::lock(&LIVE).push(leader);
-    Tracked(leader)
+/// Start `command`, made by [`super::shell()`], [`super::led`] or [`super::scoped`], at the head of
+/// all it starts, and list it.
+pub fn spawn(command: &mut Command) -> io::Result<(Child, Tracked)> {
+    let (child, tree) = Tree::spawn(command)?;
+    crate::lock(&LIVE).push((child.id(), tree));
+    let tracked = Tracked(child.id());
+    Ok((child, tracked))
+}
+
+/// What ends `child` and all it started, while it is listed.
+pub(super) fn tree(child: &Child) -> Option<Tree> {
+    let live = crate::lock(&LIVE);
+    (live.iter())
+        .find(|(pid, _)| *pid == child.id())
+        .map(|(_, tree)| tree.clone())
 }
 
 impl Drop for Tracked {
     fn drop(&mut self) {
         let mut live = crate::lock(&LIVE);
-        if let Some(at) = live.iter().position(|pid| *pid == self.0) {
-            live.swap_remove(at);
+        if let Some(at) = live.iter().position(|(pid, _)| *pid == self.0) {
+            let (_, tree) = live.swap_remove(at);
+            Tree::let_go(&tree);
         }
     }
 }
 
-/// Kill every listed session with everything in it. Not for a signal handler: it locks and
+/// End every listed command with everything it started. Not for a signal handler: it locks and
 /// lists processes.
 pub fn kill_all() {
-    let live: Vec<libc::pid_t> = crate::lock(&LIVE).clone();
-    kill(&live);
+    let live = crate::lock(&LIVE).clone();
+    end(&live);
 }
 
-/// Kill the sessions led by `leaders`.
-fn kill(leaders: &[libc::pid_t]) {
-    for &leader in leaders {
-        super::sweep::end_session(leader, WAIT);
+/// End `commands`.
+fn end(commands: &[(u32, Tree)]) {
+    for (_, tree) in commands {
+        tree.end(WAIT);
     }
 }
 

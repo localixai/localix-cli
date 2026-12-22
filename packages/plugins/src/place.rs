@@ -36,7 +36,7 @@ pub(crate) fn inside(root: &Path, path: &Path) -> Option<PathBuf> {
 
 /// `path` with every link resolved; what does not exist is folded as written (`..` included).
 fn resolved(path: &Path) -> PathBuf {
-    if let Ok(real) = std::fs::canonicalize(path) {
+    if let Ok(real) = dunce::canonicalize(path) {
         return real;
     }
     let lexical = folded(path);
@@ -47,7 +47,7 @@ fn resolved(path: &Path) -> PathBuf {
             rest.push(name.to_os_string());
         }
         existing = parent;
-        if let Ok(real) = std::fs::canonicalize(existing) {
+        if let Ok(real) = dunce::canonicalize(existing) {
             return rest.iter().rev().fold(real, |path, name| path.join(name));
         }
     }

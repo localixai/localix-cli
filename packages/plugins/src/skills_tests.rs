@@ -10,7 +10,8 @@ fn skills_of(files: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
     }
     let mut reported = vec![];
     let skills = read(&root, &mut |path: &Path, _: String| {
-        reported.push(path.strip_prefix(&root).unwrap().display().to_string());
+        let path = path.strip_prefix(&root).unwrap().display().to_string();
+        reported.push(path.replace(std::path::MAIN_SEPARATOR, "/"));
     });
     (
         skills.into_iter().map(|skill| skill.name).collect(),

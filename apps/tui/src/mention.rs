@@ -150,7 +150,11 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
         if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             walk(root, &path, out);
         } else if let Ok(relative) = path.strip_prefix(root) {
-            out.push(relative.to_string_lossy().to_string());
+            let relative = relative.to_string_lossy();
+            out.push(match cfg!(windows) {
+                true => relative.replace('\\', "/"),
+                false => relative.into_owned(),
+            });
         }
     }
 }

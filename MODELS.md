@@ -11,7 +11,7 @@ model facts.
 
 | | Lab model | Provider model |
 |---|---|---|
-| Path | `models/<lab>/<model>.toml` | `providers/<provider>/models/<model>.toml` (a `/` in the id is a folder) |
+| Path | `models/<lab>/<model>.toml` | `providers/<provider>/models/<model>.toml` (a `/` in the id is a folder; in `data/` a `:` is `%3A`, since Windows takes no such name) |
 | Holds | facts true on every host: `name`, `description`, `family`, `open_weights`, `knowledge`, `release_date`, `[modalities]`, `[capabilities]` (`tools`, `reasoning.supported`, `temperature`…), `[limit]` | how one host serves it: reasoning controls, `cache`, `structured_output`, `system_updates`, `effort_updates`, `service_tier`, `[cost.*]`, `status`, `[api.*]`, and only real overrides |
 | Identity | the file path (never an `id` field) | the file path; `base_model = "<lab>/<model>"` names the lab file |
 

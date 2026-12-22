@@ -34,7 +34,10 @@ fn watched(command: &str, dir: &std::path::Path, needs: Needs) -> String {
         Needs::Open => "  (outside the sandbox)",
         Needs::Sandbox => "",
     };
-    format!("monitor: {command}  (in {}){outside}", dir.display())
+    format!(
+        "monitor: {command}  (in {}){outside}",
+        tools::workspace::written(dir)
+    )
 }
 
 impl<'scope, 'env> JobsTool<'scope, 'env> {

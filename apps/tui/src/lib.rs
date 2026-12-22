@@ -90,6 +90,8 @@ pub struct Start<'a> {
 
 /// Takes the terminal, connects to the server and starts drawing.
 pub fn start(start: Start) -> io::Result<Running> {
+    #[cfg(windows)]
+    terminal::prepare()?;
     let (width, height) = crossterm::terminal::size()?;
     terminal::on_signals(start.quit_now);
     crossterm::terminal::enable_raw_mode()?;

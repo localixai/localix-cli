@@ -7,6 +7,33 @@ use std::process::Command;
 use crate::mcp::config::{Plugged, Variable};
 use crate::workspace::Workspace;
 
+/// The person's own variables every server is given.
+#[cfg(unix)]
+const BASE: &[&str] = &[
+    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE",
+];
+/// On Windows those a program needs to start and to find the person's folders.
+#[cfg(windows)]
+const BASE: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USERNAME",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROCESSOR_ARCHITECTURE",
+    "PATHEXT",
+    "COMSPEC",
+    "SYSTEMDRIVE",
+    "SYSTEMROOT",
+    "TEMP",
+    "TMP",
+];
+
 /// `command`'s environment for a server configured with `env` (and run for `plugin`, when it is
 /// one's), cleared first, `hidden` names left out.
 pub(super) fn give(
@@ -20,9 +47,7 @@ pub(super) fn give(
     // Never inherit the editor or model's credentials. Do not let the supplied environment
     // change how the launcher/sandbox itself starts.
     command.env_clear();
-    for name in [
-        "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE",
-    ] {
+    for name in BASE.iter().copied() {
         let value = match workspace.env() {
             Some(vars) => vars
                 .iter()
@@ -36,6 +61,13 @@ pub(super) fn give(
     }
     if let Some(scratch) = scratch {
         command.env("TMPDIR", scratch);
+    }
+    // The shell only launches: Git's bash would rewrite an argument that reads as a path of its own
+    // (`cmd /c npx` as `cmd C:/ npx`).
+    if cfg!(windows) {
+        command
+            .env("MSYS_NO_PATHCONV", "1")
+            .env("MSYS2_ARG_CONV_EXCL", "*");
     }
     // A plugin's `env` is the person's installed configuration and overlays the base whole
     // (§9.1); an editor's may not reach the launcher or the model's credentials.

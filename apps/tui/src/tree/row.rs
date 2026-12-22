@@ -137,7 +137,7 @@ pub(super) fn row(row: Row, names: usize, width: usize) -> Line<'static> {
     let pointer = match row.pointer {
         Pointer::None => Span::raw(""),
         Pointer::Kept => Span::raw("  "),
-        Pointer::Here => Span::styled("❯ ", style::code()),
+        Pointer::Here => Span::styled(style::POINTER, style::code()),
     };
     let name_style = match row.weight {
         Weight::Shown => style::bold(),

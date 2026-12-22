@@ -93,6 +93,7 @@ fn of_many_matches_the_closest_are_offered_in_order() {
     assert_eq!(Files::with(list).matching("note"), closest);
 }
 
+#[cfg(unix)]
 #[test]
 fn outside_git_a_linked_folder_is_one_entry_not_walked_into() {
     let dir = crate::test_support::Scratch::new();

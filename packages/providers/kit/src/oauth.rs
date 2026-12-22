@@ -63,8 +63,20 @@ pub fn claims(token: &str) -> Option<Value> {
 pub fn open(address: &str) {
     #[cfg(target_os = "macos")]
     opened("open", address);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     opened("xdg-open", address);
+    #[cfg(windows)]
+    opened(address);
+}
+
+/// Hand `address` to Windows' own opener, which gives it to the default browser and ends; it takes
+/// the address as one argument, with no shell to read the `&` in it.
+#[cfg(windows)]
+fn opened(address: &str) {
+    let opener = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", address])
+        .spawn();
+    let _ = opener.and_then(|mut child| child.wait());
 }
 
 /// Hand `address` to the opener `program`, started in the background of a shell that ends at
@@ -72,6 +84,7 @@ pub fn open(address: &str) {
 /// is known), and the sign-in waits for the callback meanwhile. The shell is waited for, so a
 /// long session keeps no zombie; the opener, left to the system, is reaped by it.
 /// Its streams go nowhere: a browser's messages never reach the terminal llx draws in.
+#[cfg(unix)]
 fn opened(program: &str, address: &str) {
     use std::process::{Command, Stdio};
     let command = Command::new("sh")

@@ -21,6 +21,7 @@ use ::plugins::answer::Answer;
 use ::plugins::input::Common;
 use ::plugins::{Event, Plugin, Transport};
 use serde_json::Value;
+use tools::workspace::written;
 
 /// The plugins of the run.
 pub(crate) struct Plugins {
@@ -90,7 +91,7 @@ impl Plugins {
             .find(|skill| skill.name == name)?;
         let asked = format!(
             "Use the skill {name}: read {} with bash and follow it.",
-            skill.path.display()
+            written(&skill.path)
         );
         Some(match rest.trim() {
             "" => asked,
@@ -152,7 +153,7 @@ impl Plugins {
         let lines: Vec<String> = (self.list.iter().flat_map(|plugin| &plugin.skills))
             .map(|skill| {
                 let description = skill.description.split_whitespace().collect::<Vec<_>>();
-                let path = skill.path.display();
+                let path = written(&skill.path);
                 format!("- {}: {} ({path})", skill.name, description.join(" "))
             })
             .collect();
@@ -334,7 +335,7 @@ fn load(dirs: &[PathBuf]) -> Plugins {
 /// The plugin folders `settings` name under `plugins`, `~/` taken as the home and a relative one
 /// as inside `beside`, the settings' own folder: never the repository's, where llx runs (G2).
 fn from_settings(settings: &crate::settings::Settings, beside: &Path) -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = tools::home();
     let named = settings.get("plugins").and_then(Value::as_array);
     (named.into_iter().flatten())
         .filter_map(Value::as_str)

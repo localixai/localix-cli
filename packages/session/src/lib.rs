@@ -4,6 +4,7 @@
 // S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
 #![forbid(unsafe_code)]
 
+pub mod held;
 mod journal;
 
 use std::path::PathBuf;

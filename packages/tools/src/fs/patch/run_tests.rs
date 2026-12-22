@@ -327,6 +327,7 @@ fn a_file_changed_while_the_gate_waited_is_not_overwritten() {
     assert_eq!(read(&dir, "a.txt"), "someone else\n");
 }
 
+#[cfg(unix)]
 #[expect(
     clippy::disallowed_methods,
     reason = "a test's fixture: the command ends by itself"
@@ -391,6 +392,7 @@ fn a_move_to_the_same_place_is_an_update() {
     assert_eq!(read(&dir, "a.txt"), "y\n");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_write_that_fails_puts_back_every_file_written_before_it() {
     use std::os::unix::fs::PermissionsExt;
@@ -460,6 +462,7 @@ fn a_change_inside_a_nested_repositorys_git_must_leave_the_sandbox_too() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn deleting_a_symbolic_link_removes_the_link_and_keeps_what_it_points_at() {
     let dir = Scratch::new();
@@ -492,6 +495,7 @@ fn deleting_a_symbolic_link_removes_the_link_and_keeps_what_it_points_at() {
 
 /// The tool's own way to rewrite a file, `Delete File` then `Add File`, read hunk by hunk as a
 /// shell's `rm` then a write would: the link goes, and a file of its own takes its place.
+#[cfg(unix)]
 #[test]
 fn a_file_added_where_a_patch_deleted_a_link_takes_the_links_place() {
     let dir = Scratch::new();
@@ -513,6 +517,7 @@ fn a_file_added_where_a_patch_deleted_a_link_takes_the_links_place() {
     assert_eq!(read(&dir, "real.txt"), "kept\n");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_a_patch_replaced_is_put_back_when_a_later_write_fails() {
     use std::os::unix::fs::PermissionsExt;
@@ -533,6 +538,7 @@ fn a_link_a_patch_replaced_is_put_back_when_a_later_write_fails() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_where_the_app_keeps_its_own_files_is_not_deleted() {
     let dir = Scratch::new();
@@ -577,6 +583,7 @@ impl Gate for Questions {
 
 /// The link goes and what it points at stays as it was, as with `mv`, but the new name is a file
 /// of its own, with what the hunks make of the content read through the link.
+#[cfg(unix)]
 #[test]
 fn moving_a_symbolic_link_moves_the_link_and_keeps_what_it_points_at() {
     let dir = Scratch::new();
@@ -612,6 +619,7 @@ fn moving_a_symbolic_link_moves_the_link_and_keeps_what_it_points_at() {
 
 /// As an editor takes it: with no move, or a move to its own name or to the file it points at,
 /// a link stays, and the change lands on its target.
+#[cfg(unix)]
 #[test]
 fn an_update_through_a_symbolic_link_that_stays_edits_what_it_points_at() {
     let dir = Scratch::new();
@@ -645,6 +653,7 @@ fn an_update_through_a_symbolic_link_that_stays_edits_what_it_points_at() {
 
 /// The new file would hold what the link's target was: the move waits for the model to read it
 /// again.
+#[cfg(unix)]
 #[test]
 fn a_link_whose_target_changed_while_the_gate_waited_is_not_moved() {
     let dir = Scratch::new();
@@ -667,6 +676,7 @@ fn a_link_whose_target_changed_while_the_gate_waited_is_not_moved() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_a_patch_moved_is_put_back_when_a_later_write_fails() {
     use std::os::unix::fs::PermissionsExt;
@@ -693,6 +703,7 @@ fn a_link_a_patch_moved_is_put_back_when_a_later_write_fails() {
 
 /// Nothing outside the workspace changes when a link to a file there is moved: its content is
 /// read as any file may be, but none of the app's own.
+#[cfg(unix)]
 #[test]
 fn a_link_out_of_the_workspace_is_moved_and_one_to_the_apps_own_files_is_not() {
     let dir = Scratch::new();

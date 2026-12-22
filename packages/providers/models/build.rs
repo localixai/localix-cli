@@ -88,7 +88,7 @@ fn resolve(mut own: Map<String, Value>, provider: &Map<String, Value>, labs: &Pa
     let omit = own.remove("base_model_omit");
     let mut model = match base.as_ref().and_then(Value::as_str) {
         Some(base) => {
-            let path = labs.join(format!("{base}.toml"));
+            let path = labs.join(format!("{}.toml", base.replace(':', "%3A")));
             let mut lab = read(&path);
             lab.remove("schema");
             for key in NOT_INHERITED {
@@ -229,7 +229,8 @@ fn entries(dir: &Path) -> Vec<(String, std::path::PathBuf)> {
     out
 }
 
-/// Every TOML file under `dir`, its id the path from `base` without `.toml`.
+/// Every TOML file under `dir`, its id the path from `base` without `.toml`: its folders apart by
+/// `/` on every system, its `:` written `%3A` in the name, as Windows takes no such file.
 fn files(base: &Path, dir: &Path) -> Vec<(String, std::path::PathBuf)> {
     let mut out = vec![];
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -238,7 +239,8 @@ fn files(base: &Path, dir: &Path) -> Vec<(String, std::path::PathBuf)> {
             out.extend(files(base, &path));
         } else if path.extension().is_some_and(|ext| ext == "toml") {
             let id = path.strip_prefix(base).unwrap().with_extension("");
-            out.push((id.to_string_lossy().into_owned(), path));
+            let parts: Vec<_> = id.iter().map(|part| part.to_string_lossy()).collect();
+            out.push((parts.join("/").replace("%3A", ":"), path));
         }
     }
     out.sort();

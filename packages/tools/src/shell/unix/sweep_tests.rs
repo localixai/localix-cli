@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Stdio};
 
 use super::*;
-use crate::shell::process;
+use crate::shell::{self, Tracked};
 
 /// Whether `pid` is gone within two seconds (a killed orphan is reaped by init).
 #[expect(
@@ -31,18 +31,15 @@ fn group(pid: libc::pid_t) -> libc::pid_t {
 
 /// `command` in a shell that leads a session of its own, as `bash` runs it; the pid it prints
 /// first.
-fn spawn(command: &str) -> (Child, libc::pid_t) {
-    let mut child = process::shell(command)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+fn spawn(command: &str) -> (Child, libc::pid_t, Tracked) {
+    let mut command = shell::shell(command).unwrap();
+    command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let (mut child, listed) = shell::spawn(command.stderr(Stdio::null())).unwrap();
     let mut line = String::new();
     BufReader::new(child.stdout.as_mut().unwrap())
         .read_line(&mut line)
         .unwrap();
-    (child, line.trim().parse().unwrap())
+    (child, line.trim().parse().unwrap(), listed)
 }
 
 #[test]
@@ -55,7 +52,7 @@ fn no_session_is_swept_for_init_or_nothing() {
 fn the_sweep_kills_the_members_and_spares_the_leader() {
     // The shell reaps the sleep it started once the sweep kills it (a killed child nobody waits
     // for stays a zombie of the session), then waits on its stdin: it outlives the sweep.
-    let (mut shell, sleep) = spawn("sleep 300 & echo $!; wait; read line");
+    let (mut shell, sleep, _listed) = spawn("sleep 300 & echo $!; wait; read line");
     let leader = shell.id().cast_signed();
     assert!(end(leader, Duration::from_secs(2)));
     assert!(gone(sleep), "the sleep still runs");
@@ -67,12 +64,12 @@ fn the_sweep_kills_the_members_and_spares_the_leader() {
 #[test]
 fn a_job_in_a_group_of_its_own_dies_with_its_command() {
     // `set -m`: job control, so the sleep gets a group of its own, as in an interactive shell.
-    let (mut shell, sleep) = spawn("set -m; sleep 300 & echo $!; wait");
+    let (mut shell, sleep, _listed) = spawn("set -m; sleep 300 & echo $!; wait");
     let leader = shell.id().cast_signed();
     if group(sleep) == leader {
         eprintln!("this sh has no job control without a terminal: the group kill alone covers it");
     }
-    assert!(process::kill(&mut shell), "the kill was not complete");
+    assert!(shell::kill(&mut shell), "the kill was not complete");
     assert!(gone(sleep), "the job outlived its command");
 }
 
@@ -80,7 +77,7 @@ fn a_job_in_a_group_of_its_own_dies_with_its_command() {
 /// against it; the listing is: this process and a child it just started are both in it.
 #[test]
 fn the_listing_holds_this_process_and_its_child() {
-    let (mut shell, _) = spawn("echo $$; read line");
+    let (mut shell, _, _listed) = spawn("echo $$; read line");
     let child = shell.id().cast_signed();
     let mut listed = vec![];
     each_pid(|pid| listed.push(pid));

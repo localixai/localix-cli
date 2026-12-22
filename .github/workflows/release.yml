@@ -53,6 +53,11 @@ jobs:
       fail-fast: true
       matrix:
         os: [macos-latest, ubuntu-latest, ubuntu-24.04-arm]
+        checks: ["clippy,test"]
+        # Most of the tests drive a POSIX system: Windows has a check of its own.
+        include:
+          - os: windows-latest
+            checks: windows
     runs-on: ${{ (matrix.os == 'ubuntu-latest') && fromJSON('["self-hosted", "Linux", "X64"]') || matrix.os }}
     timeout-minutes: 30
     steps:
@@ -63,7 +68,8 @@ jobs:
         with:
           toolchain: stable
           components: clippy
-      - run: scripts/check --only clippy,test
+      - run: scripts/check --only ${{ matrix.checks }}
+        shell: bash
 
   build:
     name: build (${{ matrix.name }})
@@ -87,6 +93,11 @@ jobs:
             os: ubuntu-22.04-arm
             targets: aarch64-unknown-linux-gnu
             smoke: target/aarch64-unknown-linux-gnu/release/llx
+          # x86_64 runner; aarch64 is cross-built with the same Visual Studio, and not run here.
+          - name: windows
+            os: windows-latest
+            targets: x86_64-pc-windows-msvc aarch64-pc-windows-msvc
+            smoke: target/x86_64-pc-windows-msvc/release/llx.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -110,6 +121,13 @@ jobs:
             mkdir "$unpacked"
             tar -xzf "dist/localix-cli-${{ matrix.targets }}.tar.gz" -C "$unpacked" llx
             docker run --rm --network none -v "$unpacked:/unpacked:ro" ubuntu:22.04 /unpacked/llx --version
+          fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            # The archive, as a user unpacks it, answers an editor.
+            mkdir unpacked
+            tar -xzf dist/localix-cli-x86_64-pc-windows-msvc.tar.gz -C unpacked llx.exe
+            echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}' |
+              unpacked/llx.exe acp | grep '"agentInfo"'
           fi
           if [ "$RUNNER_OS" = macOS ]; then
             # The universal download runs as it was packaged and holds both architectures.

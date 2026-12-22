@@ -132,6 +132,9 @@ pub(crate) fn describe(mode: &Mode, terminal: bool, asks: bool) -> String {
         text.push_str(&said);
     }
     match mode.reach() {
+        reach @ (Reach::ReadOnly | Reach::Workspace) if !tools::shell::confines() => {
+            text.push_str(unconfined(reach, terminal));
+        }
         Reach::ReadOnly => {
             text.push_str(
                 " Commands run without asking, in a sandbox: they read every file, but writing a \
@@ -175,6 +178,29 @@ pub(crate) fn describe(mode: &Mode, terminal: bool, asks: bool) -> String {
         );
     }
     text
+}
+
+/// What a mode that runs commands in the sandbox comes to where the system has none (B3): said as it
+/// is, never as a sandbox that is not there.
+fn unconfined(reach: Reach, terminal: bool) -> &'static str {
+    match (reach, terminal) {
+        (Reach::ReadOnly, _) => {
+            " This system has no sandbox to keep a command reading only, so every command is \
+             refused, and no file changes."
+        }
+        (Reach::Workspace, true) => {
+            " This system has no sandbox: each command is asked of the person, and runs as it is \
+             once they allow it; they may refuse it, and a refusal says why. Files inside the \
+             workspace change without asking, but not inside its .git."
+        }
+        (Reach::Workspace, false) => {
+            " This system has no sandbox: a command no rule allows is refused, as no one is at a \
+             terminal to approve it. Files inside the workspace change without asking, but not \
+             inside its .git."
+        }
+        // It promises no sandbox.
+        (Reach::Anything, _) => "",
+    }
 }
 
 /// The note that tells the model the mode changed mid-session.

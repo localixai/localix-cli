@@ -277,7 +277,7 @@ fn list(params: Value) -> rpc::Result {
         return Err(Error::params("Invalid session list cursor"));
     }
     let cwd = match cwd {
-        Some(path) if path.is_absolute() => Some(path.canonicalize().unwrap_or(path)),
+        Some(path) if path.is_absolute() => Some(dunce::canonicalize(&path).unwrap_or(path)),
         Some(_) => return Err(Error::params("cwd must be an absolute path")),
         None => None,
     };

@@ -44,6 +44,7 @@ core="-p agent -p anthropic -p contracts -p local -p localix-cli -p models -p op
 expect "a core crate: it and every dependent, tested" "" "fmt
 clippy $core
 test $core
+windows
 mcp
 secrets" packages/contracts/src/tool.rs
 
@@ -55,32 +56,38 @@ secrets" packages/contracts/src/tool.rs
 expect "the app: itself; its tests hold the rules" "" "fmt
 clippy -p localix-cli
 test -p localix-cli
+windows
 secrets" apps/cli/src/main.rs
 
 expect "the server: itself and the binary, which composes it" "" "fmt
 clippy -p localix-cli -p server
 test -p localix-cli -p server
+windows
 secrets" apps/server/src/commands.rs
 
 expect "the interface: itself and the binary, which composes it" "" "fmt
 clippy -p localix-cli -p tui
 test -p localix-cli -p tui
+windows
 secrets" apps/tui/src/app.rs
 
 expect "a leaf crate: it and its dependents" "" "fmt
 clippy -p localix-cli -p queue -p server
 test -p localix-cli -p queue -p server
+windows
 secrets" packages/queue/src/lib.rs
 
 expect "a file a crate includes is the crate's (and Markdown has links)" "" "fmt
 clippy -p agent -p localix-cli -p server
 test -p agent -p localix-cli -p server
+windows
 mdlinks
 secrets" packages/agent/src/prompt.md
 
 expect "the lock: the whole workspace, and the binary's size" "" "fmt
 clippy --workspace
 test --workspace
+windows
 size
 mcp
 secrets" Cargo.lock
@@ -93,6 +100,7 @@ secrets" clippy.toml
 expect "a crate's manifest: its crates, and the size" "" "fmt
 clippy -p localix-cli -p server -p tools
 test -p localix-cli -p server -p tools
+windows
 size
 mcp
 secrets" packages/tools/Cargo.toml
@@ -161,6 +169,7 @@ secrets" .claude-plugin/marketplace.json
 expect "a file gone: its crate, and the links that may name it" "" "fmt
 clippy -p localix-cli -p server -p tools
 test -p localix-cli -p server -p tools
+windows
 mcp
 mdlinks
 secrets" packages/tools/src/no-such-file.rs
@@ -170,6 +179,7 @@ expect "nothing changed: nothing to check" "" ""
 expect "every check: the workspace, the rules inside its tests" --all "fmt
 clippy --workspace
 test --workspace
+windows
 size
 mcp
 site
@@ -192,6 +202,7 @@ secrets" conformance/mcp/2025-11-25.failing
 expect "the suite's client, an example of the server's" "" "fmt
 clippy -p localix-cli -p server
 test -p localix-cli -p server
+windows
 mcp
 secrets" apps/server/examples/mcp_conformance.rs
 
@@ -201,6 +212,7 @@ secrets" LICENSE
 
 expect "only the checks named, in the one order" "--only test,fmt" "fmt
 test --workspace"
+windows
 
 # The same paths in another order, or repeated, give the same plan.
 one=$(plan_for "" README.md apps/cli/src/main.rs docs/ci.md)

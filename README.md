@@ -21,7 +21,7 @@
   <a href="https://github.com/localixai/localix-cli/releases/latest"><img src="https://img.shields.io/github/v/release/localixai/localix-cli?color=black&label=release" alt="Latest release"></a>
   <a href="https://github.com/localixai/localix-cli/stargazers"><img src="https://img.shields.io/github/stars/localixai/localix-cli?color=black&label=stars" alt="GitHub stars"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-black" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux-black" alt="macOS and Linux">
+  <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-black" alt="macOS, Linux and Windows">
 </p>
 
 <p align="center">
@@ -66,7 +66,7 @@ These are seven agents out of many: at least one smaller one, not in the table, 
 curl -fsSL https://llx.sh/install | sh
 ```
 
-Or with npm (Node 18+): `npm i -g @localix-ai/llx` (or try via `npx @localix-ai/llx`). Update with `llx --update` or `npm i -g @localix-ai/llx@latest`. More ways (mise, cargo-binstall, cargo, Docker): [Installing llx](docs/install.md).
+Or with npm (Node 18+): `npm i -g @localix-ai/llx` (or try via `npx @localix-ai/llx`). Update with `llx --update` or `npm i -g @localix-ai/llx@latest`. On Windows (from the release after 0.13.0 on), unpack `llx.exe` from the [latest release](https://github.com/localixai/localix-cli/releases/latest) next to [Git for Windows](https://gitforwindows.org), whose bash runs its commands ([Windows](docs/install.md#windows)). More ways (mise, cargo-binstall, cargo, Docker): [Installing llx](docs/install.md).
 
 **2. Run and sign in:**
 
@@ -82,7 +82,7 @@ llx is a model in a loop over five tools: `bash`, `apply_patch`, `ask`, `agents`
 
 - **Fast and small.** One Rust binary, 2 MB compressed, with no runtime to install. Each agent it starts is a thread of the same process and adds about 1 MB ([measured](#what-each-more-agent-costs)).
 - **Built from the ground up.** The core pieces run on Rust libraries built specifically for agents: [flowdown](https://github.com/localixai/flowdown) streams Markdown and terminal widgets with zero parser dependencies, [flowschema](https://github.com/localixai/flowschema) validates JSON Schema without allocating, and [flowapi](https://github.com/localixai/flowapi) generates typed ACP and MCP schemas. CI fails if the release binary or startup budget grows past its limit.
-- **Sandboxed by default.** Commands run in the OS sandbox with no network. On macOS they write only inside the project (never `.git`); on Linux commands only read while file changes go through patches. Anything outside asks first ([modes and trust](docs/modes.md)).
+- **Sandboxed by default.** Commands run in the OS sandbox with no network. On macOS they write only inside the project (never `.git`); on Linux commands only read while file changes go through patches; on Windows, which has no sandbox for them, each command asks first. Anything outside asks first ([modes and trust](docs/modes.md)).
 - **Models from `models.dev` + local servers.** Use a ChatGPT sign-in, OpenRouter, your own key for compatible `models.dev` providers, or Ollama / LM Studio / `llama-server` ([models](MODELS.md)).
 - **Made for CI.** The same binary reviews pull and merge requests, answers `@llx` in a thread, returns JSON Schema output with CI exit codes, and strips your model key from every command it runs ([in CI](#in-ci-and-code-review)).
 
@@ -159,7 +159,7 @@ An agent llx starts is a thread of the same process. A stand-in model told `llx 
 ## When not to use llx
 
 - You want one polished desktop/IDE ecosystem with built-in browser/computer control: larger agents ship more tooling out of the box.
-- You need Windows support: llx currently targets macOS and Linux.
+- You want a sandbox on Windows: there is none llx can use there, so it asks about each command instead of confining it.
 - You want zero third-party routing when an OpenRouter key is set: `llx decide` and `--reasoning auto` call `~typesafe/jev-latest` on OpenRouter (pass `--no-advice` or set `LLX_NO_ADVICE=1` to skip advice).
 
 ## Documentation

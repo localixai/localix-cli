@@ -149,7 +149,7 @@ impl Search {
         let mut out = vec![Line::from(vec![
             Span::raw("  Search: "),
             Span::styled(printable(&self.query), style::bold()),
-            Span::raw("▏  "),
+            Span::raw(format!("{}  ", style::CARET)),
             Span::styled(count, style::dim()),
         ])];
         out.push(Line::default());

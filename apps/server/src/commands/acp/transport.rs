@@ -1,8 +1,6 @@
 //! Stdio framing and one ordered mailbox for the connection. A slow peer cannot grow it forever.
 
-use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::fd::{AsFd, AsRawFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
@@ -12,6 +10,7 @@ use protocol::ToClient;
 use serde_json::Value;
 
 use super::rpc::{self, Incoming};
+use super::stdin::{self, Stdin};
 use crate::error::Failure;
 
 /// Enough for a prompt carrying an inline picture, but not an unbounded line from the peer.
@@ -54,16 +53,15 @@ pub(super) struct Pipe {
 
 impl Pipe {
     pub(super) fn open() -> io::Result<Self> {
-        let stdin = File::from(io::stdin().as_fd().try_clone_to_owned()?);
         let (send, inbox) = sync_channel(MAILBOX);
         let (seen, receipt) = sync_channel(1);
         let input = send.clone();
         let stop = Arc::new(AtomicBool::new(false));
-        let done = Arc::clone(&stop);
+        let stdin = Stdin::open(Arc::clone(&stop))?;
         let reader = thread::Builder::new()
             .name("llx-acp-stdin".into())
             .spawn(move || {
-                let result = read(PipeRead { stdin, done }, &input, &receipt);
+                let result = read(stdin, &input, &receipt);
                 let _ = input.send(Input::Eof(result));
             })?;
         let mail = Mail {
@@ -117,12 +115,13 @@ impl Drop for Pipe {
         drop(self.inbox.take());
         drop(self.seen.take());
         if let Some(reader) = self.reader.take() {
+            stdin::wake(&reader);
             let _ = reader.join();
         }
     }
 }
 
-fn read(stdin: PipeRead, send: &SyncSender<Input>, receipt: &Receiver<()>) -> io::Result<()> {
+fn read(stdin: Stdin, send: &SyncSender<Input>, receipt: &Receiver<()>) -> io::Result<()> {
     let mut input = BufReader::new(stdin);
     let mut line = Vec::new();
     loop {
@@ -139,34 +138,5 @@ fn read(stdin: PipeRead, send: &SyncSender<Input>, receipt: &Receiver<()>) -> io
         if send.send(Input::Wire(rpc::decode(&line))).is_err() || receipt.recv().is_err() {
             return Ok(());
         }
-    }
-}
-
-struct PipeRead {
-    stdin: File,
-    done: Arc<AtomicBool>,
-}
-
-impl Read for PipeRead {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let mut fd = libc::pollfd {
-            fd: self.stdin.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        while !self.done.load(Ordering::Acquire) {
-            // SAFETY: fd holds one live descriptor; poll only reads and updates that entry.
-            let ready = unsafe { libc::poll(&raw mut fd, 1, 200) };
-            if ready > 0 {
-                return self.stdin.read(buf);
-            }
-            if ready < 0 {
-                let error = io::Error::last_os_error();
-                if error.kind() != io::ErrorKind::Interrupted {
-                    return Err(error);
-                }
-            }
-        }
-        Ok(0)
     }
 }

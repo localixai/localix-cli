@@ -51,8 +51,11 @@ impl Select {
             if !self.direct {
                 out.push(Line::default());
             }
-            let (rows, (row, column)) =
-                composer.render(&Span::styled("  ❯ ", style::bold()), "Type here", width);
+            let (rows, (row, column)) = composer.render(
+                &Span::styled(format!("  {}", style::POINTER), style::bold()),
+                "Type here",
+                width,
+            );
             cursor = Some((out.len() + row, column));
             out.extend(rows);
         }
@@ -76,7 +79,7 @@ impl Select {
         };
         let marked = at == self.at;
         let mark = if marked {
-            Span::styled("❯ ", style::bold())
+            Span::styled(style::POINTER, style::bold())
         } else {
             Span::raw("  ")
         };
@@ -86,7 +89,7 @@ impl Select {
             Default::default()
         };
         let check = match (self.multiple, self.checked.get(at)) {
-            (true, Some(true)) => "[✔] ",
+            (true, Some(true)) => style::CHECKED,
             (true, Some(false)) if !choice.types => "[ ] ",
             _ => "",
         };

@@ -63,14 +63,14 @@ fn latest() -> Result<Option<String>, String> {
 }
 
 fn directory(exe: &Path, dir: &Path) -> Option<PathBuf> {
-    let dir = dir.canonicalize().ok()?;
+    let dir = dunce::canonicalize(dir).ok()?;
     let installed = dir.join("llx");
     // Never replace the binary behind a symlink managed by another installer.
     (installed == exe && installed.symlink_metadata().ok()?.is_file()).then_some(dir)
 }
 
 fn install_dir() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let exe = dunce::canonicalize(std::env::current_exe().ok()?).ok()?;
     let dir = std::env::var_os("LLX_INSTALL_DIR")
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
@@ -88,7 +88,8 @@ pub(super) fn install() -> Result<i32, Failure> {
         return Ok(exit::OK);
     };
     error::note(&format!("Updating llx to {tag}…\n"));
-    let mut command = tools::shell::shell(SCRIPT);
+    let mut command = tools::shell::shell(SCRIPT)
+        .map_err(|why| Failure::Environment(format!("could not start the installer: {why}")))?;
     command.env("LLX_VERSION", tag).env("LLX_INSTALL_DIR", dir);
     let output = tools::shell::query(command, Duration::from_secs(120)).map_err(|why| {
         Failure::Environment(format!(

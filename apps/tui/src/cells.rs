@@ -23,7 +23,7 @@ use crate::printable::printable;
 
 /// What the person typed.
 pub(crate) fn user(text: &str, width: usize) -> Vec<Line<'static>> {
-    let first = Line::from(Span::styled("❯ ", style::bold()));
+    let first = Line::from(Span::styled(style::POINTER, style::bold()));
     let rest = Line::default();
     text.trim()
         .lines()

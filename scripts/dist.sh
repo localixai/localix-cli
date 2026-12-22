@@ -7,9 +7,10 @@
 #   scripts/dist.sh x86_64-unknown-linux-gnu   # just these
 #
 # Host targets: macOS builds aarch64 and x86_64, and joins them into universal-apple-darwin;
-# Linux builds its own architecture (glibc).
+# Linux builds its own architecture (glibc); Windows (from Git's bash) builds x86_64 and aarch64.
 #
-# Archives: localix-cli-<target>.tar.gz holding llx, README.md and LICENSE at the top level.
+# Archives: localix-cli-<target>.tar.gz holding llx (llx.exe for Windows), README.md and LICENSE at
+# the top level. Windows has had a tar of its own since Windows 10.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -23,6 +24,7 @@ host_targets() {
   case "$(uname -s)" in
     Darwin) echo "aarch64-apple-darwin x86_64-apple-darwin" ;;
     Linux) echo "$(uname -m)-unknown-linux-gnu" ;;
+    MINGW* | MSYS*) echo "x86_64-pc-windows-msvc aarch64-pc-windows-msvc" ;;
     *)
       echo "dist.sh: no release targets for $(uname -s); name them as arguments" >&2
       exit 1
@@ -30,10 +32,11 @@ host_targets() {
   esac
 }
 
-# Prints the SHA-256 of a file as `<hash>  <name>`, with whichever tool the host has.
+# Prints the SHA-256 of a file as `<hash>  <name>`, with whichever tool the host has (on Windows
+# sha256sum marks a binary file with a `*`, which is taken out).
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1"
+    sha256sum "$1" | sed 's/ \*/  /'
   else
     shasum -a 256 "$1"
   fi
@@ -46,11 +49,13 @@ package() {
   name=$1
   binary=$2
   stage=$(mktemp -d)
-  cp "$binary" "$stage/llx"
+  # The binary's own name: llx, or llx.exe.
+  program=$(basename "$binary")
+  cp "$binary" "$stage/$program"
   archive="localix-cli-$name.tar.gz"
   cp README.md LICENSE "$stage/"
   rm -f "$dist/$archive"
-  tar -C "$stage" -czf "$dist/$archive" llx README.md LICENSE
+  tar -C "$stage" -czf "$dist/$archive" "$program" README.md LICENSE
   rm -rf "$stage"
   echo "packaged $archive"
 }
@@ -65,7 +70,10 @@ for target in $targets; do
     rustup target add "$target" >/dev/null
   fi
   cargo build --release --locked --target "$target"
-  package "$target" "$target_dir/$target/release/llx"
+  case "$target" in
+    *-windows-*) package "$target" "$target_dir/$target/release/llx.exe" ;;
+    *) package "$target" "$target_dir/$target/release/llx" ;;
+  esac
 done
 
 # One macOS download for both architectures, when both were built in this run.

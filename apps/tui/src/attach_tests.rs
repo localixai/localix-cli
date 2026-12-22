@@ -10,6 +10,7 @@ fn png() -> Vec<u8> {
     bytes
 }
 
+#[cfg(unix)]
 #[test]
 fn a_dropped_path_is_known_however_the_terminal_writes_it() {
     let dir = Scratch::new();

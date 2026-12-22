@@ -189,7 +189,7 @@ impl App {
                 out.push(Line::from(Span::styled("  Earlier", style::dim())));
             }
             let pointer = match at == list.at {
-                true => Span::styled("❯ ", style::bold()),
+                true => Span::styled(style::POINTER, style::bold()),
                 false => Span::raw("  "),
             };
             let mut spans = vec![pointer];

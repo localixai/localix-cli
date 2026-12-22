@@ -39,6 +39,7 @@ fn the_claims_of_a_token_are_read_without_its_signature() {
 
 /// An opener that runs the browser in the foreground until it is closed, as `xdg-open` does where
 /// no desktop is known: the sign-in must not wait for it, or the callback is never awaited.
+#[cfg(unix)]
 #[test]
 #[expect(
     clippy::disallowed_methods,

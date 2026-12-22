@@ -176,6 +176,12 @@ clap = { version = "4", default-features = false, features = ["std", "derive", "
 getrandom = "0.4"
 # The few unix calls std has no wrapper for.
 libc = "0.2"
+# A path with its links followed, as the rest of Windows takes one: std's own answer there is the
+# system's long form (`\\?\C:\work`), which a shell and most programs refuse as a directory. Elsewhere
+# it is std's `canonicalize` and nothing more. No dependency of its own.
+dunce = "1.0.5"
+# The same few calls on Windows, already in the tree: declarations alone, of what each crate names.
+windows-sys = "0.61.2"
 # The terminal UI: crossterm and ratatui, with only the features it uses.
 crossterm = { version = "0.29", default-features = false, features = ["bracketed-paste", "events"] }
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "scrolling-regions", "unstable-backend-writer"] }

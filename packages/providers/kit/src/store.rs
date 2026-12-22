@@ -1,5 +1,6 @@
-//! Credential files: `<config>/<app slug>/<name>`, readable by the person alone (0600).
-//! What they hold is never printed or logged.
+//! Credential files: `<config>/<app slug>/<name>`, readable by the person alone: on macOS and Linux
+//! by their mode (0600), on Windows by the folder's access list, which the app gives it before any
+//! is saved. What they hold is never printed or logged.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -7,11 +8,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::App;
 
-/// `<config>/<app slug>`: `$XDG_CONFIG_HOME`, else `~/.config`.
+/// `<config>/<app slug>`: `$XDG_CONFIG_HOME`, else `~/.config` (the home being `$USERPROFILE` where
+/// `HOME` is not set: on Windows).
 pub fn dir(app: App) -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    let set = |name| std::env::var_os(name).map(PathBuf::from);
+    let home = || set("HOME").or_else(|| set("USERPROFILE"));
+    let base = set("XDG_CONFIG_HOME").or_else(|| home().map(|home| home.join(".config")))?;
     Some(base.join(app.slug))
 }
 
@@ -50,8 +52,10 @@ pub fn save(path: &Path, text: &str) -> std::io::Result<()> {
     temporary.push(format!(".tmp-{}-{n}", std::process::id()));
     let temporary = path.with_file_name(temporary);
     let mut options = std::fs::OpenOptions::new();
-    // New, so it is created at 0600 whatever a file left behind had.
+    // New, so it is created at 0600 whatever a file left behind had (on Windows, with the folder's
+    // own list).
     options.write(true).create_new(true);
+    #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let written = options
         .open(&temporary)

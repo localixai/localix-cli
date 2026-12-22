@@ -6,6 +6,7 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+#[cfg(unix)]
 #[test]
 fn a_saved_secret_is_readable_by_the_person_alone() {
     let dir = scratch("save");
@@ -23,6 +24,7 @@ fn a_saved_secret_is_readable_by_the_person_alone() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_saved_with_wider_permissions_is_narrowed() {
     use std::os::unix::fs::PermissionsExt;

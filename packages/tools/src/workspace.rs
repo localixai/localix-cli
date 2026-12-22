@@ -23,7 +23,7 @@ impl Workspace {
     /// The workspace at `root`, which must exist.
     pub fn new(root: impl AsRef<Path>) -> io::Result<Self> {
         Ok(Self {
-            root: root.as_ref().canonicalize()?,
+            root: dunce::canonicalize(root)?,
             denied: vec![],
             env: None,
         })
@@ -66,6 +66,12 @@ impl Workspace {
             return Err(ToolError::Failed("the path is empty".into()));
         }
         let wanted = resolve(&self.root, path);
+        if cfg!(windows) && (wanted.components()).any(|part| aliased(part)) {
+            return Err(ToolError::Failed(format!(
+                "{path} is not how the file is named: Windows reads a name with `:` in it, or \
+                 with `.` or a space at its end, as another file's"
+            )));
+        }
         if !self.denied.is_empty() {
             // Where it really is: a symlink to a denied file is denied too.
             self.allowed(&wanted, &real(&wanted))?;
@@ -99,7 +105,7 @@ impl Workspace {
         if self.denied.iter().any(|denied| place.starts_with(denied)) {
             return Err(ToolError::Failed(format!(
                 "{} is off limits to the tools",
-                wanted.display()
+                written(wanted)
             )));
         }
         Ok(())
@@ -110,8 +116,8 @@ impl Workspace {
         if !real.starts_with(&self.root) {
             return Err(ToolError::Failed(format!(
                 "{} is outside the workspace {}: files are changed only inside it",
-                wanted.display(),
-                self.root.display()
+                written(wanted),
+                written(&self.root)
             )));
         }
         Ok(real)
@@ -121,9 +127,29 @@ impl Workspace {
     pub(crate) fn shown(&self, path: &Path) -> String {
         match path.strip_prefix(&self.root) {
             Ok(inside) if inside.as_os_str().is_empty() => ".".into(),
-            Ok(inside) => inside.display().to_string(),
-            Err(_) => path.display().to_string(),
+            Ok(inside) => written(inside),
+            Err(_) => written(path),
         }
+    }
+}
+
+/// `path` as the model reads it and may write it in a command: on Windows with `/`, which its
+/// programs take as they do `\`, and which a shell does not read as an escape.
+pub fn written(path: &Path) -> String {
+    let path = path.display().to_string();
+    match cfg!(windows) {
+        true => slashed(&path),
+        false => path,
+    }
+}
+
+/// A Windows path with `/` between its names, a network one as it is usually written
+/// (`//server/share`), not in the system's own long form (`\\?\UNC\server\share`).
+fn slashed(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    match path.strip_prefix("//?/UNC/") {
+        Some(share) => format!("//{share}"),
+        None => path.strip_prefix("//?/").unwrap_or(&path).to_string(),
     }
 }
 
@@ -132,18 +158,43 @@ impl Workspace {
 /// it, and what a hook is told it is.
 pub fn resolve(root: &Path, path: &str) -> PathBuf {
     let path = path.trim();
-    let given = home(path).unwrap_or_else(|| PathBuf::from(path));
+    let given = match cfg!(windows).then(|| drive(path)).flatten() {
+        Some(path) => PathBuf::from(path),
+        None => home(path).unwrap_or_else(|| PathBuf::from(path)),
+    };
     normal(&root.join(given))
+}
+
+/// `/c/work` as Git's bash prints a path on a Windows drive, as Windows names it: `C:/work`.
+fn drive(path: &str) -> Option<String> {
+    let rest = path.strip_prefix('/')?;
+    let (letter, below) = rest.split_once('/').unwrap_or((rest, ""));
+    let one = letter.len() == 1 && letter.bytes().all(|b| b.is_ascii_alphabetic());
+    one.then(|| format!("{}:/{below}", letter.to_ascii_uppercase()))
+}
+
+/// Whether a name in a path is one Windows reads as another file's: a stream of it (`key::$DATA`),
+/// or its name with dots or spaces the system drops (`.git.`). What a rule, or the check that keeps
+/// `.git` and the app's own files, knows the file by would be passed by.
+fn aliased(part: Component) -> bool {
+    match part {
+        Component::Normal(name) => {
+            let name = name.to_string_lossy();
+            name.contains(':') || name.ends_with(['.', ' '])
+        }
+        Component::Prefix(_) | Component::RootDir | Component::CurDir | Component::ParentDir => {
+            false
+        }
+    }
 }
 
 /// `~` or `~/rest` in the home directory, when it is known.
 fn home(path: &str) -> Option<PathBuf> {
     let rest = path.strip_prefix('~')?;
-    if !(rest.is_empty() || rest.starts_with('/')) {
+    if !(rest.is_empty() || rest.starts_with(std::path::is_separator)) {
         return None;
     }
-    let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join(rest.trim_start_matches('/')))
+    Some(crate::home()?.join(rest.trim_start_matches(std::path::is_separator)))
 }
 
 /// `path` with `.` dropped and each `..` taking off the name before it, without touching the disk.
@@ -169,7 +220,7 @@ pub(crate) fn real(path: &Path) -> PathBuf {
     let mut existing = path.to_path_buf();
     let mut missing = vec![];
     loop {
-        if let Ok(canonical) = existing.canonicalize() {
+        if let Ok(canonical) = dunce::canonicalize(&existing) {
             return missing
                 .iter()
                 .rev()

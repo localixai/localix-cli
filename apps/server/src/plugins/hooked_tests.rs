@@ -22,6 +22,7 @@ fn a_command_has_the_shell_profile_and_an_mcp_call_none() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_patch_lists_each_operation_with_absolute_paths() {
     let patch = "*** Begin Patch\n*** Add File: new.ts\n+new\n*** Update File: old.ts\n\

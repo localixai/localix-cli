@@ -4,7 +4,6 @@
 use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Seek, Write};
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -24,15 +23,12 @@ pub(super) struct Journal {
 
 impl Journal {
     pub(super) fn new(dir: &Path, id: &str, cwd: &Path) -> Result<Self> {
-        let mut file = OpenOptions::new()
-            .read(true)
-            .append(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path(dir, id))
-            .map_err(Error::internal)?;
-        file.try_lock()
-            .map_err(|why| Error::internal(format!("cannot hold ACP session: {why}")))?;
+        let mut options = OpenOptions::new();
+        options.read(true).append(true).create_new(true);
+        // On Windows the person's home folder is theirs already, and what is in it with it.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = held(&mut options, dir, id, Error::internal)?;
         append(&mut file, &json!({"cwd":cwd})).map_err(Error::internal)?;
         Ok(Self {
             file,
@@ -42,21 +38,12 @@ impl Journal {
     }
 
     pub(super) fn open(dir: &Path, id: &str) -> Result<Self> {
-        let mut file = OpenOptions::new()
-            .read(true)
-            .append(true)
-            .open(path(dir, id))
-            .map_err(|why| opening(id, &why))?;
-        file.try_lock()
-            .map_err(|why| Error::internal(format!("cannot hold ACP session: {why}")))?;
+        let mut options = OpenOptions::new();
+        options.read(true).append(true);
+        let mut file = held(&mut options, dir, id, |why| opening(id, &why))?;
         let length = file.metadata().map_err(Error::internal)?.len();
-        if let Some(last) = length.checked_sub(1) {
-            let mut byte = [0];
-            file.read_exact_at(&mut byte, last)
-                .map_err(Error::internal)?;
-            if byte != *b"\n" {
-                file.write_all(b"\n").map_err(Error::internal)?;
-            }
+        if length > 0 && session::held::last(&file).map_err(Error::internal)? != b'\n' {
+            file.write_all(b"\n").map_err(Error::internal)?;
         }
         let mut journal = Self {
             file,
@@ -164,6 +151,19 @@ pub(super) fn list(dir: &Path, filter: Option<&Path>) -> Result {
     sessions.sort_by_key(|(updated, _)| *updated);
     let sessions: Vec<_> = sessions.into_iter().map(|(_, session)| session).collect();
     Ok(json!({"sessions":sessions}))
+}
+
+/// Session `id`'s file, opened as `options` say, for this connection alone (K8); `why` words a
+/// failure to open it.
+fn held(
+    options: &mut OpenOptions,
+    dir: &Path,
+    id: &str,
+    why: impl FnOnce(io::Error) -> Error,
+) -> Result<File> {
+    session::held::open(options, &path(dir, id))
+        .map_err(why)?
+        .ok_or_else(|| Error::internal("cannot hold ACP session: another process has it"))
 }
 
 fn path(dir: &Path, id: &str) -> PathBuf {

@@ -1,26 +1,29 @@
 //! How a command or a file change is approved at the terminal, and nothing once the task is
 //! stopped. Which effects are asked at all is the mode's (`mode::ModeGate`). The question goes to
-//! the terminal itself (`/dev/tty`), so it works while stdin is a pipe, stdout carries JSON and
+//! the terminal itself (`/dev/tty`, Windows' console), so it works while stdin is a pipe, stdout carries JSON and
 //! stderr goes to a file. What the question shows came from the model: its control characters are
 //! escaped, so it reads as what will run.
 
-use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
 use std::sync::Mutex;
 
 use contracts::gate::{Effect, Gate, Verdict};
 
-use crate::interrupt;
 use crate::printable::printable;
 use protocol::Approval;
 
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod windows;
+
+// The terminal itself, as each system opens and reads it.
+#[cfg(unix)]
+use self::unix as os;
+#[cfg(windows)]
+use self::windows as os;
+
 /// Times an unreadable answer is asked again before it counts as no.
 const TRIES: usize = 3;
-/// How often a waiting question checks whether the task was stopped.
-const POLL_MS: libc::c_int = 100;
-/// The same, as `select` takes it.
-const POLL_US: libc::suseconds_t = 100_000;
-
 /// Refuses everything once the person stopped the task, and asks `inner` until then: nothing
 /// more runs after Ctrl-C, not even what was approved while the question was open.
 pub(crate) struct Stoppable<'a> {
@@ -63,7 +66,8 @@ pub(crate) trait Prompter: Send + Sync {
     fn ask(&self, question: &str) -> Option<String>;
 }
 
-/// The controlling terminal, opened for each question so nothing holds it between them.
+/// The terminal this process was started from, opened for each question so nothing holds it between
+/// them.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Tty;
 
@@ -71,121 +75,13 @@ impl Tty {
     /// Whether there is a terminal to ask on. Only the terminal itself counts, not where stdin or
     /// stderr go: a process with none (CI, cron, `nohup`) cannot open it.
     pub(crate) fn available() -> bool {
-        Self::open().is_some()
-    }
-
-    fn open() -> Option<(File, File)> {
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open("/dev/tty")
-            .ok()?;
-        Some((file.try_clone().ok()?, file))
+        os::available()
     }
 }
 
 impl Prompter for Tty {
     fn ask(&self, question: &str) -> Option<String> {
-        let (input, mut output) = Self::open()?;
-        discard_typed_ahead(&input);
-        output.write_all(question.as_bytes()).ok()?;
-        output.flush().ok()?;
-        if !typed(&input, &|| interrupt::PROCESS.stopping()) {
-            return None;
-        }
-        let mut line = String::new();
-        match BufReader::new(input).read_line(&mut line) {
-            Ok(0) | Err(_) => None,
-            Ok(_) => Some(line),
-        }
-    }
-}
-
-/// Drop what was typed before the question was shown (the next task, typed while this one ran):
-/// it must not answer a question the person never saw.
-fn discard_typed_ahead(input: &File) {
-    use std::os::fd::AsRawFd;
-    // SAFETY: tcflush only discards the terminal's pending input; the descriptor is open.
-    unsafe { libc::tcflush(input.as_raw_fd(), libc::TCIFLUSH) };
-}
-
-/// Wait until a line can be read from `input`; false when the task was stopped first. The signal
-/// handler restarts a blocking read (`SA_RESTART`), so a read alone would keep the question open
-/// after Ctrl-C until Enter: waiting in short polls lets the stop end it at once. macOS's `poll`
-/// cannot wait on `/dev/tty` (it answers `POLLNVAL` at once), so there `select` waits instead.
-fn typed(input: &File, stopped: &dyn Fn() -> bool) -> bool {
-    use std::os::fd::AsRawFd;
-    let fd = input.as_raw_fd();
-    let mut polls = true;
-    loop {
-        if stopped() {
-            return false;
-        }
-        let ready = match polls {
-            true => poll_in(fd),
-            false => select_in(fd),
-        };
-        match ready {
-            Readiness::Ready => return true,
-            Readiness::Quiet => {}
-            Readiness::Unsupported => polls = false,
-        }
-    }
-}
-
-/// What one short wait for input found.
-#[derive(Debug, PartialEq, Eq)]
-enum Readiness {
-    /// Input, a hangup or an error: the read that follows says which.
-    Ready,
-    /// Nothing within the wait, or a signal ended it.
-    Quiet,
-    /// This wait cannot be used on the descriptor.
-    Unsupported,
-}
-
-fn poll_in(fd: libc::c_int) -> Readiness {
-    let mut wanted = libc::pollfd {
-        fd,
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    // SAFETY: one valid pollfd, for a descriptor that stays open during the call.
-    let ready = unsafe { libc::poll(&mut wanted, 1, POLL_MS) };
-    if ready > 0 && wanted.revents & libc::POLLNVAL != 0 {
-        return Readiness::Unsupported;
-    }
-    readiness(ready)
-}
-
-fn select_in(fd: libc::c_int) -> Readiness {
-    // A descriptor past what a set holds cannot be waited on: the read blocks.
-    if usize::try_from(fd).map_or(true, |fd| fd >= libc::FD_SETSIZE) {
-        return Readiness::Ready;
-    }
-    let mut timeout = libc::timeval {
-        tv_sec: 0,
-        tv_usec: POLL_US,
-    };
-    // SAFETY: an fd_set is plain bits: all zero is a set.
-    let mut wanted: libc::fd_set = unsafe { std::mem::zeroed() };
-    // SAFETY: FD_ZERO writes only the set, which lives here.
-    unsafe { libc::FD_ZERO(&mut wanted) };
-    // SAFETY: `fd` is below FD_SETSIZE, checked above.
-    unsafe { libc::FD_SET(fd, &mut wanted) };
-    let none = std::ptr::null_mut();
-    // SAFETY: select reads and writes only the set and the timeout, both of which outlive the
-    // call.
-    let ready = unsafe { libc::select(fd + 1, &mut wanted, none, none, &mut timeout) };
-    readiness(ready)
-}
-
-fn readiness(ready: libc::c_int) -> Readiness {
-    let interrupted =
-        ready < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted;
-    match ready != 0 && !interrupted {
-        true => Readiness::Ready,
-        false => Readiness::Quiet,
+        os::ask(question)
     }
 }
 

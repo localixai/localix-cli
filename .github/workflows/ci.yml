@@ -73,6 +73,25 @@ jobs:
         env:
           LLX_CHECK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
 
+  # What Windows is given: the workspace linted there, the tests that run there, and the binary
+  # itself (its version, a task, an editor's session, its stop) with the runner's Git for Windows.
+  # On GitHub's runner always: the project has no Windows machine of its own.
+  windows:
+    name: windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # the stable branch, 2026-12-10
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: scripts/check --only windows
+        shell: bash
+
   # The release binary (ARCHITECTURE.md, Budgets): it fails above 5 MiB and warns above 4 MB
   # (AGENTS.md's goal).
   size:

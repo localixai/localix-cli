@@ -111,7 +111,7 @@ fn read(path: &Path, limit: usize, private: &[PathBuf]) -> Option<Found> {
 /// The text of the file at `path`; `None` when there is none, when it is no file (a device never
 /// ends), or when it is, or a link leads it to, one under `private`.
 fn readable(path: &Path, private: &[PathBuf]) -> Option<String> {
-    let place = path.canonicalize().ok()?;
+    let place = dunce::canonicalize(path).ok()?;
     if !place.is_file() || private.iter().any(|own| place.starts_with(same(own))) {
         return None;
     }
@@ -134,8 +134,7 @@ fn imported(
             .strip_prefix('@')
             .filter(|t| !t.is_empty() && !t.contains(char::is_whitespace));
         let path = target.map(|target| match target.strip_prefix("~/") {
-            Some(rest) => std::env::var_os("HOME")
-                .map_or_else(|| dir.join(target), |h| PathBuf::from(h).join(rest)),
+            Some(rest) => tools::home().map_or_else(|| dir.join(target), |home| home.join(rest)),
             None => dir.join(target),
         });
         match path {
@@ -166,14 +165,14 @@ fn imported(
 
 /// `path` as one file is named however it is reached (`docs/../CLAUDE.md` is `CLAUDE.md`).
 fn same(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// A file's instructions as the agent reads them.
 pub(crate) fn block(tag: &str, found: &Found) -> String {
     format!(
         "<{tag} path=\"{}\">\n{}\n</{tag}>",
-        found.path.display(),
+        tools::workspace::written(&found.path),
         found.text
     )
 }

@@ -9,7 +9,7 @@ use contracts::tool::{ToolError, ToolOutput};
 
 use super::disk::{self, File, load};
 use super::{Chunk, Hunk, NAME, apply, parse};
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, written};
 
 /// One thing the patch does to one file: what the gate is told, and what the report says.
 struct Step {
@@ -137,11 +137,7 @@ fn plan(
             let size = count(String::from_utf8_lossy(&bytes).lines().count());
             let (summary, diff) = match &file.link {
                 Some(target) => (
-                    format!(
-                        "delete the symlink {} (to {})",
-                        file.shown,
-                        target.display()
-                    ),
+                    format!("delete the symlink {} (to {})", file.shown, written(target)),
                     "Deleted, a symlink".to_string(),
                 ),
                 None => (
@@ -213,7 +209,7 @@ fn update(
             format!("D {shown}\nA {dest}"),
             format!(
                 "move the symlink {shown} (to {}) to {dest}{size}",
-                target.display()
+                written(&target)
             ),
         ),
         (Some(dest), None) => (

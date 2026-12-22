@@ -5,7 +5,6 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use contracts::tool::ToolError;
@@ -202,10 +201,11 @@ pub(super) fn write(changed: &[&File]) -> Result<(), ToolError> {
 /// what takes its place is never written through it, and comes back when that cannot be written.
 fn put(file: &File) -> io::Result<()> {
     match (&file.link, &file.now) {
-        (_, None) => fs::remove_file(&file.path),
+        (Some(_), None) => unlink(&file.path),
+        (None, None) => fs::remove_file(&file.path),
         (None, Some(bytes)) => atomic::write(&file.path, bytes),
         (Some(_), Some(bytes)) => {
-            fs::remove_file(&file.path)?;
+            unlink(&file.path)?;
             atomic::write(&file.path, bytes).inspect_err(|_| {
                 let _ = put_back(file);
             })
@@ -223,6 +223,31 @@ fn put_back(file: &File) -> io::Result<()> {
         }
         (None, Some(bytes)) => atomic::write(&file.path, bytes),
         (None, None) => fs::remove_file(&file.path),
+    }
+}
+
+/// The symlink at `path` removed, not what it points at.
+fn unlink(path: &Path) -> io::Result<()> {
+    let removed = fs::remove_file(path);
+    // On Windows a link to a folder is removed as a folder is.
+    #[cfg(windows)]
+    let removed = removed.or_else(|_| fs::remove_dir(path));
+    removed
+}
+
+/// A symlink to `target` made at `path`.
+#[cfg(unix)]
+fn symlink(target: &Path, path: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(target, path)
+}
+
+/// As above: on Windows a link to a folder is of another kind.
+#[cfg(windows)]
+fn symlink(target: &Path, path: &Path) -> io::Result<()> {
+    use std::os::windows::fs::{symlink_dir, symlink_file};
+    match path.parent().is_some_and(|dir| dir.join(target).is_dir()) {
+        true => symlink_dir(target, path),
+        false => symlink_file(target, path),
     }
 }
 

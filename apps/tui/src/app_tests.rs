@@ -371,6 +371,7 @@ fn a_short_paste_is_text_the_person_can_read_and_change() {
     assert_eq!(app.composer.text(), "run cargo test -p tui\nthen\nstop");
 }
 
+#[cfg(unix)]
 #[test]
 fn dropped_files_become_marks_and_go_with_the_message() {
     let now = Instant::now();

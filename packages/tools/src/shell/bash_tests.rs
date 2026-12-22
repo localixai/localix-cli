@@ -101,8 +101,8 @@ fn the_gate_is_told_a_workdir_outside_the_workspace() {
     let dir = Scratch::new();
     let outside = Scratch::new();
     let gate = Recorder::denying("no");
-    let elsewhere = outside.path().canonicalize().unwrap();
-    let shown = elsewhere.display().to_string();
+    let elsewhere = dunce::canonicalize(outside.path()).unwrap();
+    let shown = written(&elsewhere);
     failed(bash(
         &dir,
         &gate,
@@ -116,6 +116,7 @@ fn the_gate_is_told_a_workdir_outside_the_workspace() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn the_gate_is_told_a_symlinked_workdir_leads_outside() {
     let dir = Scratch::new();
@@ -222,6 +223,7 @@ fn a_report_says_how_the_command_ended() {
     );
 }
 
+#[cfg(unix)]
 #[expect(
     clippy::disallowed_methods,
     reason = "a test's fixture: the command ends by itself"
@@ -277,9 +279,9 @@ fn a_command_runs_with_the_workspaces_environment_and_never_its_hidden_variables
         stop: &|| false,
         background: None,
     };
-    let command = r#"echo "$LLX_ONLY_GIVEN|${SECRET_KEY-none}|${HOME-none}""#;
+    let command = r#"echo "$LLX_ONLY_GIVEN|${SECRET_KEY-none}|${CARGO-none}""#;
     let report = tool.call(&json!({"command": command})).unwrap().report;
-    // The process's own HOME is not in what was given: only what was given reaches it.
+    // The process's own CARGO is not in what was given: only what was given reaches it.
     assert!(report.ends_with("Output:\ngiven|none|none"), "{report}");
 }
 

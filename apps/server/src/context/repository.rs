@@ -39,8 +39,10 @@ pub(crate) fn asked(
 ) -> Result<String, Unanswered> {
     let command = format!("{GIT} {command}");
     let confined = tools::shell::scoped(&command, Scope::ReadOnly, workspace, &[], Quiet::On);
-    let (mut git, _held) =
-        confined.unwrap_or_else(|_none| (tools::shell::shell(&command), Held::default()));
+    let open = || tools::shell::shell(&command).map(|git| (git, Held::default()));
+    let (mut git, _held) = confined
+        .or_else(|_none| open())
+        .map_err(Unanswered::Start)?;
     git.current_dir(workspace.root());
     let printed = tools::shell::query(git, wait)?;
     Ok(String::from_utf8_lossy(&printed).into_owned())

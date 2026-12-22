@@ -2,11 +2,10 @@
 //! of its own: it has no controlling terminal, so a program that opens the terminal to
 //! prompt (a password, a passphrase) fails at once instead of stopping in the background until the
 //! deadline, and the session's processes, found by its id, are everything it started (see
-//! `sweep`). Its stdout and stderr are one pipe, as a terminal shows them: in the order the
+//! `unix/sweep.rs`; on Windows a job object holds them, `windows/job.rs`). Its stdout and stderr are one pipe, as a terminal shows them: in the order the
 //! command wrote them, read on a thread of its own.
 
 use std::io::{self, Read};
-use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -14,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::os;
 use super::output::Output;
 use super::running::Running;
 use super::sandbox::{Held, Scope};
@@ -27,9 +27,6 @@ const KILL_WAIT: Duration = Duration::from_secs(2);
 /// The longest wait between looks at the command: a stop, and an exit that leaves the output open
 /// to a background process, are noticed within it.
 const POLL: Duration = Duration::from_millis(50);
-
-/// The shell commands run with, as a person would type it.
-pub const SHELL: &str = "sh -c";
 
 /// What to run, and the bounds it runs in.
 pub(super) struct Job<'a> {
@@ -89,17 +86,16 @@ pub(super) fn start(job: &Job) -> io::Result<Running> {
     // Held to its end: the scratch directory goes when it drops.
     let (mut shell, held) = scoped(job.command, job.scope, job.workspace, job.hidden, Quiet::On)?;
     let (reader, writer) = io::pipe()?;
-    let child = shell
+    shell
         .current_dir(job.dir)
         .stdin(Stdio::null())
         .stdout(writer.try_clone()?)
-        .stderr(writer)
-        .spawn()?;
-    // The command holds the pipe's writing ends now: ours go, so its end is the output's end.
-    drop(shell);
+        .stderr(writer);
     // Listed until its run ends (after the reap and the drain), for a quit that cannot wait for it
     // (`leaders`).
-    let listed = super::leaders::track(&child);
+    let (child, listed) = super::leaders::spawn(&mut shell)?;
+    // The command holds the pipe's writing ends now: ours go, so its end is the output's end.
+    drop(shell);
     let started = Instant::now();
     let output = Arc::new(Mutex::new(Output::new(std::env::temp_dir())));
     let shared = Arc::clone(&output);
@@ -244,7 +240,7 @@ pub(crate) fn scoped_writing(
 ) -> io::Result<(Command, Held)> {
     let kept = workspace.denied();
     let (mut shell, held) = match scope {
-        Scope::Open => (shell(command), Held::default()),
+        Scope::Open => (os::shell(command)?, Held::default()),
         Scope::Workspace => {
             let writes = super::sandbox::writable(workspace.root());
             super::sandbox::confined(command, writes, kept, also)?
@@ -269,46 +265,24 @@ pub(crate) fn scoped_writing(
     Ok((shell, held))
 }
 
-/// `sh -c command` as the leader of a session of its own (so `kill` ends all it starts), inheriting
-/// llx's standard streams only.
-pub fn shell(command: &str) -> Command {
-    let mut shell = Command::new("sh");
-    shell.arg("-c").arg(command);
-    lead(&mut shell);
-    shell
-}
-
 /// `program` run with no shell between, as the leader of a session of its own, so [`kill`] and a
 /// [`super::fed`] deadline reach everything it starts: a plugin's handler (G6).
 pub fn led(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut command = Command::new(program);
-    lead(&mut command);
+    os::lead(&mut command);
     command
 }
 
-/// Make `shell` the leader of a session of its own when it starts, inheriting llx's standard
-/// streams only. A sandbox's own hooks, added after, run after these.
-pub(super) fn lead(shell: &mut Command) {
-    use std::os::unix::process::CommandExt;
-    // SAFETY: setsid takes nothing and only makes the forked child a session's leader.
-    let lead = || match unsafe { libc::setsid() } {
-        -1 => Err(io::Error::last_os_error()),
-        _ => Ok(()),
-    };
-    // SAFETY: setsid is async-signal-safe, and nothing else runs between fork and exec. The new
-    // session's process group has the shell's pid, which `kill` signals.
-    unsafe { shell.pre_exec(lead) };
-    super::inherit::streams_only(shell);
-}
-
-/// Kill the command and everything it started: its process group, then every other process of its
-/// session (the jobs a shell with job control put in groups of their own); whether all of it is
-/// known to be gone. `child` must not be reaped yet: its pid is the session's id until it is.
+/// Kill the command and everything it started (on macOS and Linux its process group, then every
+/// other process of its session, the jobs a shell with job control put in groups of their own; on
+/// Windows its job); whether all of it is known to be gone. `child` was started by [`super::spawn`]
+/// and must not be reaped yet: its pid is what it is known by until it is.
 pub fn kill(child: &mut Child) -> bool {
-    // A pid the system gave: it is a pid_t, which `id` widened.
-    let leader = child.id().cast_signed();
-    // Before the reap, while the leader's pid still names the session; the reap runs either way.
-    let ended = super::sweep::end_session(leader, KILL_WAIT);
+    // Before the reap, while the pid still names it; the reap runs either way.
+    let ended = match super::leaders::tree(child) {
+        Some(tree) => tree.end(KILL_WAIT),
+        None => child.kill().is_ok(),
+    };
     reaped(child) && ended
 }
 
@@ -346,13 +320,10 @@ pub(super) fn pump(
     ended
 }
 
-/// How `status` ended. A status `try_wait` gives is an exit or a signal: it waits with neither
-/// `WUNTRACED` nor `WCONTINUED`, so the 0 stands in for a state it cannot return.
+/// How `status` ended.
 fn ending(status: ExitStatus) -> Ending {
-    status.code().map_or_else(
-        || Ending::Signal(status.signal().unwrap_or_default()),
-        Ending::Exit,
-    )
+    let code = os::code(status).map(Ending::Exit);
+    code.unwrap_or_else(|| Ending::Signal(os::signal(status)))
 }
 
 #[cfg(test)]

@@ -29,7 +29,7 @@ function fetched(provider: string, model: string): Cost | undefined {
 
 /** The model's price in the built-in files. */
 function builtIn(provider: string, model: string): Cost {
-  const file = path.join(CATALOG, provider, "models", `${model}.toml`);
+  const file = path.join(CATALOG, provider, "models", `${model.replaceAll(":", "%3A")}.toml`); // as models_sync.py keeps it
   return (Bun.TOML.parse(fs.readFileSync(file, "utf8")) as { cost: Cost }).cost;
 }
 

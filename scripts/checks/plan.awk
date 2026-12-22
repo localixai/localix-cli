@@ -1,7 +1,8 @@
 # The plan's rules (scripts/checks/plan.sh): the first input is the crates table, the second the
 # changed paths. POSIX awk only (macOS's awk, mawk, gawk): no intervals, no gawk extensions.
 #
-#   a crate's directory     -> fmt; clippy on it (fast) or on it and its dependents; their tests
+#   a crate's directory     -> fmt; clippy on it (fast) or on it and its dependents; their tests;
+#                              the workspace as Windows builds it (not in fast)
 #   Cargo.toml, Cargo.lock, clippy.toml, rust-toolchain.toml at the root -> the same, workspace-wide
 #   any manifest, the lock, the toolchain -> the release binary's size (not in fast)
 #   anything                -> the repository's rules (suite::repo), unless the tests run them
@@ -143,6 +144,7 @@ function changes(    c, i, j, m, d, grow, whole, rust, s, reason) {
       s = scope(affected)
       emit("clippy", s, whole ? reason : "the crates changed and their dependents")
       emit("test", s, whole ? reason : "the crates changed and their dependents")
+      emit("windows", "", "Rust changed: Windows builds it too")
     }
   }
   if (seen("any") && !(mode == "changed" && rust && (whole || (repo_crate in affected))))

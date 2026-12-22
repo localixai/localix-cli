@@ -37,6 +37,7 @@ fn a_line_that_is_only_an_at_path_brings_that_file_in_once() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_leads_to_what_is_private_is_none_of_the_projects() {
     let repo = Scratch::new();

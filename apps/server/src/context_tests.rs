@@ -56,6 +56,7 @@ fn an_answer_the_interface_draws_is_told_the_forms_it_draws_and_a_plain_one_is_n
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn the_runtimes_on_the_path_are_named_in_a_fixed_order_and_only_those() {
     use std::os::unix::fs::PermissionsExt;
@@ -123,7 +124,7 @@ fn instructions_run_from_the_repository_root_down_to_the_workspace() {
     assert!(root < app, "the deeper file comes later: {found}");
     assert!(found.contains(&format!(
         "<project_instructions path=\"{}\">",
-        scratch.path().join("repo/AGENTS.md").display()
+        written(&scratch.path().join("repo/AGENTS.md"))
     )));
     assert_eq!(found.matches("</project_instructions>").count(), 2);
 }
@@ -191,7 +192,7 @@ fn the_environment_says_where_when_and_how() {
     let scratch = Scratch::new();
     let text = gather(&environment(scratch.path()));
     assert!(text.starts_with("<environment>\n"));
-    assert!(text.contains(&format!("Working directory: {}", scratch.path().display())));
+    assert!(text.contains(&format!("Working directory: {}", written(scratch.path()))));
     assert!(text.contains("Date: 2026-10-22 (UTC)"));
     assert!(text.contains("Mode: default: the person approves each command"));
     assert!(text.contains("</environment>"));

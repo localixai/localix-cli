@@ -5,7 +5,8 @@
     python3 scripts/models_sync.py /tmp/models.dev
 
 It needs Python 3.11 or later (tomllib), or `pip install tomli` before that. The files are
-models.dev's own, copied verbatim with their source comments: for each provider llx lists first
+models.dev's own, copied verbatim with their source comments, a `:` in a name written `%3A`, since
+Windows takes no such file: for each provider llx lists first
 (POPULAR, read from packages/providers/models/src/lib.rs), its `provider.toml`, its newest
 `PER_PROVIDER` models llx can work with (type chat, tools supported, text out, not deprecated,
 not `v2_only`: read as build.rs resolves it from its base model), every decision model it serves
@@ -79,6 +80,11 @@ def decides(model):
     return model.get("type") == "decision" and model.get("status") != "deprecated"
 
 
+def kept(path):
+    """The path a file of models.dev is kept under: Windows takes no `:` in a name."""
+    return path.replace(":", "%3A")
+
+
 def clone_given():
     """The clone the command line names. Anything else is a usage error, said before TOML is read
     (so on any Python) and before data/ is removed: a path that is not a clone would leave it
@@ -139,13 +145,13 @@ def main():
                          if item[1].relative_to(source / "models").with_suffix("").as_posix()
                          == pinned.get(provider)]
         for _, path, base in chosen[:PER_PROVIDER] + older_default + decision:
-            out = target / "models" / path.relative_to(source / "models")
+            out = target / "models" / kept(path.relative_to(source / "models").as_posix())
             out.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, out)
             if base:
                 labs.add(base)
     for base in sorted(labs):
-        out = DATA / "models" / f"{base}.toml"
+        out = DATA / "models" / kept(f"{base}.toml")
         out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(clone / "models" / f"{base}.toml", out)
     print(f"copied into {DATA} ({len(labs)} lab files)", file=sys.stderr)

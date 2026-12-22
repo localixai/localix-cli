@@ -43,7 +43,7 @@ fn the_reader_gives_the_keys_to_the_editor_and_takes_them_back() {
 #[test]
 fn a_frame_reaches_the_terminal_whole_before_any_flush() {
     let (mut terminal, end) = io::pipe().unwrap();
-    let mut out = unbuffered(&end).unwrap();
+    let mut out = os::unbuffered(&end).unwrap();
     let frame = "\x1b[?2026h\r\x1b[Jdone\r\n❯ typing\x1b[?25h\x1b[?2026l".as_bytes();
     out.write_all(frame).unwrap();
     let mut read = vec![0; 256];
@@ -53,6 +53,7 @@ fn a_frame_reaches_the_terminal_whole_before_any_flush() {
 
 /// The editor's draft is a file made new, that only the person reads: one planted at its name
 /// (in a shared `/tmp`, a link to the person's own file) is never written through.
+#[cfg(unix)]
 #[test]
 fn the_editors_draft_never_writes_through_a_planted_link() {
     use std::os::unix::fs::PermissionsExt;

@@ -1,9 +1,11 @@
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 use serde_json::json;
 
 use super::*;
 
+#[cfg(unix)]
 #[test]
 fn each_event_is_a_line_of_the_sessions_file_named_by_its_agent() {
     let dir = std::env::temp_dir().join(format!("llx-record-{}", std::process::id()));

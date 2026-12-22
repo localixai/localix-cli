@@ -82,6 +82,7 @@ fn a_long_list_of_changes_is_cut_with_how_many_more() {
 }
 
 /// A program in `dir` that leaves a mark there, and prints `says`.
+#[cfg(unix)]
 fn marking(dir: &Path, name: &str, says: &str) -> String {
     use std::os::unix::fs::PermissionsExt;
     let program = dir.join(name);
@@ -91,6 +92,7 @@ fn marking(dir: &Path, name: &str, says: &str) -> String {
     program.display().to_string()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_repository_names_no_program_that_runs_as_a_session_begins() {
     // A folder someone else made (an archive with its `.git`) may name programs in its config,

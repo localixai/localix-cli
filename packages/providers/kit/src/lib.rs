@@ -16,6 +16,8 @@ pub mod cut;
 pub mod exchange;
 pub mod failure;
 pub mod http;
+#[cfg(any(windows, test))]
+mod looking;
 pub mod loopback;
 pub mod oauth;
 mod page;

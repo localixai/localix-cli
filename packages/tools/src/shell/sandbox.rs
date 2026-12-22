@@ -4,12 +4,13 @@
 //! workspace's scope on macOS, the workspace but any `.git` in it (a nested repository's too; on
 //! Linux, where none could be kept, nothing more); it opens no network or local socket, so it
 //! reaches no other process to act for it. On macOS Seatbelt (`sandbox-exec`, a profile closed by
-//! default), on Linux Landlock and a seccomp filter. Where neither can be set up, the command is
-//! refused with the reason, never run open.
+//! default), on Linux Landlock and a seccomp filter, on Windows nothing. Where none can be set up,
+//! the command is refused with the reason, never run open.
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use contracts::gate::{Effect, Gate, Needs, Verdict};
@@ -118,16 +119,19 @@ pub(super) fn writable(root: &Path) -> Option<&Path> {
     if cfg!(target_os = "linux") {
         return None;
     }
-    let home = std::env::var_os("HOME").map(|home| crate::workspace::real(Path::new(&home)));
+    let home = crate::home().map(|home| crate::workspace::real(&home));
     (!home.is_some_and(|home| home.starts_with(root))).then_some(root)
 }
 
-/// Whether this system can confine a command at all.
-pub(super) fn available() -> bool {
+/// Whether this system can confine a command at all: Windows cannot, nor can a Linux without
+/// Landlock.
+pub fn available() -> bool {
     #[cfg(target_os = "macos")]
     return macos::available();
     #[cfg(target_os = "linux")]
     return linux::available();
+    #[cfg(windows)]
+    return false;
 }
 
 /// `sh -c command`, confined: it writes `writes` (and everything under it) besides its scratch,
@@ -165,13 +169,28 @@ pub(super) fn confined(
         rules: None,
     };
     let rules = linux::rules(&scratch, also)?;
-    let shell = linux::shell(command, &rules);
+    let shell = linux::shell(command, &rules)?;
     held.rules = Some(rules);
     Ok((shell, held))
 }
 
+/// Windows gives no program such a sandbox for any command it is handed: said, never run open (B3).
+#[cfg(windows)]
+pub(super) fn confined(
+    _command: &str,
+    _writes: Option<&Path>,
+    _kept: &[PathBuf],
+    _also: &[PathBuf],
+) -> io::Result<(Command, Held)> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "Windows has no sandbox to keep the command reading only, so it was not run",
+    ))
+}
+
 /// A new directory of the command's own under the system's temporary one, readable by the person
 /// alone, as the sandbox names it: symlinks resolved (macOS's `/var` is `/private/var`).
+#[cfg(unix)]
 fn scratch() -> io::Result<PathBuf> {
     static MADE: AtomicU64 = AtomicU64::new(0);
     let name = format!(
@@ -183,7 +202,7 @@ fn scratch() -> io::Result<PathBuf> {
     let mut builder = std::fs::DirBuilder::new();
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder.create(&dir)?;
-    std::fs::canonicalize(&dir)
+    dunce::canonicalize(&dir)
 }
 
 #[cfg(test)]

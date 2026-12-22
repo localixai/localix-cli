@@ -239,6 +239,7 @@ fn a_mode_that_allows_every_tool_refuses_nothing_in_its_text() {
     assert!(describe(&built("bypass"), true, true).contains("`ask`"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_read_only_mode_tells_the_model_its_commands_change_nothing() {
     for terminal in [true, false] {
@@ -254,6 +255,7 @@ fn a_read_only_mode_tells_the_model_its_commands_change_nothing() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn the_default_mode_tells_the_model_where_its_commands_write_and_how_to_reach_further() {
     let text = describe(&built("default"), true, false);
@@ -306,4 +308,21 @@ fn a_rule_on_an_mcp_servers_address_settles_its_uses_through_the_mode() {
     assert_eq!(gate.check(ours), Verdict::Allow);
     let theirs = using("https://h.test/mcp?team=b&x=1 tools/list");
     assert_eq!(denied(gate.check(theirs)), NO_ONE);
+}
+
+/// Where the system has no sandbox the model is told so, and what happens to a command instead.
+#[test]
+fn a_system_with_no_sandbox_is_not_said_to_have_one() {
+    let refused = unconfined(Reach::ReadOnly, true);
+    assert!(refused.contains("every command is refused"), "{refused}");
+    let asked = unconfined(Reach::Workspace, true);
+    assert!(asked.contains("asked of the person"), "{asked}");
+    let alone = unconfined(Reach::Workspace, false);
+    assert!(
+        alone.contains("a command no rule allows is refused"),
+        "{alone}"
+    );
+    for said in [refused, asked, alone] {
+        assert!(said.contains("no sandbox"), "{said}");
+    }
 }

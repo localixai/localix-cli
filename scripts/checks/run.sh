@@ -22,6 +22,7 @@ describe() {
     clippy) echo "cargo clippy --all-targets -D warnings, then unused dependencies" ;;
     repo) echo "the repository's rules: cargo test -p $REPO_CRATE --test all -- suite::repo::" ;;
     test) echo "cargo test" ;;
+    windows) echo "on Windows: clippy, and the tests that run there; elsewhere clippy for it (skipped without the target)" ;;
     coverage) echo "scripts/coverage.sh: line coverage, at least 90% (needs cargo-llvm-cov)" ;;
     size) echo "the release build: llx fails above 5 MiB, warns above 4 MB" ;;
     mcp) echo "scripts/checks/mcp.sh: the MCP client against the official conformance suite (skipped without node_modules)" ;;
@@ -47,7 +48,7 @@ check_fmt() { cargo fmt --all --check -- --color "${CARGO_TERM_COLOR:-auto}"; }
 # uses only some of its crate's dependencies and would name the rest. Workspace-wide: `--lib`
 # on a scope of the binary alone finds no library, and the whole is quick once checked.
 unused_dependencies() {
-  cargo clippy --locked --workspace --lib --bins -- -D warnings -D unused_crate_dependencies
+  cargo clippy --locked --workspace --lib --bins "$@" -- -D warnings -D unused_crate_dependencies
 }
 # shellcheck disable=SC2086 # a scope is cargo's words: `-p a -p b` or `--workspace`
 check_clippy() {
@@ -56,6 +57,32 @@ check_clippy() {
 check_repo() { cargo test --locked -p "$REPO_CRATE" --test all -- suite::repo::; }
 # shellcheck disable=SC2086
 check_test() { cargo test --locked $run_scope; }
+
+# What Windows is given of the code. On Windows it is linted and tested: every crate, then the binary
+# itself (`everywhere`); the binary's other tests drive a POSIX system. Elsewhere it is linted for Windows, which needs no Windows
+# linker, and its tests are compiled.
+check_windows() {
+  case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*)
+      # Every part runs whatever the others found: a round there takes minutes.
+      failed=0
+      unused_dependencies || failed=1
+      cargo test --locked --no-fail-fast --workspace --lib --bins || failed=1
+      cargo test --locked -p "$REPO_CRATE" --test all -- suite::everywhere:: || failed=1
+      return "$failed"
+      ;;
+    *)
+      windows_target=x86_64-pc-windows-msvc
+      if ! rustc --print target-libdir --target "$windows_target" 2>/dev/null |
+        { read -r windows_libs && [ -d "$windows_libs" ]; }; then
+        echo "the Rust target is absent: run \`rustup target add $windows_target\` to check what Windows builds"
+        return "$SKIPPED"
+      fi
+      unused_dependencies --target "$windows_target" &&
+        cargo check --locked --workspace --tests --target "$windows_target"
+      ;;
+  esac
+}
 
 check_coverage() {
   if ! cargo llvm-cov --version >/dev/null 2>&1 || ! cargo nextest --version >/dev/null 2>&1; then

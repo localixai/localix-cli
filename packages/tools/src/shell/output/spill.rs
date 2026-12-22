@@ -3,14 +3,14 @@
 //! user's own under the temporary directory (0700, each file 0600: an output may hold a secret),
 //! a day at most, and some hundreds of MiB in all.
 
-use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use super::render::Ends;
+use crate::private;
 
 /// How long a spill is kept: the model reads one in the turns after the command.
 const KEEP_FOR: Duration = Duration::from_secs(24 * 60 * 60);
@@ -53,27 +53,18 @@ impl Spill {
     /// when the directory cannot be made, or is not this user's alone.
     pub(super) fn open(root: &Path) -> Option<Self> {
         let dir = root.join(name());
-        if let Err(error) = DirBuilder::new().mode(0o700).create(&dir)
-            && error.kind() != std::io::ErrorKind::AlreadyExists
-        {
-            return None;
-        }
-        let held = fs::symlink_metadata(&dir).ok()?;
-        let private =
-            held.is_dir() && held.uid() == uid() && held.permissions().mode() & 0o077 == 0;
-        if !private {
+        if !root.is_dir() || private::folder(&dir).is_err() || !private::mine(&dir) {
             return None;
         }
         prune(&dir);
         let (path, file) = (0..100).find_map(|_| {
             let n = MADE.fetch_add(1, Ordering::Relaxed);
             let path = dir.join(format!("{}-{n}.log", std::process::id()));
-            let file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&path)
-                .ok()?;
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            let file = options.open(&path).ok()?;
             Some((path, file))
         })?;
         Some(Self {
@@ -137,14 +128,13 @@ impl Spill {
     }
 }
 
-/// The directory's name: this user's, so users sharing a temporary directory never meet.
+/// The directory's name: this user's, so users sharing a temporary directory never meet (on
+/// Windows each has their own).
 fn name() -> String {
-    format!("llx-output-{}", uid())
-}
-
-fn uid() -> u32 {
-    // SAFETY: getuid takes nothing, touches nothing and cannot fail.
-    unsafe { libc::getuid() }
+    #[cfg(unix)]
+    return format!("llx-output-{}", private::uid());
+    #[cfg(windows)]
+    return "llx-output".into();
 }
 
 /// Remove what is older than [`KEEP_FOR`], then the oldest while the rest is over

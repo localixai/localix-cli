@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 /// How often it is asked whether the answer is still wanted: a stop is a flag, a signal's too,
 /// with no event to wait on.
-const LOOK: Duration = Duration::from_millis(50);
+pub(crate) const LOOK: Duration = Duration::from_millis(50);
 
 /// Whoever is told why a request waits, and how long, before it is asked again.
 type Pausing<'a> = &'a dyn Fn(&str, Duration);

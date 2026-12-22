@@ -46,7 +46,8 @@ rules: default (commands run without asking in the system's sandbox, which write
 workspace, never its .git (on Linux it only reads), and \
 opens no network; file changes there are made; a command the model escalates, or a change inside \
 .git, is asked), plan (read-only: commands run without asking in the sandbox, where writing a \
-file, opening a socket or reaching another program fails), bypass (-y, everything allowed), or \
+file, opening a socket or reaching another program fails; on a system with no sandbox, as Windows, \
+default asks about each command and plan runs none), bypass (-y, everything allowed), or \
 your own from `modes` in ~/.config/llx/settings.json. --allow and --deny add rules for one run: \
 bash(cargo test *), jobs. In a session, /mode switches it and Shift+Tab goes round the modes \
 (after the task if working); the mode is always shown under the prompt, and /status shows it too. \

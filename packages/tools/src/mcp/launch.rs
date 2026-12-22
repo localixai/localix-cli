@@ -14,6 +14,7 @@ use super::process::argv;
 use super::reply::{Secrets, redact};
 use super::{Bash, Lent, STARTUP};
 use crate::shell::{self, Scope};
+use crate::workspace::written;
 
 /// What a use does: list the server's tools, or call one with its arguments.
 #[derive(Clone, Copy)]
@@ -126,7 +127,7 @@ impl Bash<'_> {
         let summary = format!(
             "{action} {}: {command}{environment} (in {})",
             server.name,
-            place.display()
+            written(place)
         );
         let effect = Effect {
             tool: "bash",

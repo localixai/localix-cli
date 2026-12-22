@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::process::Finished;
 use super::running::Running;
+use crate::workspace::written;
 
 /// The longest `bash` waits for a command before it goes to the background (B9): a test that
 /// hangs costs at most this.
@@ -136,7 +137,7 @@ fn whole(file: Option<&Path>) -> Option<String> {
     file.map(|file| {
         format!(
             "Whole output: {} (it grows as the command prints; read it with `tail` or `sed -n`)",
-            file.display()
+            written(file)
         )
     })
 }

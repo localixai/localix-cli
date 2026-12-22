@@ -147,6 +147,8 @@ fn a_line_a_crash_cut_short_is_left_out_and_the_next_one_follows_it() {
         .open(&path)
         .unwrap();
     std::io::Write::write_all(&mut file, br#"{"type":"turn","goal":"cut sh"#).unwrap();
+    // The crashed process has it open no more.
+    drop(file);
     assert_eq!(sessions.load("1-cut").unwrap().turns.len(), 1);
     let record = sessions.hold(&session).unwrap();
     record.turn(&turn("after the crash", 2)).unwrap();

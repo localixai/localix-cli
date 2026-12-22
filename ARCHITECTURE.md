@@ -204,9 +204,10 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
 - **K7**: (retired with `llx window`.)
 - **K8**: a session has one writer. The store hands it out (`History::hold`, a `Record`) and
   keeps it the process's for as long as it lives, with a lock the operating system lets go when
-  the process ends however it ends; a second, in this process or another, is refused
-  (`HistoryError::Held`), and the session is not opened there. A session is written as it goes,
-  each change appended (JSON Lines: its header, then each task and each fact), never rewritten
+  the process ends however it ends (on Windows a lock would shut readers out too, so the file is
+  opened as one others may read and not write: `session::held`); a second, in this process or
+  another, is refused (`HistoryError::Held`), and the session is not opened there. A session is
+  written as it goes, each change appended (JSON Lines: its header, then each task and each fact), never rewritten
   whole; a line a crash cut short is left out when it is read.
 
 ## Protocol rules (the seam between interface and server)
@@ -272,7 +273,8 @@ command is cut.
   write, and no tree is walked to find one), or the workspace is the home directory or holds it,
   a workspace command is confined to reading. Where no sandbox can be set up, a read-only command is refused with the
   reason, never run open; a workspace command is asked of the gate as one that must run as it is
-  (B6).
+  (B6). Windows has none: there each command is asked or refused so, and the context says that
+  there is no sandbox, never that there is one.
 - **B6**: a command or a patch that must reach beyond its sandbox says so in its `Effect`
   (`Needs::Open`): the model asks for it (`escalate` on `bash` and a monitor), a patch does for a
   path inside `.git`, and every listing or call of an editor's HTTP MCP server does (B1), which
@@ -323,6 +325,14 @@ command is cut.
   long and ends by itself is `bash` with `run_in_background` (B9); work again and again is a
   schedule. A job the person or the model stops opens no task: the model asked for the stop, or
   reads it with the person's next task.
+- **B11**: the shell is a POSIX shell on every system, as the model writes no other: `sh` on macOS
+  and Linux, and on Windows the bash of Git for Windows, found beside `git`, where Git installs it,
+  or on the `PATH` (never WSL's, which is another system). Where there is none, a command is refused
+  with what to install; no command is ever handed to `cmd` or PowerShell instead. It reaches bash
+  whole, whatever quotes and backslashes are in it (`git_bash.rs`). A path the model reads there is
+  written with `/`, which bash and Windows' own programs both take (`workspace::written`), and one
+  as bash prints it (`/c/dir`) is read as its drive's. A name Windows reads as another file's
+  (`.git.`, `key::$DATA`) is refused, as no rule or check would know the file by it.
 
 ## Plugin rules (Agent Plugins)
 
@@ -383,7 +393,9 @@ cases cite the specification's sections.
   error, not a panic: _checked_), and is joined, or owned by what stops it.
 - **R9**: wait on events, not on time: a `Condvar`, `recv_timeout`, a deadline. A `sleep` is a
   backoff, and says so where it is (_checked_).
-- **R10** _checked_: a child process always has a deadline and a way to be stopped. The
+- **R10** _checked_: a child process always has a deadline and a way to be stopped, with all it
+  started: by its session on macOS and Linux, on Windows by the job object it is started in, which
+  also ends it when llx itself is killed. The
   server's short local queries (`/diff`'s `git`, `doctor`'s shell) go through
   `tools::shell::query`, which kills one at its deadline with all it started; the interface's
   (the clipboard's tool, the pasted picture's, `@`'s `git`) through `apps/tui/src/within.rs`, as it may
@@ -431,6 +443,12 @@ cases cite the specification's sections.
   one tool or one subsystem, its root `x.rs` beside the directory `x/`, never `x/mod.rs`
   (_checked_; the integration tests' `tests/common/mod.rs` and `tests/suite/mod.rs` stay, as
   cargo needs).
+- **S12**: what a system does its own way is a file of its own beside what is common, `unix.rs` and
+  `windows.rs`, each offering the same names, the one that is built used as `os` (`tools`' `shell/`,
+  the server's `gate/` and `interrupt/`, the interface's `terminal/`); a line or two is a `cfg` in
+  place. Windows' calls are `windows-sys`' declarations, in the crates that may hold `unsafe` (S5):
+  a crate that may not asks nothing of the system there (a key's file is private by its folder's
+  access list, which the app gives it: `tools::private`).
 - **S7**: comments say why; rustfmt defaults; English only (_checked_).
 - **S8**: TDD: a bug's test fails first at the layer a person meets it; a feature's tests are
   written from what a person does and sees. A test that cannot fail is deleted.

@@ -34,8 +34,8 @@ fn hidden_variables_never_reach_the_command() {
     let dir = Scratch::new();
     // A variable the test process always has, and the shell does not need to start.
     let (name, command) = (
-        "HOME",
-        "if [ -n \"${HOME+x}\" ]; then echo seen; else echo hidden; fi",
+        "CARGO",
+        "if [ -n \"${CARGO+x}\" ]; then echo seen; else echo hidden; fi",
     );
     let shown = run(&job(command, dir.path(), LONG)).unwrap();
     assert_eq!(shown.output, "seen");
@@ -107,7 +107,9 @@ fn a_timeout_kills_the_command_and_what_it_started() {
 fn a_stop_kills_the_command_and_what_it_started() {
     let dir = Scratch::new();
     let started = Instant::now();
-    let stop = || started.elapsed() >= Duration::from_millis(200);
+    // Stopped once its child runs, however long the shell took to start.
+    let child = dir.path().join("child.pid");
+    let stop = || std::fs::read_to_string(&child).is_ok_and(|pid| pid.ends_with('\n'));
     let finished = run(&Job {
         stop: &stop,
         ..job("sleep 30 & echo $! > child.pid; wait", dir.path(), LONG)
@@ -139,6 +141,7 @@ fn a_stop_kills_the_command_and_what_it_started() {
 /// A command's end is noticed when its output closes, not at the next look of a poll: let end
 /// right after the runner looked at it (as a poll would then sleep its longest), it is told at
 /// once. A busy machine is late now and then, a poll would be late every time.
+#[cfg(unix)]
 #[test]
 fn a_command_s_end_is_noticed_at_once() {
     let mut late = vec![];
@@ -154,6 +157,7 @@ fn a_command_s_end_is_noticed_at_once() {
 
 /// How long after a command ended its runner said so, the end let come as the runner had just
 /// looked.
+#[cfg(unix)]
 fn noticed_after_its_end() -> Duration {
     let dir = Scratch::new();
     let fifo = dir.path().join("go");
@@ -216,6 +220,7 @@ fn much_output_on_both_streams_never_stalls() {
 
 /// A descriptor this process has open without close-on-exec when a command starts never reaches
 /// it: the command gets its standard streams, and nothing else.
+#[cfg(unix)]
 #[test]
 fn a_command_inherits_only_its_standard_streams() {
     let dir = Scratch::new();

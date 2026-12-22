@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use contracts::history::Session;
+use tools::workspace::written;
 
 use crate::instructions;
 
@@ -17,7 +18,9 @@ pub(crate) mod repository;
 /// The runtimes a script can be written in, named in this order when the shell has them, then
 /// the search the `bash` tool's description suggests where it is installed: told, so the model
 /// does not spend a turn finding out.
-const RUNTIMES: [&str; 4] = ["python3", "node", "bun", SEARCH];
+const RUNTIMES: [&str; 4] = [PYTHON, "node", "bun", SEARCH];
+/// Python as its installer names it.
+const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
 /// The search program, named on a line of its own.
 const SEARCH: &str = "rg";
 
@@ -95,8 +98,15 @@ pub(crate) fn resumed(fresh: &str, session: &Session, root: &Path) -> String {
     }
 }
 
-/// The `<environment>` block. The shell is not said here: the `bash` tool's own description
-/// names it.
+/// What a model must know of a Windows shell: which it is, and how it names a file.
+const SHELL: &str = if cfg!(windows) {
+    " (commands run in the bash of Git for Windows: write a path as C:/dir/file)"
+} else {
+    ""
+};
+
+/// The `<environment>` block. The shell is said here on Windows alone ([`SHELL`]): the `bash`
+/// tool's own description names it.
 fn describe(environment: &Environment) -> String {
     let scripts: Vec<&str> = (environment.runtimes.iter().copied())
         .filter(|name| *name != SEARCH)
@@ -114,8 +124,8 @@ fn describe(environment: &Environment) -> String {
     });
     format!(
         "<environment>\nWorking directory: {} (the workspace root)\n\
-         System: {} {}\n{runtimes}Date: {} (UTC)\nMode: {}\n</environment>",
-        environment.root.display(),
+         System: {} {}{SHELL}\n{runtimes}Date: {} (UTC)\nMode: {}\n</environment>",
+        written(environment.root),
         std::env::consts::OS,
         std::env::consts::ARCH,
         crate::clock::date(environment.now),
@@ -128,20 +138,29 @@ fn describe(environment: &Environment) -> String {
 pub(crate) fn runtimes(path: &std::ffi::OsStr) -> Vec<&'static str> {
     let dirs: Vec<PathBuf> = std::env::split_paths(path).collect();
     (RUNTIMES.into_iter())
-        .filter(|name| dirs.iter().any(|dir| runnable(&dir.join(name))))
+        .filter(|name| dirs.iter().any(|dir| runnable(dir, name)))
         .collect()
 }
 
-fn runnable(path: &Path) -> bool {
+#[cfg(unix)]
+fn runnable(dir: &Path, name: &str) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path)
+    std::fs::metadata(dir.join(name))
         .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+}
+
+/// As above: a program by its extension. The store's folder holds stand-ins, which open the store
+/// where the program is not installed.
+#[cfg(windows)]
+fn runnable(dir: &Path, name: &str) -> bool {
+    let store = (dir.file_name()).is_some_and(|dir| dir.eq_ignore_ascii_case("WindowsApps"));
+    !store && dir.join(name).with_extension("exe").is_file()
 }
 
 /// The person's own instructions, then the project's from the repository root down to `root`,
 /// each in its own block, capped, with nothing under `private`.
 fn instructions(root: &Path, private: &[PathBuf]) -> String {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = tools::home();
     let mut blocks = vec![];
     if let Some(own) = instructions::personal(home.as_deref()) {
         blocks.push(instructions::block("personal_instructions", &own));

@@ -3,12 +3,12 @@
 //! JSON line of `<dir>/<session>.jsonl` as it happens: a task's goal, each call and its whole
 //! output as the model read it (before any elision changed it), the model's words, each model
 //! turn's usage, each elision, the answer; an agent's events in its parent's file, named by the
-//! agent. The file is the person's alone (0600). The file is opened for each event, appended to
+//! agent. The file is the person's alone (0600; on Windows as
+//! the directory they named is). It is opened for each event, appended to
 //! and closed: no lock is held across the write (R6). A record that cannot be written is no
 //! failure: the run goes on without it.
 
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -41,7 +41,9 @@ fn append(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let mut options = std::fs::OpenOptions::new();
-    options.create(true).append(true).mode(0o600);
+    options.create(true).append(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     options.open(path)?.write_all(bytes)
 }
 

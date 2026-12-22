@@ -80,6 +80,7 @@ fn file(dir: &Scratch, name: &str) -> String {
     std::fs::read_to_string(dir.path().join(name)).unwrap_or_default()
 }
 
+#[cfg(unix)]
 #[test]
 fn each_word_reaches_the_command_as_one_literal_argument() {
     let words = [
@@ -260,6 +261,7 @@ fn the_servers_ping_between_calls_is_answered_after_any_number_of_notifications(
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_server_that_reads_nothing_more_is_sent_sigterm_at_once() {
     let dir = Scratch::new();
@@ -293,6 +295,8 @@ fn a_server_that_closes_its_output_first_is_waited_for_until_it_exits() {
     assert_eq!(file(&dir, "ended"), "cleaned\n");
 }
 
+// The stand-in answers each line with several programs, which on Windows take it past the ping's time.
+#[cfg(unix)]
 #[test]
 fn a_late_request_is_cancelled_and_the_server_kept_while_it_answers_a_ping() {
     let dir = Scratch::new();
@@ -333,6 +337,7 @@ fn an_ended_peer_closes_the_servers_input_and_lets_it_exit() {
     assert_eq!(file(&dir, "ended"), "eof\n");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_server_that_outlives_its_input_is_sent_sigterm_before_it_is_killed() {
     let dir = Scratch::new();
@@ -340,6 +345,7 @@ fn a_server_that_outlives_its_input_is_sent_sigterm_before_it_is_killed() {
     assert_eq!(file(&dir, "ended"), "term\n");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_server_that_ignores_both_is_killed_after_its_grace() {
     let dir = Scratch::new();

@@ -17,6 +17,7 @@ mod rpc;
 mod session;
 mod session_options;
 mod signing;
+mod stdin;
 mod transport;
 mod turn;
 mod wire;

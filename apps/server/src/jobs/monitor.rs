@@ -169,12 +169,11 @@ fn run(watch: &Watch<'_>, stopped: &dyn Fn() -> bool) -> Ran {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = match shell.spawn() {
-        Ok(child) => child,
+    // Listed until it ends, for a quit that cannot wait for it.
+    let (mut child, _listed) = match tools::shell::spawn(&mut shell) {
+        Ok(started) => started,
         Err(error) => return Ran::Failed(format!("the command could not start: {error}")),
     };
-    // Listed until it ends, for a quit that cannot wait for it.
-    let _listed = tools::shell::track(&child);
     let (sent, received) = mpsc::sync_channel(LINES);
     if let Some(out) = child.stdout.take() {
         pump(out, sent.clone());

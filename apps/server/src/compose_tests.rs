@@ -117,6 +117,7 @@ fn commands_never_see_the_key_of_the_provider_in_use() {
 /// In `plan` the model's commands run in the sandbox: one reads, its write fails and the file
 /// stays; in `bypass` the same command changes it. In `default` it changes it on macOS, and only
 /// reads on Linux, where Landlock could keep no `.git` in the workspace from it (B3).
+#[cfg(unix)]
 #[test]
 fn each_modes_commands_change_what_its_reach_lets_them() {
     let default_writes = cfg!(target_os = "macos");

@@ -50,6 +50,7 @@ fn absolute_paths_are_readable_anywhere_but_writable_only_inside() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_symlink_out_of_the_root_is_not_writable() {
     let dir = Scratch::new();
@@ -60,6 +61,7 @@ fn a_symlink_out_of_the_root_is_not_writable() {
     assert!(failed(workspace.writable("out/file.txt")).contains("outside the workspace"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_write_through_a_symlink_inside_lands_on_its_target() {
     let dir = Scratch::new();
@@ -80,12 +82,13 @@ fn reports_show_paths_relative_to_the_root() {
     assert_eq!(workspace.shown(&root), ".");
     assert_eq!(
         workspace.shown(&root.join("src").join("lib.rs")),
-        Path::new("src").join("lib.rs").display().to_string()
+        "src/lib.rs"
     );
     let outside = std::env::temp_dir().join("x.txt");
-    assert_eq!(workspace.shown(&outside), outside.display().to_string());
+    assert_eq!(workspace.shown(&outside), written(&outside));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_denied_path_is_refused_however_it_is_reached() {
     let dir = Scratch::new();
@@ -106,4 +109,40 @@ fn a_denied_path_is_refused_however_it_is_reached() {
         assert!(failed(workspace.readable("innocent.txt")).contains("off limits"));
     }
     assert!(workspace.readable("anything-else.txt").is_ok());
+}
+
+/// What the model reads of a Windows path is what it may write in a command: no backslash for the
+/// shell to take as an escape, and nothing of the system's long form.
+#[test]
+fn a_windows_path_is_written_with_slashes() {
+    assert_eq!(slashed(r"C:\Users\ann\work"), "C:/Users/ann/work");
+    assert_eq!(slashed(r"\\?\UNC\server\share\x"), "//server/share/x");
+    assert_eq!(slashed(r"\\?\C:\long"), "C:/long");
+    assert_eq!(slashed("src/lib.rs"), "src/lib.rs");
+}
+
+#[test]
+fn a_path_as_gits_bash_prints_it_is_on_its_drive() {
+    assert_eq!(drive("/c/work/a.rs").as_deref(), Some("C:/work/a.rs"));
+    assert_eq!(drive("/d").as_deref(), Some("D:/"));
+    for other in ["/tmp/a", "c/work", "/", "/1/x", "//server/share"] {
+        assert_eq!(drive(other), None, "{other}");
+    }
+}
+
+/// Windows reads these as another file, so the check of its name would be passed by.
+#[test]
+fn a_name_that_is_another_files_is_seen() {
+    let seen = |path: &str| Path::new(path).components().any(aliased);
+    for path in [
+        "key::$DATA",
+        ".git./hooks/pre-commit",
+        ".git /config",
+        "a/b:stream",
+    ] {
+        assert!(seen(path), "{path}");
+    }
+    for path in ["src/lib.rs", "../.git/config", "./a", ".hidden", "a..b"] {
+        assert!(!seen(path), "{path}");
+    }
 }

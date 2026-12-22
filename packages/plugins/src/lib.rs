@@ -93,7 +93,7 @@ fn one(
     check: &dyn Check,
     report: &mut dyn FnMut(&Path, String),
 ) -> Option<Plugin> {
-    let root = match std::fs::canonicalize(dir) {
+    let root = match dunce::canonicalize(dir) {
         Ok(root) if root.is_dir() => root,
         Ok(_) => {
             report(dir, "not loaded: it is not a folder".into());
@@ -120,7 +120,7 @@ fn one(
     // Its stdio servers and hooks are given the data folder (§9.1): without one they are not
     // loaded, while its skills and remote servers, which run nothing, are (§11.3).
     let made = std::fs::create_dir_all(&data);
-    let data = std::fs::canonicalize(&data).unwrap_or(data);
+    let data = dunce::canonicalize(&data).unwrap_or(data);
     let mut say = |what: String| notes.push(what);
     let skills = skills::read(&root, &mut |path: &Path, what: String| {
         report(path, what);

@@ -42,6 +42,7 @@ fn a_picture_too_large_says_its_size_rounded_up() {
     );
 }
 
+#[cfg(unix)]
 #[expect(
     clippy::disallowed_methods,
     reason = "a test's fixture: the command ends by itself"

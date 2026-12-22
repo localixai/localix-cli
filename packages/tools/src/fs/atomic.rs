@@ -38,7 +38,7 @@ pub(super) fn write(path: &Path, content: &[u8]) -> io::Result<()> {
             "it is read-only",
         ));
     }
-    if meta.as_ref().is_some_and(linked) {
+    if meta.as_ref().is_some_and(|meta| linked(path, meta)) {
         return OpenOptions::new()
             .write(true)
             .truncate(true)
@@ -61,9 +61,26 @@ pub(super) fn write(path: &Path, content: &[u8]) -> io::Result<()> {
 }
 
 /// Whether the file has names besides this one, which a rename would leave on the old content.
-fn linked(meta: &fs::Metadata) -> bool {
+#[cfg(unix)]
+fn linked(_path: &Path, meta: &fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     meta.nlink() > 1
+}
+
+/// As above: Windows counts a file's names only by its handle.
+#[cfg(windows)]
+fn linked(path: &Path, _meta: &fs::Metadata) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    let mut held = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle is open for the call, which writes only `held`.
+    let read = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &raw mut held) };
+    read != 0 && held.nNumberOfLinks > 1
 }
 
 /// A new temporary file at the first free name `next` gives. Each name is created, never opened

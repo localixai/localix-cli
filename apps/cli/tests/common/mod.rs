@@ -6,8 +6,11 @@ use std::time::{Duration, Instant};
 
 pub(crate) mod home;
 pub(crate) mod model;
+#[cfg(unix)]
 pub(crate) mod shot;
+#[cfg(unix)]
 pub(crate) mod term;
+#[cfg(unix)]
 pub(crate) mod window;
 
 /// What `found` gives once it gives something, looked at again every `every` for `timeout`, and

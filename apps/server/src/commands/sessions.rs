@@ -22,7 +22,10 @@ const TASK_CHARS: usize = 60;
 pub(crate) fn store() -> Sessions {
     let dir = match std::env::var_os("LLX_SESSIONS").filter(|dir| !dir.is_empty()) {
         Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".llx/sessions"),
+        None => tools::home()
+            .unwrap_or_default()
+            .join(".llx")
+            .join("sessions"),
     };
     Sessions { dir }
 }
@@ -118,9 +121,9 @@ pub(crate) fn here(mut list: Vec<Session>, dir: &str) -> Vec<Session> {
 pub(crate) fn home_relative(dir: &str) -> String {
     // The workspace is written as it really is, so a home reached through a link (macOS's
     // `/tmp`, `/var`) is looked for as it really is too.
-    let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
-    let home = home.as_deref().map(Path::new);
-    let real = home.and_then(|home| home.canonicalize().ok());
+    let home = tools::home();
+    let home = home.as_deref();
+    let real = home.and_then(|home| dunce::canonicalize(home).ok());
     let inside = (home.into_iter().chain(real.as_deref()))
         .find_map(|home| Path::new(dir).strip_prefix(home).ok());
     match inside {

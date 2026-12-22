@@ -16,12 +16,14 @@ fn a_request_refused_was_not_sent_and_one_left_unanswered_was() {
         .unwrap()
         .local_addr()
         .unwrap();
-    let web = Web::new(APP, Duration::from_millis(300));
+    // Windows asks such a port again for two seconds before it says it is refused.
+    let web = Web::new(APP, Duration::from_secs(10));
     let refused = web.post(&format!("http://{closed}/x"), &[], "{}", Wait::until(None));
     assert!(matches!(refused, Err(HttpError::Unsent(_))), "{refused:?}");
     // A server that takes the request and says nothing until the time runs out.
     let silent = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = silent.local_addr().unwrap();
+    let web = Web::new(APP, Duration::from_millis(300));
     let unanswered = web.post(&format!("http://{address}/x"), &[], "{}", Wait::until(None));
     assert!(
         matches!(unanswered, Err(HttpError::Unanswered(_))),

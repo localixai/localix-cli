@@ -32,6 +32,18 @@ fn colours_and_titles_leave_no_trace() {
 }
 
 #[test]
+fn a_charset_change_leaves_no_letter_behind() {
+    // `ESC ( B` is in what `tput sgr0` prints; `ESC # 8` and `ESC % G` have the same shape, and a
+    // keypad mode has no byte between.
+    assert_eq!(
+        lines(&[b"\x1b[31mred\x1b(B\x1b[m plain\x1b#8\x1b%G \x1b=end\n"]),
+        ["red plain end"]
+    );
+    assert_eq!(lines(&[b"one\x1b(", b"Btwo\n"]), ["onetwo"], "split");
+    assert_eq!(lines(&[b"cut\x1b(\nnext\n"]), ["cut", "next"]);
+}
+
+#[test]
 fn an_escape_split_between_reads_is_still_taken_out() {
     assert_eq!(
         lines(&[b"red \x1b[3", b"1mtext\x1b", b"[0m done\n"]),

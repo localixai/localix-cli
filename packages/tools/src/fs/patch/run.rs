@@ -174,23 +174,17 @@ fn update(
         None => (load(workspace, files, path)?, None),
     };
     let (shown, source) = (file.shown.clone(), file.path.clone());
-    let Some(bytes) = file.now.take() else {
+    // Only read here: a hunk that fails leaves the file as it was, for a later one of the same
+    // file and for what is reported.
+    let Some(bytes) = &file.now else {
         return Err(ToolError::Failed(format!("{shown} does not exist")));
     };
-    let old = String::from_utf8(bytes).map_err(|error| {
+    let old = std::str::from_utf8(bytes).map_err(|error| {
         ToolError::Failed(format!(
-            "{shown} is not UTF-8 text ({}): it cannot be edited here",
-            error.utf8_error()
+            "{shown} is not UTF-8 text ({error}): it cannot be edited here"
         ))
     })?;
-    let (new, diff) = match apply::update(&old, chunks, &shown) {
-        Ok(changed) => changed,
-        Err(why) => {
-            // As it was, for a later hunk of the same file and for what is reported.
-            file.now = Some(old.into_bytes());
-            return Err(ToolError::Failed(why));
-        }
-    };
+    let (new, diff) = apply::update(old, chunks, &shown).map_err(ToolError::Failed)?;
     let moved = match to {
         Some(to) => move_to(workspace, files, to, &source, new)?,
         None => {
@@ -233,7 +227,7 @@ fn update(
     Ok(())
 }
 
-/// `new` put at `to` and the file at `source` (taken already) gone, when `to` is another, free
+/// `new` put at `to` and the file at `source` gone, when `to` is another, free
 /// place; the name `to` is shown as, or none when the file stays where it is.
 fn move_to(
     workspace: &Workspace,
@@ -254,7 +248,11 @@ fn move_to(
         )));
     }
     dest.now = Some(new.into_bytes());
-    Ok(Some(dest.shown.clone()))
+    let shown = dest.shown.clone();
+    if let Some(file) = files.iter_mut().find(|file| file.path == source) {
+        file.now = None;
+    }
+    Ok(Some(shown))
 }
 
 impl Step {

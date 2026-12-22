@@ -242,6 +242,33 @@ fn every_file_whose_lines_do_not_match_is_named_at_once_so_one_retry_mends_them_
 }
 
 #[test]
+fn a_file_whose_first_hunk_failed_is_still_there_for_the_next() {
+    let dir = Scratch::new();
+    dir.file("a.txt", "x\n");
+    dir.file("b.txt", "y\n");
+    let binary = [b"\xff\xfe".as_slice(), b"x\n"].concat();
+    fs::write(dir.path().join("c.bin"), &binary).unwrap();
+    for (first, second, why) in [
+        (
+            "*** Update File: a.txt\n*** Move to: b.txt\n@@\n-x\n+X\n",
+            "*** Update File: a.txt\n@@\n-x\n+Z\n",
+            "b.txt already exists",
+        ),
+        (
+            "*** Update File: c.bin\n@@\n-x\n+X\n",
+            "*** Update File: c.bin\n@@\n-x\n+Z\n",
+            "not UTF-8",
+        ),
+    ] {
+        let message = failed(patch(&dir, &Open, &format!("{first}{second}")));
+        assert!(message.contains(why), "{message}");
+        assert!(!message.contains("does not exist"), "{message}");
+    }
+    assert_eq!(read(&dir, "a.txt"), "x\n");
+    assert_eq!(fs::read(dir.path().join("c.bin")).unwrap(), binary);
+}
+
+#[test]
 fn later_hunks_see_the_files_as_earlier_ones_leave_them() {
     let dir = Scratch::new();
     dir.file("a.txt", "1\n2\n");

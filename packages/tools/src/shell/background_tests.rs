@@ -116,6 +116,36 @@ fn a_command_still_running_after_its_wait_moves_to_the_background_with_what_it_p
     assert_eq!(std::fs::read_to_string(file).unwrap(), "first\nsecond\n");
 }
 
+/// The file a job's report names as holding its whole output.
+fn named(report: &str) -> &str {
+    (report.lines())
+        .find_map(|line| line.strip_prefix("Whole output: "))
+        .and_then(|rest| rest.split(" (").next())
+        .expect("the file is named")
+}
+
+#[test]
+fn the_file_a_job_names_holds_what_it_printed_while_it_still_runs() {
+    let (dir, jobs) = (Scratch::new(), Jobs::default());
+    let ways = [
+        json!({"command": "echo first; sleep 1; echo second; sleep 9", "timeout_ms": 500}),
+        json!({"command": "echo first; echo second; sleep 9", "run_in_background": true}),
+    ];
+    for (n, way) in ways.into_iter().enumerate() {
+        let report = bash(&dir, &jobs, way).unwrap();
+        let file = named(&report);
+        if n == 0 {
+            let so_far = std::fs::read_to_string(file).unwrap();
+            assert_eq!(so_far, "first\n", "what it printed before it was moved");
+        }
+        let mut taken = crate::lock(&jobs.taken);
+        let soon = Instant::now() + Duration::from_secs(3);
+        let ended = taken[n].2.until(soon, &|| false).unwrap();
+        assert!(ended.is_none(), "it still runs");
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "first\nsecond\n");
+    }
+}
+
 #[test]
 fn a_command_that_ends_within_its_wait_is_reported_as_ever() {
     let (dir, jobs) = (Scratch::new(), Jobs::default());

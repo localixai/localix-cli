@@ -75,6 +75,9 @@ pub(super) struct Captured {
 pub(super) struct Output {
     render: Render,
     window: Window,
+    /// The spill was named while the command runs ([`Output::keep_whole`]): it holds each line as
+    /// it comes, not once a buffer fills.
+    followed: bool,
 }
 
 impl Output {
@@ -83,6 +86,7 @@ impl Output {
         Self {
             render: Render::default(),
             window: Window::new(root),
+            followed: false,
         }
     }
 
@@ -90,6 +94,9 @@ impl Output {
         let window = &mut self.window;
         self.render
             .push(bytes, &mut |line, ends| window.push(line, ends));
+        if let (true, Some(spill)) = (self.followed, &mut self.window.spill) {
+            spill.flush();
+        }
     }
 
     /// What was printed so far, as the model reads it, the command still running.
@@ -97,14 +104,14 @@ impl Output {
         self.window.so_far()
     }
 
-    /// The file every line printed from now on, and every one held, is written to; `None` when
-    /// none could be made.
+    /// The file every line printed from now on, and every one held, is written to as it comes;
+    /// `None` when none could be made.
     pub(super) fn keep_whole(&mut self) -> Option<PathBuf> {
         self.window.open_spill();
-        self.window
-            .spill
-            .as_ref()
-            .map(|spill| spill.path().to_path_buf())
+        self.followed = true;
+        let spill = self.window.spill.as_mut()?;
+        spill.flush();
+        Some(spill.path().to_path_buf())
     }
 
     pub(super) fn finish(&mut self, span: Span) -> Captured {

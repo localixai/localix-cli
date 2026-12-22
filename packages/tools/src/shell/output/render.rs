@@ -21,6 +21,8 @@ enum State {
     Text,
     /// After an escape.
     Escape,
+    /// Inside an escape of three bytes or more (a charset, `ESC ( B`), up to its final byte.
+    Between,
     /// Inside a control sequence (`ESC [`), up to its final byte.
     Control,
     /// Inside a string (`ESC ]` and its kin), up to BEL or `ESC \`.
@@ -82,8 +84,15 @@ impl Render {
             }
             (State::Escape, b'[') => State::Control,
             (State::Escape, b']' | b'P' | b'X' | b'^' | b'_') => State::Str,
-            // A two-byte sequence (a charset, a keypad mode): nothing to show.
-            (State::Escape, _) => State::Text,
+            (State::Escape | State::Between, 0x20..=0x2f) => State::Between,
+            // A two-byte sequence (a keypad mode), or the end of a longer one: nothing to show.
+            (State::Escape, _) | (State::Between, 0x30..=0x7e) => State::Text,
+            // The sequence never ended: what follows stands.
+            (State::Between, 0x1b) => State::Escape,
+            (State::Between, _) => {
+                self.text(byte, line);
+                State::Text
+            }
             (State::Control, 0x40..=0x7e) => State::Text,
             (State::Control, _) => State::Control,
             (State::Str, 0x07) => State::Text,

@@ -106,6 +106,13 @@ impl Spill {
         }
     }
 
+    /// What was written, in the file now: for one read while the command still prints.
+    pub(super) fn flush(&mut self) {
+        if self.taking != Taking::Broken && self.file.flush().is_err() {
+            self.taking = Taking::Broken;
+        }
+    }
+
     /// Where it is.
     pub(super) fn path(&self) -> &Path {
         &self.path

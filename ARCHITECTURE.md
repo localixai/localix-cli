@@ -511,5 +511,6 @@ cases cite the specification's sections.
 - 50,000 lines of working code (S2), 300 per file (S1).
 - The release binary under 5 MiB (CI: `scripts/check --only size`, which warns past 4 MB; raised
   from 3 MiB by the owner for a release that unwinds a panic, W8); a bundled data
-  file counts.
+  file counts. The Windows binary is not held to it while it is in beta: with Microsoft's C runtime
+  in it, it is 5.3 MB on arm64.
 - Line coverage at least 90% (`scripts/coverage.sh`), raised with coverage, never lowered.

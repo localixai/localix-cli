@@ -10,7 +10,6 @@ use protocol::{Command, Done, Event, ToClient};
 use ratatui::text::Line;
 
 use super::app::{Action, App};
-use super::attach::Pasted;
 use super::event::{Input, Out};
 use super::screen::Screen;
 use super::{live, style, terminal};
@@ -124,9 +123,8 @@ fn act(
             *shown = None;
         }
         Some(Action::Clipboard) => match super::attach::clipboard(&app.pasted) {
-            Ok(Pasted::Picture(path)) => app.composer.attach(path),
-            #[cfg(windows)]
-            Ok(Pasted::Text(text)) => {
+            Ok((Some(path), _)) => app.composer.attach(path),
+            Ok((None, text)) => {
                 app.input(Input::Paste(text), Instant::now());
             }
             Err(why) => {

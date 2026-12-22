@@ -114,15 +114,9 @@ fn home() -> Option<PathBuf> {
     set.map(PathBuf::from)
 }
 
-/// What the clipboard held as the person pressed Ctrl-V.
-#[derive(Debug, PartialEq)]
-pub(crate) enum Pasted {
-    /// A picture, saved as this PNG.
-    Picture(PathBuf),
-    /// Text. A terminal pastes it by itself, but for Windows' own console, which hands the key on.
-    #[cfg(windows)]
-    Text(String),
-}
+/// What the clipboard held as the person pressed Ctrl-V: a picture, saved as this PNG, else text. A
+/// terminal pastes text by itself, but for Windows' own console, which hands the key on.
+pub(crate) type Pasted = (Option<PathBuf>, String);
 
 /// The clipboard's picture, saved as a PNG under `dir`; why not when there is none.
 #[cfg(target_os = "macos")]
@@ -140,7 +134,7 @@ pub(crate) fn clipboard(dir: &Path) -> Result<Pasted, String> {
     osascript.args(["-e", &script]);
     let ran = super::within::within(osascript, std::time::Duration::from_secs(5));
     match ran {
-        Some(_) if path.metadata().is_ok_and(|m| m.len() > 0) => Ok(Pasted::Picture(path)),
+        Some(_) if path.metadata().is_ok_and(|m| m.len() > 0) => Ok((Some(path), String::new())),
         _ => {
             let _ = std::fs::remove_file(&path);
             Err("the clipboard holds no picture".into())
@@ -165,12 +159,12 @@ pub(crate) fn clipboard(dir: &Path) -> Result<Pasted, String> {
         .env("LLX_PASTED", &path);
     let printed = super::within::within(powershell, std::time::Duration::from_secs(10));
     if path.metadata().is_ok_and(|picture| picture.len() > 0) {
-        return Ok(Pasted::Picture(path));
+        return Ok((Some(path), String::new()));
     }
     let text = String::from_utf8(printed.unwrap_or_default()).unwrap_or_default();
     match text.is_empty() {
         true => Err("the clipboard holds no picture and no text".into()),
-        false => Ok(Pasted::Text(text)),
+        false => Ok((None, text)),
     }
 }
 

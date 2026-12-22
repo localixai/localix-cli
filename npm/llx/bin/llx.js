@@ -19,6 +19,9 @@ function fail(message) {
 }
 
 const system = `${process.platform}-${process.arch}`
+if (process.platform === 'win32') {
+  fail('Windows is in beta and not on npm yet: https://localix.ai/cli/docs/install#windows')
+}
 if (!BUILT.includes(system)) {
   fail(`${system} is not supported: macOS and Linux on arm64 or x64 are`)
 }

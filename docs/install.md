@@ -1,6 +1,6 @@
 # Installing llx
 
-llx is one binary for macOS (Apple silicon and Intel), Linux and Windows (x86_64 and arm64). For the
+llx is one binary for macOS (Apple silicon and Intel), Linux and, in beta, Windows (x86_64 and arm64). For the
 short version see the [README](../README.md#quick-start).
 
 - [The install script](#the-install-script)
@@ -27,7 +27,8 @@ curl -fsSL https://raw.githubusercontent.com/localixai/localix-cli/main/scripts/
 
 ## Windows
 
-Windows comes with the release after 0.13.0: 0.13.0 and earlier have no archive for it.
+Windows is in beta, from 0.14.0 on: tell us what does not work in an
+[issue](https://github.com/localixai/localix-cli/issues).
 
 1. Install [Git for Windows](https://gitforwindows.org) (`winget install Git.Git`): llx runs its
    commands in the bash that comes with it. Without it llx starts, and each command says what is

@@ -81,7 +81,7 @@ export const CARDS: Card[] = [
   {
     tag: 'In CI and scripts',
     title: 'Runs under your rules',
-    text: 'A mode is a set of rules and what its commands reach. By default, commands run in the system sandbox with no network: on macOS they write only inside the workspace (never its `.git`); on Linux commands only read while file changes go through patches. Rules come from your command line and settings, never from the repository, and a deny refuses in every mode.',
+    text: 'A mode is a set of rules and what its commands reach. By default, commands run in the system sandbox with no network: on macOS they write only inside the workspace (never its `.git`); on Linux commands only read while file changes go through patches; on Windows, in beta, each command is asked. Rules come from your command line and settings, never from the repository, and a deny refuses in every mode.',
     link: { href: `${DOCS}/modes`, label: 'Modes and trust' },
     panel: [
       {
@@ -249,7 +249,7 @@ export const CARDS: Card[] = [
       {
         grid: [
           [['bad', 'Exact name?'], ['dim', 'use rg instead']],
-          [['bad', 'Windows?'], ['dim', 'macOS and Linux only']],
+          [['bad', 'Windows?'], ['dim', 'in beta: no sandbox, it asks']],
           [['bad', 'No OpenRouter?'], ['dim', 'decide needs it; --no-advice skips advice']],
         ],
       },

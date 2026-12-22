@@ -19,7 +19,7 @@ export function Hero() {
         </p>
         <InstallCommand tabs={INSTALL} />
         <p className="hero-under">
-          macOS and Linux · MIT · <a href={onSite(EDITOR_DOCS)}>Editor setup</a> · <a href={onSite(DOCS)}>Docs</a>
+          macOS, Linux, <a href={onSite(`${DOCS}/install#windows`)}>Windows in beta</a> · MIT · <a href={onSite(EDITOR_DOCS)}>Editor setup</a> · <a href={onSite(DOCS)}>Docs</a>
         </p>
       </div>
       <figure className="hero-demo">

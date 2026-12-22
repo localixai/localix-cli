@@ -21,7 +21,7 @@
   <a href="https://github.com/localixai/localix-cli/releases/latest"><img src="https://img.shields.io/github/v/release/localixai/localix-cli?color=black&label=release" alt="Latest release"></a>
   <a href="https://github.com/localixai/localix-cli/stargazers"><img src="https://img.shields.io/github/stars/localixai/localix-cli?color=black&label=stars" alt="GitHub stars"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-black" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-black" alt="macOS, Linux and Windows">
+  <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows%20beta-black" alt="macOS, Linux and Windows in beta">
 </p>
 
 <p align="center">
@@ -66,7 +66,7 @@ These are seven agents out of many: at least one smaller one, not in the table, 
 curl -fsSL https://llx.sh/install | sh
 ```
 
-Or with npm (Node 18+): `npm i -g @localix-ai/llx` (or try via `npx @localix-ai/llx`). Update with `llx --update` or `npm i -g @localix-ai/llx@latest`. On Windows (from the release after 0.13.0 on), unpack `llx.exe` from the [latest release](https://github.com/localixai/localix-cli/releases/latest) next to [Git for Windows](https://gitforwindows.org), whose bash runs its commands ([Windows](docs/install.md#windows)). More ways (mise, cargo-binstall, cargo, Docker): [Installing llx](docs/install.md).
+Or with npm (Node 18+): `npm i -g @localix-ai/llx` (or try via `npx @localix-ai/llx`). Update with `llx --update` or `npm i -g @localix-ai/llx@latest`. On Windows, in beta: unpack `llx.exe` from the [latest release](https://github.com/localixai/localix-cli/releases/latest) next to [Git for Windows](https://gitforwindows.org), whose bash runs its commands ([Windows](docs/install.md#windows)). More ways (mise, cargo-binstall, cargo, Docker): [Installing llx](docs/install.md).
 
 **2. Run and sign in:**
 

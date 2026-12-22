@@ -32,7 +32,7 @@ In `plan` a command writes no file (but `/dev/null` and a scratch `$TMPDIR` of i
 
 ### Where there is no sandbox
 
-Windows has no sandbox llx could run a command in, nor has a Linux without Landlock. llx says so to you and to the model, and never runs a command as if there were one. In `default` each command is asked of you, and with your yes runs as it is; allow the ones you trust by a rule (`--allow 'bash(cargo test*)'`). With no one at a terminal (`llx exec` in a script) a command no rule allows is refused: use rules, or `-y` where the machine is a throwaway one. In `plan` no command runs, so the model can read nothing. File changes inside the workspace are made and asked as everywhere.
+Windows (in beta) has no sandbox llx could run a command in, nor has a Linux without Landlock. llx says so to you and to the model, and never runs a command as if there were one. In `default` each command is asked of you, and with your yes runs as it is; allow the ones you trust by a rule (`--allow 'bash(cargo test*)'`). With no one at a terminal (`llx exec` in a script) a command no rule allows is refused: use rules, or `-y` where the machine is a throwaway one. In `plan` no command runs, so the model can read nothing. File changes inside the workspace are made and asked as everywhere.
 
 Your own go in `modes` in `~/.config/llx/settings.json` (under `XDG_CONFIG_HOME` when set); one with the name of a built-in mode replaces it. `"reach"` says what its commands reach: `"anything"` (the default for a mode of your own: what no rule allows is asked), `"workspace"` (as `default`) or `"read-only"` (as `plan`; the older `"read_only"` key is an error that says so):
 

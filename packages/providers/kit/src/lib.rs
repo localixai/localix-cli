@@ -1,10 +1,11 @@
 //! What the model providers share, so a new provider is mostly its wire format: an HTTP client on
-//! the OS's own TLS ([`http`]), the pieces of an OAuth sign-in ([`oauth`], [`loopback`] and its
-//! pages), private credential files ([`store`]), a reply asked for and judged ([`asking`]),
-//! server-sent events ([`sse`]), a streamed reply's text as it arrives ([`reading`]), a call the
-//! output limit cut off ([`cut`]), when a request is asked again ([`retry`]), a host's failure
-//! ([`failure`]) and the prompt cache's key ([`cache`]). It implements no port and knows no
-//! provider.
+//! the OS's own TLS ([`http`]) with an exchange read part by part ([`exchange`]) and how long an
+//! answer is waited for ([`waiting`]), the pieces of an OAuth sign-in ([`oauth`], [`loopback`] and
+//! its pages), private credential files ([`store`]), a reply asked for and judged ([`asking`]),
+//! server-sent events ([`sse`]), a streamed reply's text as it arrives ([`reading`]), a call's
+//! arguments put right ([`arguments`]) or cut off by the output limit ([`cut`]), the model's
+//! window ([`window`]), when a request is asked again ([`retry`]), a host's failure ([`failure`])
+//! and the prompt cache's key ([`cache`]). It implements no port and knows no provider.
 
 // S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
 #![forbid(unsafe_code)]
@@ -25,6 +26,8 @@ pub mod reading;
 pub mod retry;
 pub mod sse;
 pub mod store;
+#[cfg(test)]
+mod testing;
 pub mod waiting;
 pub mod window;
 

@@ -1,5 +1,5 @@
 use contracts::catalog::{Effort, ModelEntry, Selection};
-use contracts::chat::{Calling, Request, TaskId};
+use contracts::chat::Request;
 
 use super::super::{request, route};
 use super::*;
@@ -80,13 +80,8 @@ fn sent(texts: Texts) -> Value {
     let conversation = conversation();
     let tools = [patch(), read_tool()];
     let request = Request {
-        conversation: &conversation,
         tools: &tools,
-        calling: Calling::Any,
-        deadline: None,
-        effort: None,
-        task: TaskId::NONE,
-        words: &contracts::chat::Unread,
+        ..Request::of(&conversation)
     };
     request_body(&selection(), request, texts)
 }

@@ -1,5 +1,5 @@
 use contracts::catalog::Effort;
-use contracts::chat::{Calling, Chat, ChatError, Completion, Ending, Message, Request, TaskId};
+use contracts::chat::{Chat, ChatError, Completion, Ending, Message, Request};
 use contracts::tool::{Input, ToolSpec};
 use std::sync::{Arc, Mutex};
 
@@ -34,13 +34,8 @@ fn ask<'a>(
     tools: &'a [ToolSpec],
 ) -> Result<Completion, ChatError> {
     model.complete(Request {
-        conversation,
         tools,
-        calling: Calling::Any,
-        deadline: None,
-        effort: None,
-        task: TaskId::NONE,
-        words: &contracts::chat::Unread,
+        ..Request::of(conversation)
     })
 }
 
@@ -257,13 +252,8 @@ fn the_answers_words_reach_the_reader_as_they_arrive_and_its_thinking_apart_befo
     let heard = crate::testing::Heard::default();
     let completion = model
         .complete(Request {
-            conversation: &[Message::User("explain".into())],
-            tools: &[],
-            calling: Calling::Any,
-            deadline: None,
-            effort: None,
-            task: TaskId::NONE,
             words: &heard,
+            ..Request::of(&[Message::User("explain".into())])
         })
         .unwrap();
     assert_eq!(completion.text.as_deref(), Some("Hash maps hash keys."));

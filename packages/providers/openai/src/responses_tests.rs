@@ -39,13 +39,8 @@ fn entry(id: &str) -> ModelEntry {
 /// A request of `conversation` as `calling` says, with no tool, deadline, level or task.
 fn asking<'a>(conversation: &'a [Message], calling: Calling<'a>) -> Request<'a> {
     Request {
-        conversation,
-        tools: &[],
         calling,
-        deadline: None,
-        effort: None,
-        task: TaskId::NONE,
-        words: &contracts::chat::Unread,
+        ..Request::of(conversation)
     }
 }
 

@@ -121,15 +121,15 @@ impl Catalog {
         Some(read.get_or_init(|| Box::new(Self::built_in())))
     }
 
-    /// The providers llx can call (a usable model over chat completions), the popular first.
-    pub fn ids(&self) -> Vec<&str> {
-        let under = self
-            .under()
-            .into_iter()
-            .flat_map(|under| under.providers.keys());
-        let mut ids: Vec<&str> = (self.providers.keys().chain(under))
-            .map(String::as_str)
-            .collect();
+    /// Every provider's id, this catalog's and the built-in one's: one in both twice.
+    fn every(&self) -> impl Iterator<Item = &str> {
+        let under = (self.under().into_iter()).flat_map(|under| under.providers.keys());
+        (self.providers.keys().chain(under)).map(String::as_str)
+    }
+
+    /// Every provider's id once, the popular first.
+    fn ranked(&self) -> Vec<&str> {
+        let mut ids: Vec<&str> = self.every().collect();
         let rank = |id: &str| {
             POPULAR
                 .iter()
@@ -138,6 +138,12 @@ impl Catalog {
         };
         ids.sort_unstable_by_key(|id| (rank(id), *id));
         ids.dedup();
+        ids
+    }
+
+    /// The providers llx can call (a usable model over chat completions), the popular first.
+    pub fn ids(&self) -> Vec<&str> {
+        let mut ids = self.ranked();
         ids.retain(|id| self.callable(id));
         ids
     }
@@ -151,18 +157,17 @@ impl Catalog {
 
     /// The provider llx can call whose API is at `base`'s host: a host the settings name there
     /// is that provider under another name. Each provider is asked by its first model with an
-    /// address, so none is decoded whole.
+    /// address, so none is decoded whole, and none after the one found is read.
     pub fn at(&self, base: &str) -> Option<&str> {
         let host = authority(base)?;
-        self.ids().into_iter().find(|id| {
-            let models = self.provider(id).into_iter().flat_map(Provider::models);
-            let mut hosts =
-                models.map(|(_, m)| m.api.values().filter_map(|api| authority(&api.base_url)));
-            hosts.find_map(|mut hosts| {
-                hosts
-                    .next()
-                    .map(|first| first == host || hosts.any(|h| h == host))
-            }) == Some(true)
+        self.ranked().into_iter().find(|id| {
+            let mut models = self.provider(id).into_iter().flat_map(Provider::models);
+            let hosts = models.find_map(|(_, model)| {
+                let apis = model.api.values();
+                let hosts: Vec<_> = apis.filter_map(|api| authority(&api.base_url)).collect();
+                (!hosts.is_empty()).then_some(hosts)
+            });
+            hosts.is_some_and(|hosts| hosts.contains(&host)) && self.callable(id)
         })
     }
 
@@ -232,13 +237,9 @@ impl Catalog {
     /// The model a host's `id` names, as [`Catalog::known`] says, and whether its provider's
     /// models take cache marks.
     fn find(&self, id: &str) -> Option<(&Model, bool)> {
-        let under = self.under().into_iter().flat_map(|u| u.providers.keys());
-        let providers: Vec<&str> = (self.providers.keys().chain(under))
-            .map(String::as_str)
-            .collect();
         let has = |provider: &str, id: &str| self.model(provider, id).filter(|m| m.usable());
-        let anywhere = |id: &str| providers.iter().find_map(|p| Some((*p, has(p, id)?)));
-        let (provider, model) = anywhere(id).or_else(|| match id.split_once('/') {
+        let anywhere = self.every().find_map(|p| Some((p, has(p, id)?)));
+        let (provider, model) = anywhere.or_else(|| match id.split_once('/') {
             Some((vendor, bare)) => Some((vendor, has(vendor, bare)?)),
             None => None,
         })?;

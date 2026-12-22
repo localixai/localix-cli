@@ -63,8 +63,7 @@ const TOO_LONG: [&str; 14] = [
 /// Whether a refusal with `status` that says `message` is of a conversation longer than the model
 /// takes: a shorter one may be asked again. A rate limit (429) that counts tokens is not, but where
 /// the one request is larger than a minute's: OpenAI words that one so.
-#[must_use]
-pub fn too_long(status: u16, message: &str) -> bool {
+pub(crate) fn too_long(status: u16, message: &str) -> bool {
     let message = message.to_ascii_lowercase();
     let said = || TOO_LONG.iter().any(|words| message.contains(words));
     match status {

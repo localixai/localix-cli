@@ -1,26 +1,7 @@
 //! The hosts looked for: the well-known local servers at the address each listens on by default,
 //! then those the person's settings name, local or not.
 
-use crate::{Host, Kind};
-
-/// A host the person's settings name.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Custom {
-    pub name: String,
-    pub kind: Kind,
-    /// `http://box:8080/v1`, or the server's address alone (`/v1` is added).
-    pub url: String,
-    /// The key it asks for; empty for none.
-    pub key: String,
-    /// Its models, for a host that lists none.
-    pub models: Vec<String>,
-    /// Its models' context; 0 for unsaid.
-    pub context: u64,
-    /// The most a reply writes; 0 for unsaid.
-    pub output: u64,
-    /// Whether this host accepts `reasoning_effort` levels on unknown models.
-    pub reasoning: bool,
-}
+use crate::Host;
 
 /// Whether the well-known hosts are looked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,10 +12,10 @@ pub enum Known {
 }
 
 /// Every host that may run models: Ollama's (at `ollama_host`, as `OLLAMA_HOST` names it, else
-/// its default), LM Studio's and llama.cpp's server's, then `custom`. A custom host of a known
-/// one's id replaces it.
+/// its default), LM Studio's and llama.cpp's server's, then `named`, the settings'. One of the same
+/// id as another replaces it.
 #[must_use]
-pub fn hosts(ollama_host: Option<&str>, known: Known, custom: &[Custom]) -> Vec<Host> {
+pub fn hosts(ollama_host: Option<&str>, known: Known, named: Vec<Host>) -> Vec<Host> {
     let mut hosts: Vec<Host> = match known {
         Known::Skipped => vec![],
         Known::Looked => vec![
@@ -43,25 +24,22 @@ pub fn hosts(ollama_host: Option<&str>, known: Known, custom: &[Custom]) -> Vec<
             plain("llama.cpp", "llama.cpp", "http://127.0.0.1:8080/v1"),
         ],
     };
-    for custom in custom {
-        let id = custom.name.trim().to_ascii_lowercase();
-        if id.is_empty() || custom.url.trim().is_empty() {
-            continue;
-        }
-        hosts.retain(|host| host.id != id);
-        hosts.push(Host {
-            id,
-            name: custom.name.trim().to_string(),
-            kind: custom.kind,
-            base: base(&custom.url),
-            key: custom.key.clone(),
-            models: custom.models.clone(),
-            context: custom.context,
-            output: custom.output,
-            reasoning: custom.reasoning,
-        });
+    for named in named {
+        hosts.retain(|host| host.id != named.id);
+        hosts.push(named);
     }
     hosts
+}
+
+impl Host {
+    /// The host the person calls `name` at `url` (`http://box:8080/v1`, or the server's address
+    /// alone: `/v1` is added), with nothing more said of it; `None` when either is empty.
+    #[must_use]
+    pub fn named(name: &str, url: &str) -> Option<Self> {
+        let name = name.trim();
+        let whole = !name.is_empty() && !url.trim().is_empty();
+        whole.then(|| plain(&name.to_ascii_lowercase(), name, &base(url)))
+    }
 }
 
 fn plain(id: &str, name: &str, base: &str) -> Host {

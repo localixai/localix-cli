@@ -1,5 +1,5 @@
-//! The HTTP client to the Messages API at an address, with its key, over the kit's [`Http`]. One
-//! agent keeps the connection alive across a run's requests.
+//! The HTTP client to the Messages API at an address, with its key, over the kit's [`Http`],
+//! which keeps its connections from one request to the next.
 
 use std::time::Duration;
 

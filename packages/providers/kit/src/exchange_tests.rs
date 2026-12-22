@@ -1,16 +1,9 @@
 use std::io::Write as _;
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::App;
-
-const APP: App = App {
-    name: "llx",
-    slug: "llx",
-    version: "0",
-    site: "https://llx.sh",
-};
+use crate::testing::{APP, whole_request};
 
 /// A server that reads one request whole and answers with `answer`, then waits for `more` before
 /// it closes; the request it read comes back from the join.
@@ -24,7 +17,7 @@ fn serving(
         .name("serving".into())
         .spawn(move || {
             let (mut socket, _) = server.accept().unwrap();
-            let seen = request(&mut socket);
+            let seen = whole_request(&mut socket);
             socket.write_all(answer.as_bytes()).unwrap();
             if let Some(more) = more {
                 let _ = more.recv_timeout(Duration::from_secs(5));
@@ -33,27 +26,6 @@ fn serving(
         })
         .unwrap();
     (address, thread)
-}
-
-/// A request read to its end, its body by its `content-length`.
-fn request(socket: &mut TcpStream) -> Vec<u8> {
-    let (mut seen, mut piece) = (vec![], [0_u8; 4096]);
-    loop {
-        if let Some(end) = seen.windows(4).position(|four| four == b"\r\n\r\n") {
-            let head = String::from_utf8_lossy(&seen[..end]).to_ascii_lowercase();
-            let length = (head.lines())
-                .find_map(|line| line.strip_prefix("content-length:"))
-                .map_or(0, |value| value.trim().parse::<usize>().unwrap());
-            if seen.len() >= end + 4 + length {
-                return seen;
-            }
-        }
-        let read = std::io::Read::read(socket, &mut piece).unwrap();
-        if read == 0 {
-            return seen;
-        }
-        seen.extend_from_slice(&piece[..read]);
-    }
 }
 
 fn soon() -> Instant {
@@ -212,7 +184,7 @@ fn a_post_says_its_request_went_out_before_the_answer_comes() {
         .name("holding".into())
         .spawn(move || {
             let (mut socket, _) = server.accept().unwrap();
-            let seen = request(&mut socket);
+            let seen = whole_request(&mut socket);
             // The answer waits until the client said its request went out.
             let said = gone.recv_timeout(Duration::from_secs(5)).is_ok();
             let answer = "HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n";

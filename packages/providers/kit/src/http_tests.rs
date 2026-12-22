@@ -1,13 +1,7 @@
 use std::net::TcpListener;
 
 use super::*;
-
-const APP: App = App {
-    name: "llx",
-    slug: "llx",
-    version: "0",
-    site: "https://llx.sh",
-};
+use crate::testing::{APP, whole_request};
 
 #[test]
 fn a_request_refused_was_not_sent_and_one_left_unanswered_was() {
@@ -243,29 +237,6 @@ fn a_streamed_answer_is_handed_on_before_it_ends() {
     assert_eq!(reply.unwrap().body, "firstrest");
     assert_eq!(pieces.concat(), "firstrest");
     assert_eq!(pieces[0], "first");
-}
-
-/// A request read to its end, its body too (by its `content-length`): a server that closes with
-/// part of the request unread resets the connection, which the client may read as the peer gone
-/// before the answer's end.
-fn whole_request(socket: &mut std::net::TcpStream) -> Vec<u8> {
-    let (mut seen, mut piece) = (vec![], [0_u8; 4096]);
-    loop {
-        if let Some(end) = seen.windows(4).position(|four| four == b"\r\n\r\n") {
-            let head = String::from_utf8_lossy(&seen[..end]).to_ascii_lowercase();
-            let length = (head.lines())
-                .find_map(|line| line.strip_prefix("content-length:"))
-                .map_or(0, |value| value.trim().parse::<usize>().unwrap());
-            if seen.len() >= end + 4 + length {
-                return seen;
-            }
-        }
-        let read = std::io::Read::read(socket, &mut piece).unwrap();
-        if read == 0 {
-            return seen;
-        }
-        seen.extend_from_slice(&piece[..read]);
-    }
 }
 
 #[test]

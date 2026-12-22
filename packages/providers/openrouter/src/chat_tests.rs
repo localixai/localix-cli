@@ -1,5 +1,5 @@
 use contracts::catalog::Effort;
-use contracts::chat::{TaskId, ToolCall};
+use contracts::chat::ToolCall;
 
 use super::*;
 use contracts::tool::Input;
@@ -156,13 +156,9 @@ fn body_with(
         input: Input::Json(json!({"type": "object"})),
     }];
     let request = Request {
-        conversation: &conversation,
         tools: &tools,
         calling,
-        deadline: None,
-        effort: None,
-        task: TaskId::NONE,
-        words: &contracts::chat::Unread,
+        ..Request::of(&conversation)
     };
     body(wire, selection, &request, switch)
 }
@@ -287,15 +283,7 @@ fn openai_itself_is_sent_a_cache_key_per_conversation_and_others_none() {
     // OpenAI routes by the key: one shared by every session puts them all on one machine, past
     // what it takes, and the rest read the conversation afresh. Each conversation keys its own.
     let key = |wire: Wire, conversation: &[Message]| {
-        let request = Request {
-            conversation,
-            tools: &[],
-            calling: Calling::Any,
-            deadline: None,
-            effort: None,
-            task: TaskId::NONE,
-            words: &contracts::chat::Unread,
-        };
+        let request = Request::of(conversation);
         body(
             wire,
             &selection(vec![], Effort::Off),
@@ -459,13 +447,8 @@ fn a_patch_is_offered_as_a_function_with_one_string_argument() {
     let conversation = [Message::User("goal".into())];
     let tools = [patch()];
     let request = Request {
-        conversation: &conversation,
         tools: &tools,
-        calling: Calling::Any,
-        deadline: None,
-        effort: None,
-        task: TaskId::NONE,
-        words: &contracts::chat::Unread,
+        ..Request::of(&conversation)
     };
     let body = body(
         Wire::OpenRouter,
@@ -525,15 +508,7 @@ fn openrouter_groups_a_conversations_requests_into_one_session() {
     // OpenRouter's sessions: its logs show them together, and it routes them where the cache is.
     let selection = selection_of("lab/model", vec![], Effort::Off);
     let session = |wire: Wire, conversation: &[Message]| {
-        let request = Request {
-            conversation,
-            tools: &[],
-            calling: Calling::Any,
-            deadline: None,
-            effort: None,
-            task: TaskId::NONE,
-            words: &contracts::chat::Unread,
-        };
+        let request = Request::of(conversation);
         body(wire, &selection, &request, Switch::Named)["session_id"].clone()
     };
     let opened = |goal: &str| {
@@ -757,15 +732,7 @@ fn a_host_whose_settings_say_its_output_keeps_the_levels_bound() {
 
 fn limited(wire: Wire, selection: &Selection) -> Value {
     let conversation = [Message::User("goal".into())];
-    let request = Request {
-        conversation: &conversation,
-        tools: &[],
-        calling: Calling::Any,
-        deadline: None,
-        effort: None,
-        task: TaskId::NONE,
-        words: &contracts::chat::Unread,
-    };
+    let request = Request::of(&conversation);
     body(wire, selection, &request, Switch::Named)
 }
 
@@ -838,15 +805,7 @@ fn a_replys_limit_fits_in_what_the_prompt_leaves_of_the_window() {
     };
     let limit = |chars: usize| {
         let conversation = [Message::User("x".repeat(chars))];
-        let request = Request {
-            conversation: &conversation,
-            tools: &[],
-            calling: Calling::Any,
-            deadline: None,
-            effort: None,
-            task: TaskId::NONE,
-            words: &contracts::chat::Unread,
-        };
+        let request = Request::of(&conversation);
         let selection = Selection::new(model.clone());
         body(Wire::Plain, &selection, &request, Switch::Named)["max_tokens"].as_u64()
     };

@@ -3,7 +3,7 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
 use contracts::catalog::{Effort, ModelEntry, Selection};
-use contracts::chat::{Calling, Chat, Message, Request, TaskId};
+use contracts::chat::{Chat, Message, Request};
 use provider_kit::http::{HttpError, Reply};
 use serde_json::json;
 
@@ -174,15 +174,7 @@ fn openrouter_at_another_address_is_still_sent_openrouters_fields() {
         routing: None,
     };
     let conversation = [Message::User("goal".into())];
-    let request = Request {
-        conversation: &conversation,
-        tools: &[],
-        calling: Calling::Any,
-        deadline: None,
-        effort: None,
-        task: TaskId::NONE,
-        words: &contracts::chat::Unread,
-    };
+    let request = Request::of(&conversation);
     assert_eq!(chat.complete(request).unwrap().text.as_deref(), Some("hi"));
     let sent = sent.lock().unwrap()[0].clone();
     assert_eq!(sent["reasoning"], json!({"effort": "high"}));
@@ -280,13 +272,8 @@ fn a_conversations_own_level_goes_out_where_the_model_offers_it() {
     let conversation = [Message::User("goal".into())];
     for effort in [Effort::Low, Effort::Medium] {
         let request = Request {
-            conversation: &conversation,
-            tools: &[],
-            calling: Calling::Any,
-            deadline: None,
             effort: Some(effort),
-            task: TaskId::NONE,
-            words: &contracts::chat::Unread,
+            ..Request::of(&conversation)
         };
         chat.complete(request).unwrap();
     }
@@ -491,15 +478,7 @@ fn openrouters_routing_goes_only_to_openrouter() {
             routing: Some(routing.clone()),
         };
         let conversation = [Message::User("goal".into())];
-        let request = Request {
-            conversation: &conversation,
-            tools: &[],
-            calling: Calling::Any,
-            deadline: None,
-            effort: None,
-            task: TaskId::NONE,
-            words: &contracts::chat::Unread,
-        };
+        let request = Request::of(&conversation);
         chat.complete(request).unwrap();
         sent.lock().unwrap()[0].clone()
     };
@@ -531,15 +510,7 @@ fn a_conversation_too_long_for_the_host_is_told_from_any_other_refusal() {
             routing: None,
         };
         let conversation = [Message::User("goal".into())];
-        let request = Request {
-            conversation: &conversation,
-            tools: &[],
-            calling: Calling::Any,
-            deadline: None,
-            effort: None,
-            task: TaskId::NONE,
-            words: &contracts::chat::Unread,
-        };
+        let request = Request::of(&conversation);
         let error = chat.complete(request).unwrap_err();
         assert_eq!(
             matches!(error, ChatError::TooLong(_)),

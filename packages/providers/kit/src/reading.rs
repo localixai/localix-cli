@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::sse::Feed;
 
 /// How often text goes on at most: half the interface's frame, so each frame has what came.
-pub const EVERY: Duration = Duration::from_millis(40);
+const EVERY: Duration = Duration::from_millis(40);
 
 /// What an event of the wire says, as text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,12 +38,18 @@ pub enum Piece<'a> {
 pub struct Reading<'a> {
     /// An event's text, as the provider's wire carries it; `None` for any other event.
     text: fn(&Value) -> Option<Said<'_>>,
+    held: Held<'a>,
+    feed: Feed,
+}
+
+/// Text come and not yet gone on.
+struct Held<'a> {
     /// Where it goes; `None`: nobody reads it, and no event is parsed.
     to: Option<&'a dyn Fn(Piece<'_>)>,
+    /// How often it goes on at most.
     every: Duration,
-    feed: Feed,
-    /// Text come and not yet gone on, and whether it is the reasoning's.
-    held: String,
+    text: String,
+    /// Whether it is the reasoning's.
     thought: bool,
     /// When text last went on.
     last: Option<Instant>,
@@ -51,14 +57,29 @@ pub struct Reading<'a> {
     gave: bool,
 }
 
+impl Held<'_> {
+    /// What is held goes on, if anything is.
+    fn send(&mut self) {
+        let Some(to) = self.to.filter(|_| !self.text.is_empty()) else {
+            return;
+        };
+        to(match self.thought {
+            true => Piece::Thought(&self.text),
+            false => Piece::More(&self.text),
+        });
+        self.text.clear();
+        self.last = Some(Instant::now());
+        self.gave = true;
+    }
+}
+
 impl<'a> Reading<'a> {
     /// Each event's `text` handed on `to` its reader.
     pub fn new(text: fn(&Value) -> Option<Said<'_>>, to: &'a dyn Fn(Piece<'_>)) -> Self {
-        Self {
-            text,
-            to: Some(to),
-            ..Self::none()
-        }
+        let mut reading = Reading::none();
+        reading.text = text;
+        reading.held.to = Some(to);
+        reading
     }
 
     /// A reply nobody reads as it arrives: a decision, a key's exchange.
@@ -66,84 +87,58 @@ impl<'a> Reading<'a> {
     pub fn none() -> Self {
         Self {
             text: |_| None,
-            to: None,
-            every: EVERY,
+            held: Held {
+                to: None,
+                every: EVERY,
+                text: String::new(),
+                thought: false,
+                last: None,
+                gave: false,
+            },
             feed: Feed::default(),
-            held: String::new(),
-            thought: false,
-            last: None,
-            gave: false,
         }
-    }
-
-    /// The same, text going on at most every `every` (C2: a test's own).
-    #[must_use]
-    pub fn every(self, every: Duration) -> Self {
-        Self { every, ..self }
     }
 
     /// An attempt begins: what an earlier one handed on is void, and said so.
     pub fn attempt(&mut self) {
-        if let (Some(to), true) = (self.to, self.gave) {
+        if let (Some(to), true) = (self.held.to, self.held.gave) {
             to(Piece::Again);
         }
-        self.gave = false;
-        self.held.clear();
+        self.held.gave = false;
+        self.held.text.clear();
         self.feed = Feed::default();
     }
 
     /// Bytes of the body, as they came.
     pub fn arrived(&mut self, bytes: &[u8]) {
-        let Some(to) = self.to else {
+        if self.held.to.is_none() {
             return;
-        };
-        let (text, every) = (self.text, self.every);
-        let (held, thought) = (&mut self.held, &mut self.thought);
-        let (last, gave) = (&mut self.last, &mut self.gave);
+        }
+        let held = &mut self.held;
         self.feed.push(bytes, |event| {
-            let said = text(&event);
-            let now = Instant::now();
-            let mut due = last.is_none_or(|last| now.duration_since(last) >= every);
-            if let Some(said) = said {
-                let (more, of_thought) = match said {
+            let mut due = held.last.is_none_or(|last| last.elapsed() >= held.every);
+            if let Some(said) = (self.text)(&event) {
+                let (more, thought) = match said {
                     Said::Words(more) => (more, false),
                     Said::Thought(more) => (more, true),
                 };
                 // The other kind begins: what is held of the one before goes on first.
-                if of_thought != *thought && !held.is_empty() {
-                    to(piece(held, *thought));
-                    held.clear();
+                if thought != held.thought && !held.text.is_empty() {
+                    held.send();
                     due = true;
                 }
-                *thought = of_thought;
-                held.push_str(more);
+                held.thought = thought;
+                held.text.push_str(more);
             }
-            if !held.is_empty() && due {
-                to(piece(held, *thought));
-                held.clear();
-                *last = Some(now);
-                *gave = true;
+            if due {
+                held.send();
             }
         });
     }
 
     /// The body ended: what is held goes on.
     pub fn ended(&mut self) {
-        if let (Some(to), false) = (self.to, self.held.is_empty()) {
-            to(piece(&self.held, self.thought));
-            self.held.clear();
-            self.last = Some(Instant::now());
-            self.gave = true;
-        }
-    }
-}
-
-/// `text` as the piece of its kind.
-fn piece(text: &str, thought: bool) -> Piece<'_> {
-    if thought {
-        Piece::Thought(text)
-    } else {
-        Piece::More(text)
+        self.held.send();
     }
 }
 

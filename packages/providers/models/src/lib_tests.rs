@@ -216,6 +216,14 @@ fn a_catalog_decodes_only_the_models_asked_for() {
     assert_eq!(decoded(), 65 + 1);
 }
 
+#[test]
+fn a_provider_found_by_its_address_leaves_those_after_it_undecoded() {
+    let catalog = Catalog::parse(&large(40, 25)).unwrap();
+    assert_eq!(catalog.at("https://api.p0.dev/v1"), Some("p0"));
+    let read = (catalog.providers.values()).filter_map(|p| p.get(&catalog.text));
+    assert_eq!(read.map(Provider::decoded).sum::<usize>(), 1);
+}
+
 impl Catalog {
     /// Whether the built-in files under it were read.
     fn read_built_in(&self) -> bool {

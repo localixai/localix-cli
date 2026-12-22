@@ -209,6 +209,22 @@ pub struct Request<'a> {
     pub words: &'a dyn Words,
 }
 
+impl<'a> Request<'a> {
+    /// `conversation` asked on its own: no tool, deadline, level or task, nobody reading along.
+    #[must_use]
+    pub fn of(conversation: &'a [Message]) -> Self {
+        Self {
+            conversation,
+            tools: &[],
+            calling: Calling::Any,
+            deadline: None,
+            effort: None,
+            task: TaskId::NONE,
+            words: &Unread,
+        }
+    }
+}
+
 /// The reply's words as they arrive, for whoever shows them while the model writes (P1): its
 /// answer's text, and the summary of its reasoning where the host gives one in words, never its
 /// calls or a sealed reasoning. A provider that reads its reply whole says nothing here; the

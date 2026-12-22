@@ -1,13 +1,13 @@
 //! The chat port over OpenAI's chat completions, with tool calling: OpenRouter's models, and any
 //! provider's that speaks the same wire, each reply streamed. OpenRouter takes its own
-//! `reasoning` object, a usage report with the cost, a session per conversation and prompt-cache
-//! marks for the models that take them; the others take `reasoning_effort` and say their usage
-//! in the stream, and OpenAI's own API a prompt cache's key per conversation and its own name
-//! for the output limit.
+//! `reasoning` object, a usage report with the cost and a session per conversation; the others
+//! take `reasoning_effort` or a toggle of their own and say their usage in the stream, and
+//! OpenAI's own API a prompt cache's key per conversation and its own name for the output limit.
+//! Prompt-cache marks go to OpenRouter and to a plain host, for the models that take them.
 
 use contracts::catalog::Selection;
 use contracts::chat::{Calling, Chat, ChatError, Completion, Ending, Message, Request};
-use contracts::tool::{Image, ToolSpec};
+use contracts::tool::{Image, ToolSpec, sent_back};
 use serde_json::{Value, json};
 
 use provider_kit::failure::ApiError;
@@ -230,11 +230,7 @@ fn wire(message: &Message, model: &str, tools: &[ToolSpec]) -> Value {
                     .iter()
                     .map(|call| {
                         // A patch's text goes back in the one argument it was offered with.
-                        let arguments = match tools.iter().find(|spec| spec.name == call.name) {
-                            Some(spec) => spec.input.to_function(&call.arguments),
-                            None if call.arguments.is_object() => call.arguments.clone(),
-                            None => json!({}),
-                        };
+                        let arguments = sent_back(tools, &call.name, &call.arguments);
                         json!({"id": call.id, "type": "function", "function": {
                             "name": call.name, "arguments": arguments.to_string()}})
                     })

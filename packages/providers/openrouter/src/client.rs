@@ -1,6 +1,6 @@
 //! The HTTP client to OpenRouter, and to any endpoint that speaks OpenAI's chat completions at
 //! another address (DeepSeek, xAI, Groq, Mistral…: the catalog gives the address), over the
-//! kit's [`Http`]. Its one agent keeps the connection alive across steps, so a decision costs a
+//! kit's [`Http`], which keeps its connections from one request to the next, so a decision costs a
 //! request, not a handshake.
 
 use std::sync::{Mutex, PoisonError};
@@ -35,10 +35,12 @@ pub(crate) enum Wire {
     OpenRouter,
     /// OpenAI itself: `reasoning_effort`, `max_completion_tokens`, and the prompt cache's key.
     OpenAi,
-    /// Any other host: `reasoning_effort` only; a field it does not know may be refused.
+    /// Any other host: `reasoning_effort` or the host's own toggle, the usage asked for in the
+    /// stream, and cache marks for a model that takes them; a field it refuses is left out
+    /// (`mend`).
     Plain,
-    /// A server on the person's own machine (llama.cpp's, Ollama, LM Studio): the plain fields,
-    /// and a reply waited for as long as such a host takes to read a long prompt.
+    /// A server on the person's own machine (llama.cpp's, Ollama, LM Studio): the plain fields
+    /// without the marks, and a reply waited for as long as such a host takes to read a long prompt.
     Local,
 }
 

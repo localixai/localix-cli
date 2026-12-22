@@ -2,7 +2,7 @@
 //! written into `settings.json` beside the hosts the person named there by hand, under `local`
 //! when its address is this machine's and under `hosts` when it is any other.
 
-use local::{Custom, Kind, Known};
+use local::{Host, Kind};
 use serde_json::{Value, json};
 
 use super::{Provider, catalog, hosts};
@@ -45,15 +45,11 @@ impl Provider {
             (false, Kind::Local) => format!("http://{address}"),
             (false, Kind::Any) => format!("https://{address}"),
         };
-        let custom = Custom {
-            name: name.to_string(),
+        let host = Host {
             kind,
-            url: url.clone(),
             key: key.to_string(),
-            ..Custom::default()
+            ..Host::named(name, &url).ok_or_else(|| format!("{address:?} is not an address"))?
         };
-        let found = local::hosts(None, Known::Skipped, &[custom]).pop();
-        let host = found.ok_or_else(|| format!("{address:?} is not an address"))?;
         if hosts::running(&host).is_none() {
             let base = &host.base;
             return Err(format!("{base} does not answer (asked {base}/models)"));

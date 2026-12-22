@@ -83,6 +83,18 @@ impl Input {
     }
 }
 
+/// The arguments of an earlier call of `name`'s as a function's, for a request that offers `tools`:
+/// as the tool takes them ([`Input::to_function`]), and for one not offered now, as they are when
+/// they are an object, else an empty one.
+#[must_use]
+pub fn sent_back(tools: &[ToolSpec], name: &str, arguments: &Value) -> Value {
+    match tools.iter().find(|spec| spec.name == name) {
+        Some(spec) => spec.input.to_function(arguments),
+        None if arguments.is_object() => arguments.clone(),
+        None => json!({}),
+    }
+}
+
 /// What a call did: what the model reads, and what only the person sees.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ToolOutput {

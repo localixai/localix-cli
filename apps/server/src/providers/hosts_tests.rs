@@ -1,3 +1,4 @@
+use super::super::catalog;
 use super::*;
 
 #[test]
@@ -6,15 +7,14 @@ fn the_settings_name_hosts_with_a_key_or_none() {
         {"name": "box", "url": "http://box.lan:8080", "key": "k"},
         {"name": "mlx", "url": "http://127.0.0.1:9000/v1"},
         "not a host"]}"#;
-    let hosts = custom(&serde_json::from_str(settings).unwrap());
+    let hosts = named(&serde_json::from_str(settings).unwrap());
     assert_eq!(hosts[0].name, "box");
-    assert_eq!(hosts[0].url, "http://box.lan:8080");
+    assert_eq!(hosts[0].base, "http://box.lan:8080/v1");
     assert_eq!(hosts[0].key, "k");
     assert_eq!((hosts[1].name.as_str(), hosts[1].key.as_str()), ("mlx", ""));
-    // One with no name is dropped where the hosts are put together.
-    assert_eq!(hosts[2], Custom::default());
+    assert_eq!(hosts.len(), 2, "one with no name is none");
     assert!(hosts.iter().all(|host| host.kind == Kind::Local));
-    assert_eq!(custom(&Settings::new()), []);
+    assert_eq!(named(&Settings::new()), []);
 }
 
 #[test]
@@ -23,7 +23,7 @@ fn the_settings_name_hosts_anywhere_with_what_they_say_of_their_models() {
         "hosts": [{"name": "work", "url": "https://llm.example/v1", "key": "sk",
                    "models": ["big", 7], "context": 200000, "output": 16000,
                    "reasoning": true}]}"#;
-    let hosts = custom(&serde_json::from_str(settings).unwrap());
+    let hosts = named(&serde_json::from_str(settings).unwrap());
     assert_eq!(hosts[0].kind, Kind::Local);
     let work = &hosts[1];
     assert_eq!((work.name.as_str(), work.kind), ("work", Kind::Any));
@@ -61,4 +61,37 @@ fn a_host_at_a_providers_address_keeps_what_the_settings_say_of_a_model_the_cata
         ..host
     };
     assert!(entry(&unsaid, "lab/released-today").efforts.is_empty());
+}
+
+#[test]
+fn what_a_host_says_of_a_model_it_lists_lies_over_the_catalogs_word() {
+    let known = catalog().known("anthropic/claude-haiku-5.5").unwrap();
+    assert!(!known.efforts.is_empty() && known.output > 0);
+    let host = Host {
+        kind: Kind::Any,
+        base: "https://llm.example/v1".into(),
+        // The host's own word of this model comes before the settings' for all of its models.
+        context: 7_000,
+        ..Host::default()
+    };
+    let mut listed = local::entry(&host, "anthropic/claude-haiku-5.5", 100_000);
+    listed.output = 0;
+    let model = cataloged(&host, listed.clone());
+    assert_eq!((model.context, model.output), (100_000, known.output));
+    assert_eq!(
+        (&model.name, &model.efforts, model.marks),
+        (&known.name, &known.efforts, known.marks)
+    );
+    let every = Host {
+        reasoning: true,
+        ..host.clone()
+    };
+    let model = cataloged(&every, listed.clone());
+    assert_eq!(model.efforts, contracts::catalog::Effort::ALL);
+    // A server on this machine runs its own build: the catalog says nothing of it.
+    let here = Host {
+        kind: Kind::Local,
+        ..host
+    };
+    assert_eq!(cataloged(&here, listed.clone()), listed);
 }

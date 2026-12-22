@@ -3,7 +3,9 @@
 //! answer to judge, not a place to go), its time the deadline's. The status and headers are
 //! handed on first, then each piece of the body as it is read, until the reader stops.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+use ureq::RequestBuilder;
 
 use crate::http::{HttpError, OUT_OF_TIME, Web, pieces, sent_or_not, with};
 use crate::waiting::Wait;
@@ -47,41 +49,26 @@ impl Web {
         if left.is_zero() {
             return Err(HttpError::Unsent(OUT_OF_TIME.into()));
         }
-        let timeout = Some(left.min(self.timeout));
+        let timeout = left.min(self.timeout);
         self.on_agent(Wait::until(None), |agent| {
             let sent = match verb {
                 Verb::Post => {
                     // Its length said, the body is framed as it is, read from what tells when it
                     // went.
                     let length = body.len().to_string();
-                    let request =
-                        with(agent.post(address), headers).header("Content-Length", &length);
-                    let request = (request.config())
-                        .timeout_global(timeout)
-                        .max_redirects(0)
-                        .build();
+                    let request = once(agent.post(address), headers, timeout);
                     let mut telling = Telling {
                         body,
-                        at: 0,
                         each: &mut *each,
                     };
                     if body.is_empty() {
                         (telling.each)(Piece::Sent);
                     }
-                    request.send(ureq::SendBody::from_reader(&mut telling))
+                    (request.header("Content-Length", &length))
+                        .send(ureq::SendBody::from_reader(&mut telling))
                 }
-                Verb::Get | Verb::Delete => {
-                    let request = match verb {
-                        Verb::Delete => agent.delete(address),
-                        Verb::Get | Verb::Post => agent.get(address),
-                    };
-                    let request = with(request, headers);
-                    let request = (request.config())
-                        .timeout_global(timeout)
-                        .max_redirects(0)
-                        .build();
-                    request.call()
-                }
+                Verb::Get => once(agent.get(address), headers, timeout).call(),
+                Verb::Delete => once(agent.delete(address), headers, timeout).call(),
             };
             let mut response = sent.map_err(|error| sent_or_not(&error))?;
             let headers: Vec<_> = (response.headers().iter())
@@ -104,24 +91,31 @@ impl Web {
     }
 }
 
+/// `request` with `headers`, given up after `timeout` and never redirected.
+fn once<B>(
+    request: RequestBuilder<B>,
+    headers: &[(&str, &str)],
+    timeout: Duration,
+) -> RequestBuilder<B> {
+    (with(request, headers).config())
+        .timeout_global(Some(timeout))
+        .max_redirects(0)
+        .build()
+}
+
 /// A request's body handed to the client a piece at a time, which tells the reader once the last
 /// piece is handed: the client writes each at once, so the request is then out whole, or will be
 /// in a moment, before any answer.
 struct Telling<'b, 'e> {
+    /// What is still to go.
     body: &'b [u8],
-    at: usize,
     each: &'e mut dyn FnMut(Piece<'_>) -> bool,
 }
 
 impl std::io::Read for Telling<'_, '_> {
     fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
-        let rest = self.body.get(self.at..).unwrap_or_default();
-        let size = rest.len().min(into.len());
-        if let (Some(into), Some(from)) = (into.get_mut(..size), rest.get(..size)) {
-            into.copy_from_slice(from);
-        }
-        self.at += size;
-        if size > 0 && self.at == self.body.len() {
+        let size = self.body.read(into)?;
+        if size > 0 && self.body.is_empty() {
             (self.each)(Piece::Sent);
         }
         Ok(size)

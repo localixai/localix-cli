@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use contracts::chat::{Calling, Chat, Message, Request, TaskId, Words};
+use contracts::chat::{Calling, Chat, Message, Request, Words};
 use contracts::model::{Decider, Question};
 use serde_json::json;
 
@@ -128,13 +128,9 @@ impl Words for Tried {
 fn agent_model(chat: &dyn Chat, model: &str) -> (Mark, String) {
     let hello = [Message::User("Reply with the word ready.".into())];
     let request = Request {
-        conversation: &hello,
-        tools: &[],
         calling: Calling::Nothing,
-        deadline: None,
-        effort: None,
-        task: TaskId::NONE,
         words: &Tried::default(),
+        ..Request::of(&hello)
     };
     match chat.complete(request) {
         Ok(completion) => (

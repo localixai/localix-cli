@@ -107,7 +107,7 @@ pub struct Limits {
 impl Limits {
     /// Both less `tokens`: what goes with every request and no stage can elide (the specs).
     #[must_use]
-    pub fn less(self, tokens: u64) -> Self {
+    pub(crate) fn less(self, tokens: u64) -> Self {
         Self {
             ceiling: self.ceiling.saturating_sub(tokens),
             limit: self.limit.saturating_sub(tokens),

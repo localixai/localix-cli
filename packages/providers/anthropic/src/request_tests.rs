@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use contracts::catalog::Effort;
-use contracts::chat::{Calling, Message, Request, TaskId, ToolCall};
+use contracts::chat::{Calling, Message, Request, ToolCall};
 use contracts::tool::{Image, Input, ToolSpec};
 use serde_json::{Value, json};
 
@@ -88,13 +88,8 @@ fn conversation() -> Vec<Message> {
 fn sent(messages: &[Message], tools: &[ToolSpec], effort: Effort, forgotten: &[&str]) -> Value {
     let selection = selection("claude-x", vec![Effort::Low, Effort::High], effort);
     let request = Request {
-        conversation: messages,
         tools,
-        calling: Calling::Any,
-        deadline: None,
-        effort: None,
-        task: TaskId::NONE,
-        words: &contracts::chat::Unread,
+        ..Request::of(messages)
     };
     let forgotten: HashSet<String> = forgotten.iter().map(|s| (*s).to_string()).collect();
     body(&selection, Some(Thinking::Adaptive), &request, &forgotten)
@@ -203,15 +198,7 @@ fn every_level_gets_room_for_its_thinking_and_the_files_after_it() {
         assert_eq!(sent(&messages, &[], effort, &[])["max_tokens"], 64_000);
     }
     let deep = selection("m", vec![Effort::High, Effort::Max], Effort::Max);
-    let request = Request {
-        conversation: &messages,
-        tools: &[],
-        calling: Calling::Any,
-        deadline: None,
-        effort: None,
-        task: TaskId::NONE,
-        words: &contracts::chat::Unread,
-    };
+    let request = Request::of(&messages);
     let thinking = body(&deep, Some(Thinking::Adaptive), &request, &HashSet::new());
     assert_eq!(thinking["max_tokens"], 64_000);
     assert!(
@@ -234,15 +221,7 @@ fn the_level_is_the_effort_a_current_model_thinks_at_and_a_budget_for_an_older_o
     assert_eq!(adaptive["output_config"], json!({"effort": "high"}));
     assert!(adaptive.get("tools").is_none());
     let off = selection("m", vec![Effort::Off, Effort::Low], Effort::Off);
-    let request = Request {
-        conversation: &messages,
-        tools: &[],
-        calling: Calling::Any,
-        deadline: None,
-        effort: None,
-        task: TaskId::NONE,
-        words: &contracts::chat::Unread,
-    };
+    let request = Request::of(&messages);
     let body_off = body(&off, Some(Thinking::Adaptive), &request, &HashSet::new());
     assert_eq!(body_off["thinking"], json!({"type": "disabled"}));
     let older = selection("m", vec![Effort::Low, Effort::Medium], Effort::Medium);
@@ -267,13 +246,9 @@ fn a_call_asked_for_alone_is_left_to_the_model_as_the_current_models_refuse_a_fo
     let selection = selection("claude-x", vec![], Effort::Off);
     let ask = |calling| {
         let request = Request {
-            conversation: &messages,
             tools: &tools,
             calling,
-            deadline: None,
-            effort: None,
-            task: TaskId::NONE,
-            words: &contracts::chat::Unread,
+            ..Request::of(&messages)
         };
         body(
             &selection,
@@ -286,13 +261,8 @@ fn a_call_asked_for_alone_is_left_to_the_model_as_the_current_models_refuse_a_fo
     assert_eq!(ask(Calling::Only("result")), json!({"type": "auto"}));
     assert_eq!(ask(Calling::Nothing), json!({"type": "none"}));
     let request = Request {
-        conversation: &messages,
         tools: &tools,
-        calling: Calling::Any,
-        deadline: None,
-        effort: None,
-        task: TaskId::NONE,
-        words: &contracts::chat::Unread,
+        ..Request::of(&messages)
     };
     let offered = body(
         &selection,

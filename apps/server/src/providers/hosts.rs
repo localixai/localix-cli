@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use contracts::catalog::ModelEntry;
-use local::{Asked, Custom, Host, Kind, Known};
+use local::{Asked, Host, Kind, Known};
 use serde_json::Value;
 
 use super::{Provider, Vars, var};
@@ -39,32 +39,34 @@ pub(crate) fn hosts(vars: Vars) -> Vec<Host> {
         return vec![];
     }
     let ollama = var(vars, "OLLAMA_HOST");
-    let named = custom(&crate::settings::now());
-    local::hosts(ollama.as_deref(), known(vars), &named)
+    let named = named(&crate::settings::now());
+    local::hosts(ollama.as_deref(), known(vars), named)
 }
 
 /// The hosts `settings.json` names: servers on this machine under `local`, any other under
 /// `hosts`, each `{"name": "box", "url": "http://box:8080"}` with a `key` when it asks for one,
 /// and what it does not say itself: its `models`, their `context`, a reply's most (`output`).
-fn custom(settings: &Settings) -> Vec<Custom> {
-    let text = |host: &Value, field: &str| host[field].as_str().unwrap_or_default().to_string();
-    let named = |key: &str, kind: Kind| {
+/// One with no name or no address is none.
+fn named(settings: &Settings) -> Vec<Host> {
+    let under = |key: &str, kind: Kind| {
         let hosts = settings.get(key).and_then(Value::as_array);
-        hosts.into_iter().flatten().map(move |host| Custom {
-            name: text(host, "name"),
-            kind,
-            url: text(host, "url"),
-            key: text(host, "key"),
-            models: (host["models"].as_array().into_iter().flatten())
-                .filter_map(|model| model.as_str().map(str::to_string))
-                .collect(),
-            context: host["context"].as_u64().unwrap_or(0),
-            output: host["output"].as_u64().unwrap_or(0),
-            reasoning: host["reasoning"].as_bool().unwrap_or(false),
+        hosts.into_iter().flatten().filter_map(move |host| {
+            let text = |field: &str| host[field].as_str().unwrap_or_default();
+            Some(Host {
+                kind,
+                key: text("key").to_string(),
+                models: (host["models"].as_array().into_iter().flatten())
+                    .filter_map(|model| model.as_str().map(str::to_string))
+                    .collect(),
+                context: host["context"].as_u64().unwrap_or(0),
+                output: host["output"].as_u64().unwrap_or(0),
+                reasoning: host["reasoning"].as_bool().unwrap_or(false),
+                ..Host::named(text("name"), text("url"))?
+            })
         })
     };
-    named("local", Kind::Local)
-        .chain(named("hosts", Kind::Any))
+    under("local", Kind::Local)
+        .chain(under("hosts", Kind::Any))
         .collect()
 }
 
@@ -126,20 +128,10 @@ pub(super) fn entry(host: &Host, id: &str) -> ModelEntry {
 }
 
 /// `model` of a host at a catalog provider's address with what the settings say of the host's
-/// models over it: their context, a reply's most, and every level where the host takes
-/// `reasoning_effort`. A model released since the catalog was fetched (or, on a new machine, built
+/// models over it. A model released since the catalog was fetched (or, on a new machine, built
 /// in) is known by nothing else.
 fn said(host: &Host, model: ModelEntry) -> ModelEntry {
-    let own = |said: u64, other: u64| if said == 0 { other } else { said };
-    ModelEntry {
-        context: own(host.context, model.context),
-        output: own(host.output, model.output),
-        efforts: match host.reasoning {
-            true => contracts::catalog::Effort::ALL.to_vec(),
-            false => model.efforts,
-        },
-        ..model
-    }
+    over(host, (host.context, host.output), model)
 }
 
 /// `model` of a host anywhere as the catalog knows it under any provider (its levels, its
@@ -148,19 +140,24 @@ fn said(host: &Host, model: ModelEntry) -> ModelEntry {
 /// A server on this machine runs its own build of a model, with the context it was loaded with.
 fn cataloged(host: &Host, model: ModelEntry) -> ModelEntry {
     let found = (host.kind == Kind::Any).then(|| super::catalog().known(&model.id));
-    let Some(known) = found.flatten() else {
-        return model;
-    };
-    let own = |said: u64, catalog: u64| if said == 0 { catalog } else { said };
-    let efforts = match host.reasoning {
-        true => contracts::catalog::Effort::ALL.to_vec(),
-        false => known.efforts,
-    };
+    match found.flatten() {
+        Some(known) => over(host, (model.context, model.output), known),
+        None => model,
+    }
+}
+
+/// `entry` with what is said of the model over it: its `context` and a reply's most, where they
+/// are not 0, and every level where `host` takes `reasoning_effort`.
+fn over(host: &Host, (context, output): (u64, u64), entry: ModelEntry) -> ModelEntry {
+    let own = |said: u64, other: u64| if said == 0 { other } else { said };
     ModelEntry {
-        context: own(model.context, known.context),
-        output: own(model.output, known.output),
-        efforts,
-        ..known
+        context: own(context, entry.context),
+        output: own(output, entry.output),
+        efforts: match host.reasoning {
+            true => contracts::catalog::Effort::ALL.to_vec(),
+            false => entry.efforts,
+        },
+        ..entry
     }
 }
 

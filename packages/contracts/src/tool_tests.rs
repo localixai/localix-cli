@@ -87,3 +87,16 @@ fn arguments_that_are_no_object_never_go_back_to_a_host_as_they_are() {
     let text = Input::Text("start: /.+/".into());
     assert_eq!(text.to_function(&json!([1])), json!({}));
 }
+
+#[test]
+fn an_earlier_call_goes_back_as_its_tool_takes_it_and_one_not_offered_as_an_object() {
+    let patch = ToolSpec {
+        name: "apply_patch".into(),
+        description: String::new(),
+        input: Input::Text("start: /.+/".into()),
+    };
+    let back = |name, arguments: Value| sent_back(std::slice::from_ref(&patch), name, &arguments);
+    assert_eq!(back("apply_patch", json!("p")), json!({TEXT_ARGUMENT: "p"}));
+    assert_eq!(back("gone", json!({"a": 1})), json!({"a": 1}));
+    assert_eq!(back("gone", json!("p")), json!({}));
+}

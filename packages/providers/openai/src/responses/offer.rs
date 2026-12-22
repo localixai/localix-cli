@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use contracts::chat::{Message, ToolCall};
-use contracts::tool::{Input, ToolSpec};
+use contracts::tool::{Input, ToolSpec, sent_back};
 use serde_json::{Value, json};
 
 /// How the model is offered a tool of free text.
@@ -81,11 +81,7 @@ impl<'a> Offer<'a> {
             return json!({"type": "custom_tool_call", "call_id": call.id, "name": call.name,
                 "input": input});
         }
-        let arguments = match self.spec(&call.name) {
-            Some(spec) => spec.input.to_function(&call.arguments),
-            None if call.arguments.is_object() => call.arguments.clone(),
-            None => json!({}),
-        };
+        let arguments = sent_back(self.specs, &call.name, &call.arguments);
         json!({"type": "function_call", "call_id": call.id, "name": call.name,
             "arguments": arguments.to_string()})
     }

@@ -21,7 +21,8 @@ fn read(every: Duration, attempts: &[&[&str]]) -> Vec<String> {
         };
         seen.lock().unwrap().push(said);
     };
-    let mut reading = Reading::new(text, &to).every(every);
+    let mut reading = Reading::new(text, &to);
+    reading.held.every = every;
     for events in attempts {
         reading.attempt();
         for event in *events {
@@ -62,7 +63,7 @@ fn a_reply_nobody_reads_parses_nothing() {
     reading.attempt();
     reading.arrived(b"data: {\"t\":\"x\"}\n\n");
     reading.ended();
-    assert!(reading.held.is_empty());
+    assert!(reading.held.text.is_empty());
 }
 
 #[test]

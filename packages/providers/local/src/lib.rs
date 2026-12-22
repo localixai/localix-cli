@@ -17,7 +17,7 @@ use provider_kit::http::Web;
 mod hosts;
 mod probe;
 
-pub use hosts::{Custom, Known, hosts};
+pub use hosts::{Known, hosts};
 pub use probe::{entry, models};
 
 /// What a host is, which decides how it is asked and called.

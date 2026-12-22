@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use contracts::catalog::{Effort, Selection};
 use contracts::chat::{Calling, Message, Request, ToolCall};
-use contracts::tool::{Image, ToolSpec};
+use contracts::tool::{Image, ToolSpec, sent_back};
 use serde_json::{Value, json};
 
 /// The most a reply may write, in tokens, or the model's own limit when it is smaller: room for
@@ -188,11 +188,7 @@ fn said(
     let call_block = |call: &ToolCall| {
         // A patch's text goes back in the one argument it was offered with; a call cut off and
         // never run has no object to give, and goes back empty.
-        let input = match tools.iter().find(|spec| spec.name == call.name) {
-            Some(spec) => spec.input.to_function(&call.arguments),
-            None => call.arguments.clone(),
-        };
-        let input = if input.is_object() { input } else { json!({}) };
+        let input = sent_back(tools, &call.name, &call.arguments);
         json!({"type": "tool_use", "id": call.id, "name": call.name, "input": input})
     };
     let mut blocks: Vec<Value> = Vec::new();

@@ -121,3 +121,29 @@ fn a_repositorys_config_runs_nothing_as_its_files_are_listed() {
     assert_eq!(list(dir.path()), ["a.rs"]);
     assert!(!dir.path().join("ran").exists());
 }
+
+#[test]
+fn a_file_is_offered_by_the_name_it_has_whatever_letters_are_in_it() {
+    // The bug: git writes a name past ASCII as escapes in quotes (`"\316\261.md"`), which no
+    // letters typed find and no file is called.
+    let dir = crate::test_support::Scratch::new();
+    let mut git = Command::new("git");
+    git.args(["init", "-q"]).current_dir(dir.path());
+    assert!(within(git, GIT_WAIT).is_some());
+    std::fs::write(dir.path().join("αναφορα.md"), "").unwrap();
+    let mut files = Files::default();
+    files.loaded(list(dir.path()));
+    assert_eq!(files.matching("ανα"), ["αναφορα.md"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_with_a_quote_or_a_line_end_in_its_name_is_one_file() {
+    let dir = crate::test_support::Scratch::new();
+    let mut git = Command::new("git");
+    git.args(["init", "-q"]).current_dir(dir.path());
+    assert!(within(git, GIT_WAIT).is_some());
+    std::fs::write(dir.path().join("say \"hi\".md"), "").unwrap();
+    std::fs::write(dir.path().join("two\nlines.md"), "").unwrap();
+    assert_eq!(list(dir.path()), ["say \"hi\".md", "two\nlines.md"]);
+}

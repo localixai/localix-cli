@@ -63,6 +63,22 @@ fn diff_shows_changes_since_the_commit_and_new_files() {
     assert!(shown.contains("new file (untracked): b.txt"), "{shown}");
 }
 
+#[test]
+fn diff_names_a_file_as_it_is_whatever_letters_are_in_it() {
+    // git writes a name past ASCII as escapes in quotes unless it is told not to.
+    let Some(scratch) = Scratch::outside_repository() else {
+        return;
+    };
+    git(scratch.path(), &["init", "-q"]);
+    scratch.file("αλφα.txt", "one\n");
+    commit(scratch.path());
+    scratch.file("αλφα.txt", "two\n");
+    scratch.file("βητα.txt", "new\n");
+    let shown = diff(&at(&scratch));
+    assert!(shown.contains("+++ b/αλφα.txt"), "{shown}");
+    assert!(shown.contains("new file (untracked): βητα.txt"), "{shown}");
+}
+
 /// With no commit yet, the diff is the working tree's against the index: still without the
 /// colours a person's config asks for, which would reach the note as escapes.
 #[test]

@@ -32,6 +32,27 @@
   shows agents, cancelling one that waited for approval left its approval pending in the chat.
 - **`llx acp --atif FILE` is refused.** Every session of the connection wrote its trajectory over the
   same file. `--atif` goes with `exec` or `-p`, as the other options that answer one task do.
+- **`@` finds a file whatever letters are in its name.** In a git repository a name with Cyrillic,
+  Greek or accented letters, or a quote, was offered as a string of escapes that no letters found
+  and no file is called. `/diff`, and what the model is told changed in the repository, name such a
+  file as it is too.
+- **A tool of an MCP server's reads as what it is.** Each call was drawn as a failed command with no
+  name: `Ran`, with its answer in red. It now reads `Called weather · lookup`, or `Listed MCP tools
+  of weather`, as done, and an editor on `llx acp` shows the same in place of a bare `Running`.
+- **A paste reaches the model with its tabs.** Each became one space, so a pasted Makefile arrived
+  broken. The prompt still draws a tab as one space.
+- **`llx exec`: an agent's steps are shown by their paths in the project**, as in a session. They
+  came whole, often cut before the command itself.
+- **A monitor reads all its check prints.** One byte that is not UTF-8 ended the reading, and what
+  came after it was lost.
+- **A reply asked again is shown at the same pace as the first.** After a host's failure its words
+  jumped in as the network delivered them.
+- **Tab goes from button to button in a narrow terminal.** Where a row of an answer's buttons did
+  not fit, the first presses went to buttons no one could see, and a form sent in such a row could
+  be sent again after the window was widened.
+- **The cursor of an answer's field is where the next letter goes**: on the row the text wrapped to,
+  and after a space just typed.
+- **A `{value}` in a card's table, figures or sources is shown.** Its place was left empty.
 
 ## 0.14.0
 

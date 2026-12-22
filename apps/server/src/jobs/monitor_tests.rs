@@ -329,3 +329,12 @@ fn written(file: &std::path::Path) -> bool {
 fn past(at: Instant) {
     std::thread::sleep(at.saturating_duration_since(Instant::now()));
 }
+
+#[test]
+fn a_byte_that_is_not_utf_8_does_not_end_what_a_check_is_read_for() {
+    // The bug: the first line of another encoding ended the reading, and with it the pipe.
+    let command = "printf 'caf\\351 open\\r\\n'; echo ready; printf 'the end'";
+    let (waited, _) = quick(command, 10, &|| false);
+    assert_eq!(printed(&waited), "caf\u{fffd} open\nready\nthe end");
+    assert_eq!(waited.ended, Ended::Met);
+}

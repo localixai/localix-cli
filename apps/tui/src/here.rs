@@ -11,13 +11,21 @@ pub(crate) fn event(mut event: Event, root: Option<&Path>) -> Event {
     if let Event::Call { label, .. } | Event::Result { label, .. } = &mut event {
         *label = shown(std::mem::take(label), root);
     }
-    // An agent's step is a line the server wrote, `name: Ran command`: the same paths.
-    if let (Event::Step(line), Some(root)) = (&mut event, known(root)) {
-        *line = CDS.iter().fold(relative(line, &root), |line, cd| {
-            line.replacen(&format!(" {cd}"), " ", 1)
-        });
+    if let Event::Step(line) = &mut event {
+        *line = step(std::mem::take(line), root);
     }
     event
+}
+
+/// An agent's step as it reads at `root`: a line the server wrote, `name: Ran command`, with the
+/// same paths as a call's.
+pub(crate) fn step(line: String, root: Option<&Path>) -> String {
+    let Some(root) = known(root) else {
+        return line;
+    };
+    CDS.iter().fold(relative(&line, &root), |line, cd| {
+        line.replacen(&format!(" {cd}"), " ", 1)
+    })
 }
 
 /// A command's own `cd` into the project, once its path reads from the project.

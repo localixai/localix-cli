@@ -13,8 +13,9 @@ use tools::workspace::Workspace;
 
 /// git as llx runs it for itself: it takes no lock on the index, and heeds no program the
 /// repository's config names for it (a watcher, a signature's checker, a bare repository's own).
+/// A name past ASCII is written as it is, not as escapes no file is called by.
 const GIT: &str = "git --no-optional-locks -c core.fsmonitor=false -c log.showSignature=false \
-                   -c safe.bareRepository=explicit";
+                   -c safe.bareRepository=explicit -c core.quotePath=false";
 
 /// Rows of changes said at most: past them, how many more.
 const MOST_CHANGES: usize = 20;

@@ -113,19 +113,21 @@ fn score(lower: &str, query: &str) -> Option<usize> {
 fn list(root: &Path) -> Vec<String> {
     if let Some(out) = tracked(root) {
         let out = String::from_utf8_lossy(&out);
-        return out.lines().take(MOST).map(str::to_string).collect();
+        let names = out.split_terminator('\0');
+        return names.take(MOST).map(str::to_string).collect();
     }
     let mut out = vec![];
     walk(root, root, &mut out);
     out
 }
 
-/// What git lists under `root`, a name a line; nothing outside a repository, where git is not run:
-/// on a Mac without the developer tools it opens a window that offers to install them.
+/// What git lists under `root`, a NUL after each name (`-z`): a line each, it writes a name past
+/// ASCII as escapes in quotes. Nothing outside a repository, where git is not run: on a Mac without
+/// the developer tools it opens a window that offers to install them.
 fn tracked(root: &Path) -> Option<Vec<u8>> {
     root.ancestors().find(|dir| dir.join(".git").exists())?;
     // The watcher a repository's config may name is a program, which git would run.
-    let listing = "-c core.fsmonitor=false ls-files -co --exclude-standard";
+    let listing = "-c core.fsmonitor=false ls-files -z -co --exclude-standard";
     let mut git = Command::new("git");
     git.args(listing.split(' ')).current_dir(root);
     within(git, GIT_WAIT)

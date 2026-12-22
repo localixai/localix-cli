@@ -124,3 +124,15 @@ fn a_repository_names_no_program_that_runs_as_a_session_begins() {
         assert!(!aside.path().join(ran).exists(), "{ran}");
     }
 }
+
+#[test]
+fn a_changed_files_name_is_said_as_it_is_whatever_letters_are_in_it() {
+    // git writes one past ASCII as escapes in quotes unless it is told not to, and the model
+    // would open a file that is not there.
+    let scratch = Scratch::new();
+    let dir = scratch.path();
+    git(dir, &["init", "-q"]);
+    std::fs::write(dir.join("αναφορα.md"), "").unwrap();
+    let said = said(dir);
+    assert!(said.contains("?? αναφορα.md\n"), "{said}");
+}

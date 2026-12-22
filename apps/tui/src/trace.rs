@@ -27,7 +27,7 @@ pub struct Trace {
     blocks: Arc<AtomicUsize>,
     /// The steps under the call running (what an agent it started does), drawn with it.
     steps: Vec<String>,
-    /// The project: a call is read from it, as the session reads one.
+    /// The project: a call and an agent's step are read from it, as the session reads them.
     root: Option<PathBuf>,
 }
 
@@ -70,7 +70,8 @@ impl Trace {
                 String::new()
             }
             Event::Step(line) => {
-                self.steps.push(line.clone());
+                let root = self.root.as_deref();
+                self.steps.push(super::here::step(line.clone(), root));
                 String::new()
             }
             Event::Result {

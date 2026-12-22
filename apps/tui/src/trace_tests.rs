@@ -129,3 +129,15 @@ fn a_step_of_an_agents_cannot_redraw_the_terminal() {
     assert!(trace.contains("a: Ran echo "), "{trace:?}");
     assert!(!trace.contains(['\u{1b}', '\u{7}']), "{trace:?}");
 }
+
+#[test]
+fn an_agents_step_is_read_from_the_project_as_a_call_is() {
+    // The bug: the call under it read `cat src/a.rs`, the agent's step the whole path, cut at the
+    // width before the command itself.
+    let [call, result] = call("ls");
+    let step = "scout: Ran cd /home/me/project && cat /home/me/project/src/a.rs";
+    let events = [call, Event::Step(step.into()), result];
+    let mut trace = Trace::new(false, 40).within(Path::new("/home/me/project"));
+    let drawn = drawn(&mut trace, &events);
+    assert!(drawn.contains("  · scout: Ran cat src/a.rs\n"), "{drawn}");
+}

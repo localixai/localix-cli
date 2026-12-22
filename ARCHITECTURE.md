@@ -298,7 +298,7 @@ command is cut.
   part a call of its own, carried out as any call is, its hooks and gate shown what runs (G5),
   and its result says where it stopped (`Tool::salvage`: `apply_patch` writes every file before
   the one the cut fell in, the one exception to a patch applied whole); any other cut call is
-  answered unrun, with why, and reaches no hook, as nothing of it is dispatched. Replies are streamed where the host allows it (OpenRouter), so a cut
+  answered unrun, with why, and reaches no hook, as nothing of it is dispatched. Replies are streamed (every host is asked to), so a cut
   call arrives with what was written of it; sent whole, it arrives empty.
 
 - **B8**: (retired with `grep`: a search the model builds from the shell, `llx decide` and its

@@ -31,6 +31,20 @@ fn a_slider_moved_with_the_arrows_changes_what_the_card_says() {
     assert!(!w.key(Key::Right), "past its end it does not move");
 }
 
+#[test]
+fn a_slider_whose_min_is_above_its_max_stays_where_it_is() {
+    // `max` is 100 when none is given, or when the one given comes to nothing.
+    let mut w = Widgets::default();
+    let text = "<slider bind=\"x\" min=200 label=\"X\" />\n";
+    let before = drawn(text, 40, &mut w);
+    assert!(has(&before, "200"), "{before:#?}");
+    assert!(w.enter());
+    for key in [Key::Right, Key::Left, Key::Home, Key::End] {
+        assert!(!w.key(key), "there is nowhere to go");
+    }
+    assert!(has(&drawn(text, 40, &mut w), "200"));
+}
+
 /// A card as a model wrote it: a `let` as an assignment, with a `>` in its expression.
 const ASSIGNED: &str = "<state income={4000} spent={3000} />\n\n<card>\n<let saved = income - spent />\n\
 <let rate = income > 0 ? saved / income * 100 : 0 />\n<metric label=\"Saved\" value={saved} />\n\

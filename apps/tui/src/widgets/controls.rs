@@ -114,13 +114,12 @@ fn typed(number: bool, text: String) -> Value {
 
 pub(super) fn slider(w: &mut Widgets, node: Node<'_>, width: usize) -> Rows {
     let name = draw::bound(w, node);
-    let (min, max) = (
-        draw::number(w, node, "min", 0.0),
-        draw::number(w, node, "max", 100.0),
-    );
+    let min = draw::number(w, node, "min", 0.0);
+    // A max below the min leaves the slider the one place, its min.
+    let max = draw::number(w, node, "max", 100.0).max(min);
     let step = draw::number(w, node, "step", 1.0);
     let held = name.as_deref().map_or(Value::Null, |n| w.named(n)).number();
-    let value = if held.is_finite() { held } else { min }.clamp(min, max.max(min));
+    let value = if held.is_finite() { held } else { min }.clamp(min, max);
     let focused = name.is_some_and(|name| {
         w.control(Control::Slider {
             name,

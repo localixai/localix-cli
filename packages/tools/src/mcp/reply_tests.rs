@@ -89,3 +89,21 @@ fn a_content_blocks_own_fields_keep_their_names_and_numbers_and_no_other_does() 
             "size": 1, "annotations": {"priority": 1}, "[REDACTED]": "[REDACTED]"}]})
     );
 }
+
+#[test]
+fn a_results_own_fields_keep_their_names_and_no_other_does() {
+    // Two names a secret made alike both stay, the later numbered.
+    let mut value = json!({"_meta": {"key": "key"}, "content": "key", "isError": 1,
+        "structuredContent": 1, "a key": 1, "a meta": 2, "plain": "key"});
+    let given = secrets(&["content", "isError", "_meta", "meta", "key", "1"]);
+    redact_result(&mut value, &given);
+    assert_eq!(
+        value,
+        json!({"_meta": {"[REDACTED]": "[REDACTED]"}, "content": "[REDACTED]",
+            "isError": "[REDACTED]", "structuredContent": "[REDACTED]",
+            "a [REDACTED]": "[REDACTED]", "a [REDACTED] (2)": 2, "plain": "[REDACTED]"})
+    );
+    let mut value = json!("key");
+    redact_result(&mut value, &given);
+    assert_eq!(value, json!("[REDACTED]"));
+}

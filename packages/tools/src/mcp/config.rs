@@ -86,13 +86,8 @@ impl Server {
         if !reachable(address) {
             return Err("an address llx cannot reach as it is written");
         }
-        let headers: Vec<Variable> = (headers.into_iter())
-            .filter(|(name, _)| !OWN.contains(&name.to_ascii_lowercase().as_str()))
-            .map(|(name, value)| Variable { name, value })
-            .collect();
-        if !fit(&headers) {
-            return Err("headers llx cannot send");
-        }
+        let headers = (headers.into_iter()).map(|(name, value)| Variable { name, value });
+        let headers = sent(headers).ok_or("headers llx cannot send")?;
         Ok(Self {
             name: name.into(),
             transport: Transport::Http {
@@ -325,13 +320,8 @@ fn http(value: Value, explicit: bool) -> Result<Server, &'static str> {
     if !reachable(&url) {
         return Err("invalid MCP server address");
     }
-    // The transport's own go first: only the headers that are sent are checked.
-    let headers: Vec<Variable> = (headers.unwrap_or_default().into_iter())
-        .filter(|h| !OWN.contains(&h.name.to_ascii_lowercase().as_str()))
-        .collect();
-    if !fit(&headers) {
-        return Err("MCP headers must be valid and unique");
-    }
+    let headers =
+        sent(headers.unwrap_or_default()).ok_or("MCP headers must be valid and unique")?;
     let transport = Transport::Http {
         address: url,
         headers,
@@ -343,19 +333,24 @@ fn http(value: Value, explicit: bool) -> Result<Server, &'static str> {
     })
 }
 
-/// Whether `headers` are ones llx sends: at most 32, each a token named once (whatever its case)
-/// with a value of at most 8 KiB and no control character but a tab.
-fn fit(headers: &[Variable]) -> bool {
+/// `headers` as llx sends them, those the transport defines left out, as llx's own go: at most 32,
+/// each a token named once (whatever its case) with a value of at most 8 KiB and no control
+/// character but a tab. `None` when one that would be sent is not so.
+fn sent(headers: impl IntoIterator<Item = Variable>) -> Option<Vec<Variable>> {
+    let headers: Vec<Variable> = (headers.into_iter())
+        .filter(|header| !OWN.contains(&header.name.to_ascii_lowercase().as_str()))
+        .collect();
     let mut seen = BTreeSet::new();
     let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
-    headers.len() <= 32
+    let fit = headers.len() <= 32
         && headers.iter().all(|header| {
             !header.name.is_empty()
                 && header.name.chars().all(token)
                 && header.value.len() <= 8 * 1024
                 && !(header.value.chars()).any(|c| c.is_control() && c != '\t')
                 && seen.insert(header.name.to_ascii_lowercase())
-        })
+        });
+    fit.then_some(headers)
 }
 
 #[cfg(test)]

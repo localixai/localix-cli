@@ -7,18 +7,13 @@ use serde_json::{Value, json};
 use super::environment::reserved;
 use super::*;
 use crate::mcp::config::Transport;
+use crate::mcp::fakes::{SOON, list, never};
 use crate::mcp::parse;
 use crate::mcp::peer::{In, LATE, PING, Peer, STOPPED};
 use crate::mcp::spec::Ask;
 use crate::mcp::tests::{SERVER, server};
 use crate::testing::Scratch;
 use crate::workspace::Workspace;
-
-const SOON: Duration = Duration::from_secs(10);
-
-fn never() -> bool {
-    false
-}
 
 /// `work`'s answer, or a failure after `limit`: a broken deadline fails the test, not hangs it.
 fn within<T: Send + 'static>(limit: Duration, work: impl FnOnce() -> T + Send + 'static) -> T {
@@ -68,11 +63,6 @@ fn call() -> Ask {
         name: "t".into(),
         arguments: serde_json::Map::new(),
     }
-}
-
-/// The fake server's first page of tools.
-fn list() -> Ask {
-    Ask::ListTools { cursor: None }
 }
 
 /// What the server wrote to `name` in `dir`.

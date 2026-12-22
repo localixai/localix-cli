@@ -5,7 +5,7 @@ use std::fmt;
 
 use serde_json::{Value, json};
 
-use super::reply::{Secrets, redact};
+use super::reply::{Secrets, clean, redact};
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Failure {
@@ -36,9 +36,9 @@ impl Failure {
             }
             // A rule may quote what it matched, a key among it.
             Self::Refused(why) => {
-                let mut said = Value::from(std::mem::take(why));
-                redact(&mut said, secrets);
-                said.as_str().unwrap_or_default().clone_into(why);
+                if let Some(clean) = clean(why, secrets) {
+                    *why = clean;
+                }
             }
             Self::Abandoned(_) | Self::Broken(_) => {}
         }

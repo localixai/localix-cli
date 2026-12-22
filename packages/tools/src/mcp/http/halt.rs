@@ -4,7 +4,7 @@
 //! One lock, one condition: the check that the exchange may still send and the mark that it does
 //! are one critical section (R7), and every wait is on a change, never on time alone (R9).
 
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Instant;
 
 #[derive(Default)]
@@ -87,17 +87,7 @@ impl Halt {
     /// Waited for, until `deadline`: no message of the exchange is on its way (told to stop
     /// first, it sends no other).
     pub(super) fn quiet(&self, deadline: Instant) {
-        let mut stage = self.stage();
-        while stage.sending > 0 {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return;
-            }
-            stage = match self.change.wait_timeout(stage, left) {
-                Ok((stage, _)) => stage,
-                Err(poisoned) => poisoned.into_inner().0,
-            };
-        }
+        drop(self.wait_while(deadline, |stage| stage.sending > 0));
     }
 
     /// Where the message went, once known; the first word on it stands.
@@ -111,41 +101,32 @@ impl Halt {
 
     /// Where the message went, waited for until it is known or `deadline`.
     pub(super) fn settled(&self, deadline: Instant) -> Went {
-        let mut stage = self.stage();
-        while stage.went == Went::Pending {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                break;
-            }
-            stage = match self.change.wait_timeout(stage, left) {
-                Ok((stage, _)) => stage,
-                Err(poisoned) => poisoned.into_inner().0,
-            };
-        }
-        stage.went
+        self.wait_while(deadline, |stage| stage.went == Went::Pending)
+            .went
     }
 
     /// A pause until `until`, the wait a stream asked for before it is resumed: false once the
     /// exchange should stop, which ends the pause at once.
     pub(super) fn pause(&self, until: Instant) -> bool {
-        let mut stage = self.stage();
-        loop {
-            if stage.halted {
-                return false;
-            }
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return true;
-            }
-            stage = match self.change.wait_timeout(stage, left) {
-                Ok((stage, _)) => stage,
-                Err(poisoned) => poisoned.into_inner().0,
-            };
+        !self.wait_while(until, |stage| !stage.halted).halted
+    }
+
+    /// The stage once `waiting` no longer holds of it, or as it is at `deadline`.
+    fn wait_while(
+        &self,
+        deadline: Instant,
+        waiting: impl FnMut(&mut Stage) -> bool,
+    ) -> MutexGuard<'_, Stage> {
+        let stage = self.stage();
+        let left = deadline.saturating_duration_since(Instant::now());
+        match self.change.wait_timeout_while(stage, left, waiting) {
+            Ok((stage, _)) => stage,
+            Err(poisoned) => poisoned.into_inner().0,
         }
     }
 
     fn stage(&self) -> MutexGuard<'_, Stage> {
-        self.stage.lock().unwrap_or_else(PoisonError::into_inner)
+        crate::lock(&self.stage)
     }
 }
 

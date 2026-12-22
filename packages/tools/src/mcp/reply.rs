@@ -68,7 +68,7 @@ const THEMES: [&str; 2] = ["light", "dark"];
 /// `text` with every secret taken out, however short, read once from what was written: every
 /// place any secret covers, overlapping or next to one another, goes as one mark, and no mark is
 /// looked at again (a mark of marks could grow without end). `None` when it holds none.
-fn clean(text: &str, secrets: &Secrets) -> Option<String> {
+pub(super) fn clean(text: &str, secrets: &Secrets) -> Option<String> {
     let mut held = (secrets.0.iter())
         .filter(|secret| !secret.is_empty() && text.contains(secret.as_str()))
         .peekable();
@@ -130,31 +130,18 @@ pub(super) fn redact(value: &mut Value, secrets: &Secrets) {
 /// hook reads it as one (Agent Plugins §7.3.7); everything else in it, `structuredContent` and
 /// `_meta` too, is the server's own data, taken out as [`redact`] does.
 pub(super) fn redact_result(result: &mut Value, secrets: &Secrets) {
-    let Value::Object(fields) = result else {
-        return redact(result, secrets);
-    };
-    // Its own fields keep their names; any other is the server's, its name taken out too.
-    let mut own = Map::new();
-    for name in ["content", "isError", "structuredContent", "_meta"] {
-        if let Some(item) = fields.remove(name) {
-            own.insert(name.to_string(), item);
-        }
-    }
-    let mut rest = Value::Object(std::mem::take(fields));
-    redact(&mut rest, secrets);
-    if let Value::Object(rest) = rest {
-        *fields = rest;
-    }
-    for (key, mut item) in own {
-        match (key.as_str(), &mut item) {
+    fields(
+        result,
+        secrets,
+        &RESULT,
+        &|key, item, secrets| match (key, item) {
             ("content", Value::Array(blocks)) => {
                 blocks.iter_mut().for_each(|block| content(block, secrets));
             }
             ("isError", Value::Bool(_)) => {}
             (_, item) => redact(item, secrets),
-        }
-        fields.insert(key, item);
-    }
+        },
+    );
 }
 
 /// `item` as `map`'s field `key`; a name a secret made alike another's stays, the later
@@ -170,8 +157,9 @@ fn put(map: &mut Map<String, Value>, key: &str, item: Value) {
     map.insert(named, item);
 }
 
-/// The fields MCP defines on a content block, on its annotations, on an icon and on an embedded
-/// resource: their names are MCP's.
+/// The fields MCP defines on a `CallToolResult`, on a content block, on its annotations, on an icon
+/// and on an embedded resource: their names are MCP's.
+const RESULT: [&str; 4] = ["content", "isError", "structuredContent", "_meta"];
 const BLOCK: [&str; 13] = [
     "type",
     "text",

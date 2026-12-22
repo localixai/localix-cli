@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 
 use contracts::web::{Method, Part, Request, WebError};
 
+use super::Shared;
 use super::halt::{Halt, Sending, Went};
 use super::reading::Reading;
-use super::{Agreed, Shared};
 use crate::mcp::peer::{GRACE, In};
 use crate::mcp::process::MAX_FRAME;
 
@@ -75,11 +75,7 @@ impl Job {
         let (mut last_id, mut retry): (Option<String>, Option<u64>) = (None, None);
         for resumed in 0..=RESUMES {
             let agreed = crate::lock(&self.shared.agreed).clone();
-            // A session the server ended takes no message, a resumption neither.
-            if agreed.expired {
-                return Err("MCP session expired");
-            }
-            let mut headers = self.headers(&agreed);
+            let mut headers = self.shared.headers(&agreed);
             let (method, body) = match (resumed, &last_id) {
                 (0, _) | (_, None) => {
                     headers.push(("Accept", "application/json, text/event-stream"));
@@ -158,10 +154,7 @@ impl Job {
     /// the server ended (404) ends here too, and one it ended before takes nothing.
     fn post(&self, frame: &[u8], deadline: Instant) -> Result<(), &'static str> {
         let agreed = crate::lock(&self.shared.agreed).clone();
-        if agreed.expired {
-            return Err("MCP session expired");
-        }
-        let mut headers = self.headers(&agreed);
+        let mut headers = self.shared.headers(&agreed);
         headers.push(("Accept", "application/json, text/event-stream"));
         headers.push(("Content-Type", "application/json"));
         let request = self.ask(Method::Post, &headers, frame, deadline);
@@ -206,19 +199,11 @@ impl Job {
     /// A message on its way, if the exchange may still send and the server did not end the
     /// session; nothing, if the exchange was told to stop.
     fn dispatch(&self) -> Result<Option<Sending<'_>>, &'static str> {
+        // A session the server ended takes no message, a resumption neither.
         if crate::lock(&self.shared.agreed).expired {
             return Err("MCP session expired");
         }
         Ok(self.halt.dispatch())
-    }
-
-    /// The editor's headers, the version agreed on and the session's id.
-    fn headers<'a>(&'a self, agreed: &'a Agreed) -> Vec<(&'a str, &'a str)> {
-        let mut headers = self.shared.own(agreed);
-        if let Some(session) = &agreed.session {
-            headers.push(("MCP-Session-Id", session));
-        }
-        headers
     }
 
     fn ask<'a>(

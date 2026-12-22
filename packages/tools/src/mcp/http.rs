@@ -189,9 +189,8 @@ impl Session {
             running.halt.quiet(running.deadline + GRACE);
         }
         let agreed = crate::lock(&self.shared.agreed).clone();
-        if let (Some(session), false) = (&agreed.session, agreed.expired) {
-            let mut headers = self.shared.own(&agreed);
-            headers.push(("MCP-Session-Id", session));
+        if agreed.session.is_some() && !agreed.expired {
+            let headers = self.shared.headers(&agreed);
             let request = Request {
                 method: Method::Delete,
                 address: &self.shared.address,
@@ -247,13 +246,17 @@ impl Session {
 }
 
 impl Shared {
-    /// The editor's headers and the version agreed on (the session's id is added where it goes).
-    fn own<'a>(&'a self, agreed: &'a Agreed) -> Vec<(&'a str, &'a str)> {
+    /// The headers of every message: those configured, then, once agreed, the version and the
+    /// session's id.
+    fn headers<'a>(&'a self, agreed: &'a Agreed) -> Vec<(&'a str, &'a str)> {
         let mut headers: Vec<_> = (self.headers.iter())
             .map(|(name, value)| (name.as_str(), value.as_str()))
             .collect();
         if let Some(version) = &agreed.version {
             headers.push(("MCP-Protocol-Version", version));
+        }
+        if let Some(session) = &agreed.session {
+            headers.push(("MCP-Session-Id", session));
         }
         headers
     }

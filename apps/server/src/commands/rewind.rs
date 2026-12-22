@@ -4,7 +4,7 @@
 
 use crate::compose::Rig;
 use crate::picker::{Item, Terminal};
-use crate::printable::clipped;
+use crate::printable::{clipped, one_line};
 use crate::server::Ui;
 use protocol::Event;
 
@@ -28,7 +28,7 @@ fn steps(rig: &mut Rig, terminal: &mut dyn Terminal) -> String {
         .map(|task| {
             let shown = crate::server::wire::shown(&task.goal);
             let line = shown.lines().next().unwrap_or("");
-            Item::new(clipped(line, SHOWN), "", false)
+            Item::new(clipped(&one_line(line), SHOWN), "", false)
         })
         .collect();
     let Some(picked) = terminal.pick("Rewind the conversation to before", &items) else {

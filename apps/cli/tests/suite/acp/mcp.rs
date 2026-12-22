@@ -53,10 +53,15 @@ fn stdio_mcp_is_available_on_both_versions_without_inheriting_model_keys() {
             panic!("session/new rejected stdio MCP: {opened}");
         });
         agent.call(3, "session/prompt", prompt(session, "Use MCP.", "a"));
+        // The editor names the call as the terminal does, by its server and tool.
+        let named =
+            |msg: &serde_json::Value| msg["params"]["update"]["title"] == "Calling peer · greet";
         if version == 1 {
+            agent.wait(named);
             assert_eq!(agent.response(3)["result"]["stopReason"], "end_turn");
         } else {
             assert!(agent.response(3)["result"]["messageId"].is_string());
+            agent.wait(named);
             agent.wait(|msg| msg["params"]["update"]["stopReason"] == "end_turn");
         }
         agent.close(session);

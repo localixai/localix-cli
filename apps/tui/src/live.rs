@@ -29,7 +29,7 @@ use super::style;
 use super::tool_cell::{self, Fold, State};
 use super::tree;
 use super::wrap::cut;
-use crate::printable::printable;
+use crate::printable::{printable, typed};
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 /// One spinner frame, as the interface redraws it (`drawing.rs`).
@@ -218,7 +218,7 @@ fn waiting_rows(app: &App, width: usize) -> Vec<Line<'static>> {
                 .map(|text| format!("{} {}", style::RETURN, waiting(text))),
         )
         .chain(lane.background.iter().cloned());
-    (waiting.map(|entry| dimmed(&printable(&entry.replace('\n', " ")), width))).collect()
+    (waiting.map(|entry| dimmed(&typed(&entry.replace('\n', " ")), width))).collect()
 }
 
 /// What `/` or `@` offers, the one marked in bold.

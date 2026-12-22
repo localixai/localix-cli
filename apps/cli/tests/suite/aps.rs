@@ -7,7 +7,7 @@
 //!
 //! `scripts/aps-score.sh` runs these cases alone and prints the score.
 
-mod kit;
+pub(super) mod kit;
 mod lane;
 
 mod discovery;

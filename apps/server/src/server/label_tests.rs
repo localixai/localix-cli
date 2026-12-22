@@ -73,3 +73,17 @@ fn a_patch_reads_as_the_files_it_changes() {
     // Not a patch: it changes nothing, and the call reads as the patch it was meant to be.
     assert_eq!(did("apply_patch", &json!("hello")), "Patched a patch");
 }
+
+#[test]
+fn a_call_of_an_mcp_servers_tool_reads_as_its_server_and_tool() {
+    let lookup = json!({"mcp": {"server": "weather", "tool": "look\nup", "arguments": {"q": 1}}});
+    assert_eq!(doing("bash", &lookup), "Calling weather · look up");
+    assert_eq!(did("bash", &lookup), "Called weather · look up");
+    let tools = json!({"mcp": {"server": "weather"}});
+    assert_eq!(did("bash", &tools), "Listed MCP tools of weather");
+    assert_eq!(did("bash", &json!({"mcp": {}})), "Listed MCP servers");
+    // Not a call the tool takes: it is answered with why, under this.
+    for odd in [json!({"mcp": null}), json!({"mcp": {"tool": "lookup"}})] {
+        assert_eq!(did("bash", &odd), "Called MCP", "{odd}");
+    }
+}

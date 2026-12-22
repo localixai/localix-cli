@@ -10,7 +10,8 @@ use crate::wrap::width as columns;
 
 impl Composer {
     /// The rows the composer takes at `width`, after `prompt`, and where its cursor is among them.
-    /// Words wrap whole; a word wider than a row breaks where it reaches the edge.
+    /// Words wrap whole; a word wider than a row breaks where it reaches the edge. A tab is drawn as
+    /// one space.
     pub(crate) fn render(
         &self,
         prompt: &Span<'static>,
@@ -19,10 +20,12 @@ impl Composer {
     ) -> (Vec<Line<'static>>, (usize, usize)) {
         let indent = columns(&prompt.content);
         let room = width.saturating_sub(indent).max(1);
-        let (places, end) = places(&self.text, room);
+        let drawn = |c: &char| if *c == '\t' { ' ' } else { *c };
+        let text: Vec<char> = self.text.iter().map(drawn).collect();
+        let (places, end) = places(&text, room);
         let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new(); end.0 + 1];
         let selection = self.selection();
-        for (index, (c, place)) in self.text.iter().zip(&places).enumerate() {
+        for (index, (c, place)) in text.iter().zip(&places).enumerate() {
             let Place::Shown(row, _) = *place else {
                 continue;
             };

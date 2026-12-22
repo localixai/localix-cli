@@ -19,7 +19,7 @@ use super::markdown;
 use super::screen::Block;
 use super::style;
 use super::wrap::{cut, line_width, width as text_width, wrap};
-use crate::printable::printable;
+use crate::printable::{printable, typed};
 
 /// What the person typed.
 pub(crate) fn user(text: &str, width: usize) -> Vec<Line<'static>> {
@@ -29,7 +29,7 @@ pub(crate) fn user(text: &str, width: usize) -> Vec<Line<'static>> {
         .lines()
         .enumerate()
         .flat_map(|(at, line)| {
-            let line = Line::from(Span::styled(printable(line), style::bold()));
+            let line = Line::from(Span::styled(typed(line), style::bold()));
             wrap(&line, width, if at == 0 { &first } else { &rest }, &rest)
         })
         .collect()

@@ -156,3 +156,14 @@ fn init_is_listed_as_the_command_typed_not_its_instruction() {
         0
     });
 }
+
+#[test]
+fn a_task_pasted_with_a_tab_is_listed_with_a_space_for_it() {
+    composed(crate::modes::built("bypass"), true, answers(1), |rig| {
+        rig.task("run\tmake");
+        let mut picks = picks(&[None]);
+        steps(rig, &mut picks);
+        assert_eq!(picks.1, [["run make"]]);
+        0
+    });
+}

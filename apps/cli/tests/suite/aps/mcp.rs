@@ -80,6 +80,31 @@ fn core_7_2_a_plugin_server_is_reached_through_bash_in_exec() {
 }
 
 #[test]
+fn host_g4_the_trace_names_a_call_by_its_server_and_tool_and_draws_it_as_done() {
+    // The bug: each call that succeeded read `Ran` with nothing after it, as a command that failed.
+    let lab = Lab::new();
+    let plugin = lab.plugin("weather-tools");
+    let server = lab.server("weather");
+    plugin.servers(&[("weather", &server)]);
+    let model = Model::start(vec![
+        Reply::call("bash", json!({"mcp": {}})),
+        connect("weather"),
+        lookup("weather"),
+        Reply::done("It is sunny."),
+    ]);
+    let out = lab.exec(&model, &[&plugin], &["-y"], "what is the weather");
+    ok(&out);
+    let trace = stderr(&out);
+    for row in [
+        "• Listed MCP servers\n",
+        "• Listed MCP tools of weather\n",
+        "• Called weather · lookup\n  └ {\"content\":",
+    ] {
+        assert!(trace.contains(row), "{row}: {trace}");
+    }
+}
+
+#[test]
 fn core_7_2_1_a_relative_command_resolves_against_the_root_which_is_its_directory() {
     // §7.2.1: "Clients ... MUST resolve plugin-relative paths against the plugin root."; "When
     // `cwd` is omitted, clients MUST use the plugin root as the subprocess working directory."

@@ -18,6 +18,7 @@ use crate::common::term::Term;
 
 mod agents;
 mod jobs;
+mod plugins;
 mod session;
 mod typing;
 mod working;

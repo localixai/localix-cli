@@ -15,6 +15,11 @@ pub(crate) fn printable(text: &str) -> String {
     out
 }
 
+/// What the person typed or pasted, as [`printable`] but for a tab: a space, as the prompt draws it.
+pub(crate) fn typed(text: &str) -> String {
+    printable(&text.replace('\t', " "))
+}
+
 /// Whether `text` holds nothing [`printable`] would escape.
 pub(crate) fn is_printable(text: &str) -> bool {
     !text.contains(redraws)

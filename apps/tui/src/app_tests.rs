@@ -1054,3 +1054,33 @@ fn ctrl_z_suspends_and_keeps_the_draft() {
     assert_eq!(app.composer.text(), "half a thought");
     assert!(render(&mut app, now).contains("half a thought"));
 }
+
+#[test]
+fn a_pastes_tabs_are_sent_as_they_were_copied_and_drawn_as_one_space() {
+    let now = Instant::now();
+    let mut app = app();
+    // Short: text in the prompt, a tab as wide as a space there.
+    app.input(Input::Paste("all:\n\tcc a.c".into()), now);
+    let screen = live_area(&app, now);
+    assert!(screen.contains("❯ all:\n   cc a.c"), "{screen}");
+    app.input(key(KeyCode::Enter), now);
+    assert_eq!(sent_texts(&mut app), ["all:\n\tcc a.c"]);
+    // Long: behind its mark.
+    let long = "all:\n\tcc a.c\n".repeat(20);
+    app.input(Input::Paste(long.clone()), now);
+    app.input(key(KeyCode::Enter), now);
+    assert_eq!(sent_texts(&mut app)[0].trim_end(), long.trim_end());
+    // Waiting for the task's next step and in the transcript, no escape stands for one.
+    app.event(queue(false, &["run\tit"], &["then\tstop"], &[]), now);
+    app.event(Event::TaskStarted("cc\ta.c".into()), now);
+    let screen = render(&mut app, now);
+    for words in ["run it", "then stop", "❯ cc a.c"] {
+        assert!(screen.contains(words), "{words}: {screen}");
+    }
+    assert!(!screen.contains("\\t"), "{screen}");
+    assert_eq!(
+        app.shown().title(),
+        "cc a.c",
+        "the lane its first task names"
+    );
+}

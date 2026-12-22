@@ -131,7 +131,7 @@ impl SessionView {
             .lines()
             .find(|line| !line.trim().is_empty())
             .unwrap_or("");
-        self.name = super::wrap::cut(line.trim(), NAMED);
+        self.name = super::wrap::cut(&line.trim().replace('\t', " "), NAMED);
     }
 }
 

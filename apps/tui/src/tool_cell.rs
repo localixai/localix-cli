@@ -24,7 +24,7 @@ use ratatui::text::{Line, Span};
 
 use super::style;
 use super::wrap::{cut, wrap};
-use crate::printable::printable;
+use crate::printable::{printable, typed};
 
 mod edit_diff;
 
@@ -71,7 +71,7 @@ pub(crate) fn declined(label: &Label, said: &str, width: usize) -> Vec<Line<'sta
     out[0].spans[1] = Span::styled("Skipped", style::bold());
     let text = match said.trim() {
         "" => "You said no".to_string(),
-        said => format!("You said no: {}", printable(said)),
+        said => format!("You said no: {}", typed(said)),
     };
     let line = Line::from(Span::styled(text, style::waiting()));
     out.extend(wrap(
@@ -145,6 +145,7 @@ pub(crate) fn body(name: &str, outcome: &Outcome, width: usize, fold: Fold) -> V
         // Each question with its answer, as the person reads them, where the tool said so.
         // The person's own answers, whole: each wrapped under its question.
         Outcome::Done { shown, .. } if name == "ask" && !shown.is_empty() => {
+            let shown = shown.replace('\t', " ");
             let answers = rows(shown.lines())
                 .enumerate()
                 .flat_map(|(at, (text, look))| {
@@ -213,7 +214,7 @@ fn failed(name: &str, outcome: &Outcome) -> bool {
     match outcome {
         Outcome::Failed { .. } | Outcome::Fatal { .. } => true,
         Outcome::Done { report, .. } => {
-            name == "bash" && !exit_zero(report) && backgrounded(report).is_none()
+            name == "bash" && ran(report) && !exit_zero(report) && backgrounded(report).is_none()
         }
     }
 }
@@ -244,7 +245,7 @@ pub(crate) fn doing(label: &Label) -> String {
 /// when that was not 0; an edit the files it changed; the rest show their report's first row.
 fn output_rows(name: &str, report: &str) -> Vec<(String, Style)> {
     match name {
-        "bash" => bash_rows(report),
+        "bash" if ran(report) || backgrounded(report).is_some() => bash_rows(report),
         // The files as the model reads them (`M src/a.rs`), without the line that says success.
         "apply_patch" => (report.lines().skip(1))
             .map(|line| (printable(line), style::dim()))
@@ -288,6 +289,12 @@ fn rows<'a>(lines: impl Iterator<Item = &'a str>) -> impl Iterator<Item = (Strin
     lines
         .filter(|line| !line.trim().is_empty())
         .map(|line| (printable(line.trim_end()), style::dim()))
+}
+
+/// Whether `bash`'s report is of a command it ran: it has the `Output:` its header ends at, which an
+/// MCP server's answer, one line of data, has not.
+fn ran(report: &str) -> bool {
+    report.lines().any(|line| line == "Output:")
 }
 
 /// Whether a command's report says it exited with 0.

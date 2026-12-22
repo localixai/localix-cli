@@ -386,3 +386,34 @@ fn a_new_file_says_so_under_its_name() {
         "• Patched a.rs\n  └ New file, 2 lines"
     );
 }
+
+#[test]
+fn a_bash_call_that_ran_no_command_is_done_and_shows_its_reports_first_row() {
+    // The bug: a tool of an MCP server's, called through `bash`, answers with its data and no
+    // `Exit code`, and was drawn as a command that failed, the data in red.
+    let answer = done(r#"{"content":[{"type":"text","text":"sunny"}]}"#);
+    let label = said("Calling", "Called", "weather · lookup");
+    let lines = lines("bash", &label, &State::Done(&answer), 80, Fold::Folded);
+    insta::assert_snapshot!(lines.iter().map(style::plain).collect::<Vec<_>>().join("\n"), @r#"
+    • Called weather · lookup
+      └ {"content":[{"type":"text","text":"sunny"}]}
+    "#);
+    assert_eq!(lines[0].spans[0].style, style::done());
+    assert_eq!(lines[1].spans[1].style, style::dim());
+    assert_eq!(chain("bash", &label, &answer).as_deref(), Some("Called"));
+}
+
+#[test]
+fn what_the_person_said_is_drawn_with_a_tab_as_one_space() {
+    let refused = declined(&said("Running", "Ran", "ls"), "use\tmake", 80);
+    let refused: Vec<String> = refused.iter().map(style::plain).collect();
+    assert!(refused[1].ends_with("You said no: use make"), "{refused:?}");
+    let asked = done_shown("", "How? → use\tmake");
+    let asked = shown(
+        "ask",
+        said("Asking", "Asked", "1 question"),
+        State::Done(&asked),
+        80,
+    );
+    assert!(asked.ends_with("How? → use make"), "{asked}");
+}

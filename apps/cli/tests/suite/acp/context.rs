@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use super::*;
+use crate::common::home::output;
 
 /// Programs of the test's own, first on the `PATH`: every runtime the context names, and a `git`
 /// that answers once `answers` exists.
@@ -40,10 +41,8 @@ impl Programs {
         }
         // The system may check a new program as it is first run, for seconds beside other tests'
         // (macOS): not inside the 3 s llx gives git.
-        let ran = Command::new(dir.path().join("git"))
-            .arg("--version")
-            .status();
-        assert!(ran.unwrap().success());
+        let ran = output(Command::new(dir.path().join("git")).arg("--version"));
+        assert!(ran.status.success());
         Self { dir, answers }
     }
 

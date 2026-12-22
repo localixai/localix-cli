@@ -242,8 +242,8 @@ impl Answer {
         rows
     }
 
-    /// It ended as `said`, at `width`: the block the transcript keeps (drawn again at any width),
-    /// and what is left to print of it, after what was printed as it grew.
+    /// It ended as `said`, at `width`: the block the transcript keeps ([`Block::kept`]), and what
+    /// is left to print of it, after what was printed as it grew.
     pub(crate) fn end(self, said: String, width: usize) -> (Block, Option<Block>) {
         let printed = self.found(&markdown::drawn(
             said.trim(),
@@ -251,13 +251,14 @@ impl Answer {
             &mut Widgets::default(),
         ));
         let whole = Block::text(width, said, super::cells::agent);
+        let kept = whole.kept();
         let rest = whole.lines.get(printed..).unwrap_or_default();
         let rest = match printed {
-            0 => Some(whole.clone()),
+            0 => Some(whole),
             // A block printed in parts ends here, and the gap after it with it.
             _ => (!rest.is_empty() || self.going_on).then(|| Block::from(rest.to_vec())),
         };
-        (whole, rest)
+        (kept, rest)
     }
 }
 

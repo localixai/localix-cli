@@ -155,10 +155,10 @@ impl App {
             worked.after(block);
             return;
         }
+        view.blocks.push(block.kept());
         if view.id == self.views.shown {
-            self.pending.push(block.clone());
+            self.pending.push(block);
         }
-        view.blocks.push(block);
     }
 
     /// The lane at `at` let its agents go: their views go too.

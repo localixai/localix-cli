@@ -336,3 +336,49 @@ fn a_request_that_waits_to_be_asked_again_says_why_and_for_how_long() {
     let screen = term.draw(&mut app, now + Duration::from_millis(6_100));
     assert!(!screen.contains("429"), "it is being asked: {screen}");
 }
+
+#[test]
+fn a_transcript_keeps_no_rows_it_can_draw_again() {
+    let mut now = Instant::now();
+    let mut app = app();
+    let mut term = Term::new(&app);
+    let controls = "Pick one.\n\n<Button onpress={{send(`go`)}}>Go</Button>\n";
+    for event in [
+        Event::TaskStarted("explain".into()),
+        result("c1", "bash", &ran("ls"), done("Exit code: 0")),
+        Event::Answer("Said whole.".into()),
+        // Printed in part as it grows.
+        more("The first block.\n\nThe second."),
+        Event::Answer("The first block.\n\nThe second.".into()),
+        Event::Answer(controls.into()),
+        // It waits for the answer worked, which the next task leaves as it is.
+        Event::Note("meanwhile".into()),
+        Event::TaskStarted("go on".into()),
+    ] {
+        app.event(event, now);
+        now += Duration::from_millis(100);
+        term.draw(&mut app, now);
+    }
+    // Rows that read the same at any width have nothing else to be drawn from.
+    app.push(0, vec![Line::from("Rows as they are.")]);
+    let printed = term.draw(&mut app, now);
+    let blocks = &app.shown().blocks;
+    assert_eq!(blocks.len(), 8);
+    for block in blocks {
+        let kept = !block.lines.is_empty();
+        assert_eq!(kept, block.draw.is_none(), "{:?}", block.at(60).lines);
+    }
+    // The transcript printed again from what is kept reads as it was printed.
+    app.redraw();
+    let again = term.draw(&mut app, now);
+    for said in [
+        "Said whole.",
+        "The second.",
+        "Go",
+        "meanwhile",
+        "as they are",
+    ] {
+        assert!(printed.contains(said), "{said}: {printed}");
+    }
+    assert_eq!(again, printed);
+}

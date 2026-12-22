@@ -124,12 +124,13 @@ impl Worked {
             let mut widgets = Widgets::clone(&left);
             markdown::drawn(&text, width, &mut widgets).rows
         });
+        let kept = whole.kept();
         let rest = whole.lines.get(self.printed..).unwrap_or_default();
         let rest = match self.printed {
-            0 => Some(whole.clone()),
+            0 => Some(whole),
             _ => (!rest.is_empty()).then(|| Block::from(rest.to_vec())),
         };
-        (whole, rest, self.after)
+        (kept, rest, self.after)
     }
 }
 

@@ -44,6 +44,8 @@ pub(crate) type Draw = Arc<dyn Fn(usize) -> Vec<Line<'static>> + Send + Sync>;
 /// A finished block: its rows, and the chain it is part of, said where it is made.
 #[derive(Clone)]
 pub(crate) struct Block {
+    /// Its rows at the width it was drawn at; none in a transcript's block that `draw` draws again
+    /// ([`Block::kept`]).
     pub lines: Vec<Line<'static>>,
     /// The verb of a call that succeeded: a block of the same verb printed right after it joins
     /// it, under one bullet.
@@ -85,6 +87,22 @@ impl Block {
             .draw
             .as_ref()
             .map_or_else(|| self.lines.clone(), |draw| draw(width));
+        Self {
+            lines,
+            chain: self.chain.clone(),
+            draw: self.draw.clone(),
+            goes_on: self.goes_on,
+        }
+    }
+
+    /// The block as a transcript keeps it: without its rows where it knows how to draw them, as a
+    /// transcript is always drawn again ([`Block::at`]) and a long session would hold them twice.
+    #[must_use]
+    pub(crate) fn kept(&self) -> Self {
+        let lines = match self.draw {
+            Some(_) => vec![],
+            None => self.lines.clone(),
+        };
         Self {
             lines,
             chain: self.chain.clone(),

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.13.0
+
 - **Esc stops a reply the model is writing.** A command already stopped at once; a reply was
   waited for to its end, which takes minutes on a model that thinks long. The request is now
   given up on the spot (30 ms, measured), and so is a pause before another try. `--timeout` and

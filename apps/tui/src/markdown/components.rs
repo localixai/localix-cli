@@ -14,7 +14,7 @@ use crate::widgets::{self, Widgets};
 type Rows = Vec<Line<'static>>;
 
 impl<'w> Renderer<'w> {
-    pub(super) fn new(width: usize, widgets: Option<&'w mut Widgets>) -> Self {
+    pub(super) fn new(width: usize, widgets: &'w mut Widgets) -> Self {
         Self {
             width,
             rows: vec![],
@@ -33,14 +33,9 @@ impl<'w> Renderer<'w> {
 }
 
 impl Renderer<'_> {
-    /// A component or a block of logic, drawn by the answer's components where it has them, and
-    /// as what it holds where it has none.
+    /// A component or a block of logic, drawn by the answer's components.
     pub(super) fn component(&mut self, node: Node<'_>) {
-        let room = self.room();
-        let Some(w) = self.widgets.as_deref_mut() else {
-            return self.blocks(node, Under::Blocks);
-        };
-        let rows = widgets::component(node, room, w);
+        let rows = widgets::component(node, self.room(), self.widgets);
         let drew = !rows.is_empty();
         for mut row in rows {
             // A label or a value is the model's text too: made safe here, for every component.
@@ -58,10 +53,7 @@ impl Renderer<'_> {
 
     /// The lines a paragraph's inlines are written into, with the text of each `{value}` in it.
     pub(super) fn lines(&self, node: Node<'_>) -> Lines {
-        match self.widgets.as_deref() {
-            Some(w) => Lines::valued(values(node.children(), w)),
-            None => Lines::new(),
-        }
+        Lines::valued(values(node.children(), self.widgets))
     }
 }
 
@@ -81,8 +73,9 @@ fn values<'d>(nodes: impl Iterator<Item = Node<'d>>, w: &Widgets) -> Vec<String>
     out
 }
 
-/// An answer drawn: its rows, where each top-level block begins, and where the first that holds
-/// a component begins, from which its values may change.
+/// An answer drawn: its rows, where each top-level block that draws any begins (one growing is
+/// printed a block at a time, `answer.rs`), and where the first that holds a component begins,
+/// from which its values may change.
 pub(crate) struct Drawn {
     pub rows: Rows,
     pub starts: Vec<Start>,
@@ -98,7 +91,7 @@ pub(crate) fn drawn(text: &str, width: usize, w: &mut Widgets) -> Drawn {
     let catalog = Catalog::new(Sections::all());
     let doc = flowdown::parse_widgets(text, &catalog.widgets());
     w.begin();
-    let mut out = Renderer::new(width.max(8), Some(w));
+    let mut out = Renderer::new(width.max(8), w);
     out.blocks(doc.root(), Under::Blocks);
     let Renderer {
         rows,
@@ -119,7 +112,7 @@ pub(crate) fn drawn(text: &str, width: usize, w: &mut Widgets) -> Drawn {
 
 /// One Markdown block inside a component, at `width`.
 pub(crate) fn part(node: Node<'_>, width: usize, w: &mut Widgets) -> Rows {
-    let mut out = Renderer::new(width.max(1), Some(w));
+    let mut out = Renderer::new(width.max(1), w);
     out.block(node);
     out.rows
 }
@@ -132,7 +125,7 @@ pub(crate) fn inlines(nodes: &[Node<'_>], width: usize, w: &mut Widgets) -> Rows
         ratatui::style::Style::new(),
         &mut lines,
     );
-    let mut out = Renderer::new(width.max(1), Some(w));
+    let mut out = Renderer::new(width.max(1), w);
     for line in lines {
         out.put(&Line::from(line));
     }

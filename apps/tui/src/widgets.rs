@@ -85,9 +85,7 @@ struct Place {
     groups: Vec<Option<String>>,
     /// The forms it is in, innermost last, by their place.
     forms: Vec<usize>,
-    /// Forms drawn so far in this frame.
-    form_count: usize,
-    /// Each form's `onsubmit`, by its place: what its submit runs.
+    /// The `onsubmit` of each form drawn so far in this frame, by its place: what its submit runs.
     submits: Vec<Option<Action>>,
     /// Inside a grid cell or a form: a button takes the whole width.
     wide: usize,
@@ -123,10 +121,9 @@ impl Widgets {
         self.focus.is_some()
     }
 
-    /// Puts the keyboard on the first control (`first`), or the last.
-    pub(crate) fn enter(&mut self, first: bool) -> bool {
-        let last = self.controls.len().checked_sub(1);
-        self.focus = if first { last.map(|_| 0) } else { last };
+    /// Puts the keyboard on the first control, when there is one.
+    pub(crate) fn enter(&mut self) -> bool {
+        self.focus = self.has_controls().then_some(0);
         self.focus.is_some()
     }
 

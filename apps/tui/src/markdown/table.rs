@@ -66,9 +66,9 @@ impl Table {
         // Rows of long text are ruled apart, or no eye tells where one ends: when half of them
         // take three lines or more. Short cells that wrap once would only grow taller.
         let tall = |row: &&Vec<Vec<Line<'static>>>| row.iter().any(|cell| cell.len() >= 3);
-        let body = laid.len().saturating_sub(1);
-        let ruled = body > 0 && laid.iter().skip(1).filter(tall).count() * 2 >= body;
+        // The last row's place is the count of rows under the heading, too.
         let last = laid.len().saturating_sub(1);
+        let ruled = last > 0 && laid.iter().skip(1).filter(tall).count() * 2 >= last;
         for (index, mut cells) in laid.into_iter().enumerate() {
             let height = cells.iter().map(Vec::len).max().unwrap_or(1);
             for line in 0..height {
@@ -142,18 +142,13 @@ fn widths(rows: &[Vec<Line<'static>>], columns: usize, budget: usize) -> Vec<usi
         .zip(&least)
         .map(|pair| pair.1 + more(pair) * spare / wanted.max(1))
         .collect();
-    // What the division left over goes to the columns still short, the first ones first.
+    // What the division left over, less than one for each column still short, goes to those, the
+    // first ones first.
     let mut left = budget.saturating_sub(widths.iter().sum());
-    while left > 0 {
-        let before = left;
-        for (width, most) in widths.iter_mut().zip(&most) {
-            if left > 0 && *width < *most {
-                *width += 1;
-                left -= 1;
-            }
-        }
-        if left == before {
-            break;
+    for (width, most) in widths.iter_mut().zip(&most) {
+        if left > 0 && *width < *most {
+            *width += 1;
+            left -= 1;
         }
     }
     widths

@@ -212,7 +212,9 @@ fn a_new_width_prints_it_again_from_the_top_at_that_width() {
     answer.frame(80, ROOM, Instant::now(), None);
     answer.replayed();
     let again = answer.frame(20, ROOM, Instant::now(), None).unwrap();
-    let (mut rows, starts) = markdown::blocks(text, 20);
+    let markdown::Drawn {
+        mut rows, starts, ..
+    } = markdown::drawn(text, 20, &mut Widgets::default());
     rows.truncate(starts[2].row - 1);
     assert_eq!(again.lines, rows);
     let (_, rest) = answer.end(format!("{text} ends."), 20);

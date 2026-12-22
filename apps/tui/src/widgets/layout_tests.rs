@@ -33,7 +33,7 @@ fn cells_side_by_side_fill_the_shorter_one_and_keep_no_trailing_space() {
 #[test]
 fn columns_too_narrow_are_none_and_wide_enough_ones_share_the_width() {
     assert_eq!(columns(3, 20, 3, 12), None);
-    assert_eq!(columns(2, 30, 2, 12), Some(vec![14, 14]));
+    assert_eq!(columns(2, 30, 2, 12), Some(14));
     assert_eq!(columns(0, 30, 2, 1), None);
 }
 

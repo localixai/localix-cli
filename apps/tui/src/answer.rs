@@ -7,8 +7,8 @@
 //! mended at its end (`answer/mend.rs`), so an unfinished fence, table or `**bold` does not flash
 //! its markup.
 //!
-//! What it draws in the live area is its own: a later change may draw an answer's interactive
-//! forms there while it grows and after it ends.
+//! An answer that ended with controls in it stays in the live area until the person says something
+//! next (`answer/worked.rs`).
 
 mod mend;
 mod references;

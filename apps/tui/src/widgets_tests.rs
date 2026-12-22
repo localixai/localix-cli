@@ -21,7 +21,7 @@ fn a_slider_moved_with_the_arrows_changes_what_the_card_says() {
     let rows = drawn(SLIDER, 40, &mut w);
     assert!(has(&rows, "Cost: 16.8 a month"), "{rows:#?}");
     assert!(w.has_controls() && !w.focused());
-    assert!(w.enter(true));
+    assert!(w.enter());
     assert!(w.key(Key::Right));
     let rows = drawn(SLIDER, 40, &mut w);
     assert!(has(&rows, "Cost: 18.2 a month"), "{rows:#?}");
@@ -62,7 +62,7 @@ fn a_button_pressed_hands_what_it_sends_to_the_app_once() {
     let mut w = Widgets::default();
     let rows = drawn(text, 40, &mut w);
     assert!(has(&rows, "[ Go ]"), "{rows:#?}");
-    w.enter(true);
+    w.enter();
     assert!(!w.key(Key::Text('x')), "a button takes no typing");
     assert!(w.key(Key::Enter));
     let sent: Vec<String> = w
@@ -86,7 +86,7 @@ fn boxes_of_a_loop_tick_into_one_list_and_the_count_follows() {
         has(&rows, "[ ] lint") && has(&rows, "0 of 3 done"),
         "{rows:#?}"
     );
-    w.enter(true);
+    w.enter();
     assert!(w.key(Key::Space));
     drawn(text, 40, &mut w);
     assert!(w.walk(true) && w.walk(true));
@@ -104,7 +104,7 @@ fn a_form_takes_what_is_typed_and_is_sent_once() {
     let mut w = Widgets::default();
     let rows = drawn(text, 40, &mut w);
     assert!(has(&rows, "Your name"), "{rows:#?}");
-    w.enter(true);
+    w.enter();
     for c in "Ann".chars() {
         assert!(w.key(Key::Text(c)));
         drawn(text, 40, &mut w);
@@ -125,7 +125,7 @@ fn a_switch_and_a_radio_group_set_what_they_are_bound_to() {
     let mut w = Widgets::default();
     let rows = drawn(text, 40, &mut w);
     assert!(has(&rows, "[ ] Dark") && has(&rows, "(•) Medium") && has(&rows, "light m"));
-    w.enter(true);
+    w.enter();
     assert!(w.key(Key::Space));
     drawn(text, 40, &mut w);
     assert!(w.walk(true));
@@ -161,4 +161,106 @@ fn no_component_brings_an_escape_to_the_terminal() {
         "{shown}"
     );
     assert!(!shown.contains(['\u{1b}', '\u{7}']), "{shown:?}");
+}
+
+#[test]
+fn rows_set_to_the_end_or_the_middle_have_their_air_before_them_and_empty_ones_none() {
+    let text = "<title align=\"end\">\n\nDue\n\nnow\n\n</title>\n\n<caption align=\"center\">soon</caption>\n\n<metric align=\"end\" label=\"Sum\" value=5 />\n";
+    let rows = drawn(text, 12, &mut Widgets::default());
+    assert_eq!(
+        rows,
+        [
+            "         Due",
+            "",
+            "         now",
+            "",
+            "    soon",
+            "",
+            "         Sum",
+            "           5"
+        ]
+    );
+}
+
+#[test]
+fn a_bar_of_progress_is_as_long_as_its_share_and_says_both_numbers() {
+    let text = "<progress label=\"Files\" value=3 max=12 />\n\n<progress value=\"none\" />\n";
+    let rows = drawn(text, 16, &mut Widgets::default());
+    assert_eq!(
+        rows,
+        [
+            "Files     3 / 12",
+            "━━━━────────────",
+            "",
+            "────────────────"
+        ]
+    );
+}
+
+#[test]
+fn a_grid_and_a_row_share_the_width_and_go_one_under_another_where_it_is_too_narrow() {
+    let grid = "<grid columns=3>\n<metric label=\"A\" value=1 />\n<metric label=\"B\" value=2 />\n<metric label=\"C\" value=3 />\n<metric label=\"D\" value=4 />\n</grid>\n";
+    let row = "<row>\n<metric label=\"A\" value=1 />\n<metric label=\"B\" value=2 />\n</row>\n";
+    let at = |text: &str, width| drawn(text, width, &mut Widgets::default());
+    assert_eq!(
+        at(grid, 25),
+        ["A        B        C", "1        2        3", "", "D", "4"]
+    );
+    assert_eq!(
+        at(grid, 12),
+        ["A", "1", "", "B", "2", "", "C", "3", "", "D", "4"]
+    );
+    assert_eq!(at(row, 27), ["A              B", "1              2"]);
+    assert_eq!(at(row, 26), ["A", "1", "", "B", "2"]);
+}
+
+#[test]
+fn a_part_keeps_to_what_it_belongs_to_and_the_rest_have_air_between() {
+    let text = "<title>Trip</title>\n\n<input bind=\"a\" label=\"City\" />\n\n<button send=\"go\">Go</button>\n\n<metric label=\"Sum\" value=5 />\n\n<caption>in all</caption>\n\n<checkbox bind=\"b\">One</checkbox>\n\n<switch bind=\"c\" label=\"Two\" />\n\n{#if true}\n<radio value=\"x\">Three</radio>\n{/if}\n\n<progress value=1 max=2 />\n";
+    let rows = drawn(
+        &format!("<card>\n{text}</card>\n"),
+        24,
+        &mut Widgets::default(),
+    );
+    assert_eq!(
+        rows,
+        [
+            "╭──────────────────────╮",
+            "│ Trip                 │",
+            "│ City                 │",
+            "│ ›                    │",
+            "│                      │",
+            "│ [ Go ]               │",
+            "│                      │",
+            "│ Sum                  │",
+            "│ 5                    │",
+            "│ in all               │",
+            "│ [ ] One              │",
+            "│ [ ] Two              │",
+            "│ ( ) Three            │",
+            "│ ━━━━━━━━━━────────── │",
+            "╰──────────────────────╯"
+        ]
+    );
+}
+
+#[test]
+fn each_form_is_sent_by_its_own_submit() {
+    let form = |name: &str| {
+        format!("<form onsubmit={{send(`{name}`)}}>\n<button submit>Send</button>\n</form>\n\n")
+    };
+    let text = form("first") + &form("second");
+    let mut w = Widgets::default();
+    drawn(&text, 40, &mut w);
+    w.enter();
+    assert!(w.walk(true) && w.key(Key::Enter));
+    drawn(&text, 40, &mut w);
+    w.enter();
+    assert!(w.key(Key::Enter) && !w.walk(true));
+    let effects = w.effects();
+    let sent = effects.iter().map(|effect| match effect {
+        Effect::Send { text, .. } => text.as_str(),
+        Effect::App { .. } => "",
+    });
+    assert_eq!(sent.collect::<Vec<_>>(), ["second", "first"]);
 }

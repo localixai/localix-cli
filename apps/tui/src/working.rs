@@ -21,7 +21,7 @@ impl App {
     pub(super) fn enter_worked(&mut self) {
         let at = self.views.shown_at();
         if let Some(worked) = &mut self.views.sessions[at].working {
-            worked.widgets().enter(true);
+            worked.widgets().enter();
         }
     }
 

@@ -102,17 +102,17 @@ pub(super) fn shown_children(node: Node<'_>) -> Vec<Part<'_>> {
 }
 
 /// A part's name for the air around it: a component's, what a loop repeats, a block's kind.
-fn kind_of(part: &Part<'_>) -> &'static str {
+fn kind_of<'d>(part: &Part<'d>) -> &'d str {
     let Part::Block(node) = part else {
         return "paragraph";
     };
     let kind = node.kind();
     if kind == Kind::Component {
-        leak(node.name())
+        node.name()
     } else if kind == Kind::Logic {
         node.first()
             .and_then(|branch| branch.children().find(|n| n.kind() == Kind::Component))
-            .map_or("logic", |n| leak(n.name()))
+            .map_or("logic", Node::name)
     } else if matches!(kind, Kind::Heading(_)) {
         "heading"
     } else if kind == Kind::Paragraph {
@@ -120,25 +120,6 @@ fn kind_of(part: &Part<'_>) -> &'static str {
     } else {
         "block"
     }
-}
-
-/// A component's name among the ones the air rules name; any other is a block.
-fn leak(name: &str) -> &'static str {
-    const NAMED: [&str; 12] = [
-        "input",
-        "textarea",
-        "slider",
-        "radio-group",
-        "checkbox",
-        "switch",
-        "progress",
-        "chart",
-        "radio",
-        "title",
-        "caption",
-        "button",
-    ];
-    NAMED.into_iter().find(|n| *n == name).unwrap_or("block")
 }
 
 /// Whether `next` keeps to `before` with no blank row between.

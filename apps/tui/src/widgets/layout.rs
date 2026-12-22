@@ -100,27 +100,25 @@ pub(super) fn besides(cells: &[Rows], widths: &[usize], gap: usize) -> Rows {
     out
 }
 
-/// Columns for `count` cells across `width`, `gap` apart; none when each would be narrower than
-/// `least`.
-pub(super) fn columns(count: usize, width: usize, gap: usize, least: usize) -> Option<Vec<usize>> {
+/// How wide each of `count` columns across `width` is, `gap` apart; none when that is narrower
+/// than `least`.
+pub(super) fn columns(count: usize, width: usize, gap: usize, least: usize) -> Option<usize> {
     let used = gap * count.saturating_sub(1);
     let each = width.saturating_sub(used).checked_div(count)?;
-    (each >= least).then(|| vec![each; count])
+    (each >= least).then_some(each)
 }
 
 /// `rows` moved right by `lead` columns.
 pub(super) fn led(rows: Rows, lead: usize) -> Rows {
-    if lead == 0 {
-        return rows;
+    rows.into_iter().map(|row| shifted(row, lead)).collect()
+}
+
+/// `row` moved right by `lead` columns; an empty one holds no air.
+pub(super) fn shifted(mut row: Line<'static>, lead: usize) -> Line<'static> {
+    if lead > 0 && !row.spans.is_empty() {
+        row.spans.insert(0, air(lead));
     }
-    rows.into_iter()
-        .map(|mut row| {
-            if !row.spans.is_empty() {
-                row.spans.insert(0, air(lead));
-            }
-            row
-        })
-        .collect()
+    row
 }
 
 /// A rule across `width`.

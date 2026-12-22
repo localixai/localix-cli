@@ -13,7 +13,8 @@ pub(super) fn waiting(text: &str) -> Vec<String> {
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             fence = !fence;
         }
-        if fence || trimmed.starts_with('<') {
+        // Most lines hold no bracket, and are not read a character at a time.
+        if fence || trimmed.starts_with('<') || !line.contains('[') {
             continue;
         }
         if let Some(label) = definition(line) {

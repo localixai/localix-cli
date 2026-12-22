@@ -4,11 +4,11 @@
 //! (`parts.rs`), so Markdown inside a card reads as it does anywhere.
 
 use flowdown::{Kind, Node};
-use flowdown_widgets::{Action, Logic, Value};
+use flowdown_widgets::{Logic, Value, binding};
 use ratatui::style::{Color, Style};
 
 use super::controls::{self, Choice};
-use super::layout::{Rows, besides, columns, divider, framed, led, restyled, widest};
+use super::layout::{Rows, besides, columns, divider, framed, led, restyled, shifted, widest};
 use super::{Widgets, buttons, figures, parts};
 use crate::style;
 
@@ -63,9 +63,8 @@ fn one(node: Node<'_>, width: usize, w: &mut Widgets) -> Rows {
         "progress" => figures::progress(w, node, width),
         "chart" => figures::chart(w, node, width),
         "radio-group" => {
-            let bound = attr(w, node, "bind")
-                .and_then(|v| flowdown_widgets::binding(&v).map(str::to_owned));
-            w.at.groups.push(bound);
+            let name = bound(w, node);
+            w.at.groups.push(name);
             let rows = parts::stacked(w, node, width);
             w.at.groups.pop();
             rows
@@ -92,6 +91,17 @@ pub(super) fn attr(w: &Widgets, node: Node<'_>, key: &str) -> Option<Value> {
 /// The attribute `key` as text, as a page shows it.
 pub(super) fn shown(w: &Widgets, node: Node<'_>, key: &str) -> Option<String> {
     attr(w, node, key).map(|value| value.shown())
+}
+
+/// An attribute's number, or `or` when it has none.
+pub(super) fn number(w: &Widgets, node: Node<'_>, key: &str, or: f64) -> f64 {
+    let n = attr(w, node, key).map_or(or, |v| v.number());
+    if n.is_finite() && n != 0.0 { n } else { or }
+}
+
+/// The name `node` is bound to.
+pub(super) fn bound(w: &Widgets, node: Node<'_>) -> Option<String> {
+    attr(w, node, "bind").and_then(|v| binding(&v).map(str::to_owned))
 }
 
 /// A hue a reply names, as the terminal's colour: its 16 colours, so the theme picks the shade.
@@ -123,11 +133,6 @@ pub(super) fn cells(x: f64) -> usize {
     format!("{x:.0}").parse().unwrap_or(0)
 }
 
-/// The `onsubmit` of the form drawn `form`th in this frame.
-pub(super) fn submits(w: &Widgets, form: usize) -> Option<Action> {
-    w.at.submits.get(form).cloned().flatten()
-}
-
 /// Rows set to the end of `width` (`align=end`) or its middle; as they are otherwise.
 fn aligned(rows: Rows, w: &Widgets, node: Node<'_>, width: usize) -> Rows {
     let align = shown(w, node, "align");
@@ -142,7 +147,7 @@ fn aligned(rows: Rows, w: &Widgets, node: Node<'_>, width: usize) -> Rows {
     rows.into_iter()
         .map(|row| {
             let by = lead(&row);
-            led(vec![row], by).into_iter().next().unwrap_or_default()
+            shifted(row, by)
         })
         .collect()
 }
@@ -212,16 +217,15 @@ fn row(node: Node<'_>, width: usize, w: &mut Widgets) -> Rows {
             return led(besides(&cells, &widths, gap), lead);
         }
     }
-    let Some(widths) = columns(kids.len(), width, 3, 12) else {
+    let Some(each) = columns(kids.len(), width, 3, 12) else {
         return parts::stacked(w, node, width);
     };
-    let each = widths.first().copied().unwrap_or(width);
     let cells: Vec<Rows> = kids
         .iter()
         .map(|kid| parts::one(w, kid, each))
         .filter(|rows| !rows.is_empty())
         .collect();
-    besides(&cells, &widths, 3)
+    besides(&cells, &vec![each; cells.len()], 3)
 }
 
 /// Grid items, `columns` to a row of the grid, each with the air of a page between.
@@ -229,10 +233,7 @@ fn grid(node: Node<'_>, width: usize, w: &mut Widgets) -> Rows {
     let wanted = attr(w, node, "columns").map_or(2.0, |v| v.number());
     let count = cells(if wanted.is_finite() { wanted } else { 2.0 }).clamp(1, 12);
     let gap = 2;
-    let one = columns(count, width, gap, 4)
-        .or_else(|| columns(1, width, gap, 1))
-        .and_then(|widths| widths.first().copied())
-        .unwrap_or(width);
+    let one = columns(count, width, gap, 4).unwrap_or(width);
     let per = ((width + gap) / (one + gap)).clamp(1, count);
     let items = parts::shown_children(node);
     let lead = width.saturating_sub(per * one + gap * (per - 1)) / 2;
@@ -251,8 +252,7 @@ fn grid(node: Node<'_>, width: usize, w: &mut Widgets) -> Rows {
 
 /// A form: its fields; its submit runs `onsubmit` once, and the answered form is drawn dim.
 fn form(node: Node<'_>, width: usize, w: &mut Widgets) -> Rows {
-    let at = w.at.form_count;
-    w.at.form_count += 1;
+    let at = w.at.submits.len();
     let action = w.reply.action(node, "onsubmit", &w.at.locals);
     w.at.submits.push(action);
     w.at.forms.push(at);

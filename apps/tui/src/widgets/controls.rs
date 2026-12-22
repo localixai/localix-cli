@@ -4,7 +4,7 @@
 //! form already sent a control is drawn as answered and takes no keys.
 
 use flowdown::Node;
-use flowdown_widgets::{Value, binding};
+use flowdown_widgets::Value;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
@@ -112,16 +112,13 @@ fn typed(number: bool, text: String) -> Value {
     }
 }
 
-/// An attribute's number, or `or` when it has none.
-fn number(w: &Widgets, node: Node<'_>, key: &str, or: f64) -> f64 {
-    let n = draw::attr(w, node, key).map_or(or, |v| v.number());
-    if n.is_finite() && n != 0.0 { n } else { or }
-}
-
 pub(super) fn slider(w: &mut Widgets, node: Node<'_>, width: usize) -> Rows {
-    let name = draw::attr(w, node, "bind").and_then(|v| binding(&v).map(str::to_owned));
-    let (min, max) = (number(w, node, "min", 0.0), number(w, node, "max", 100.0));
-    let step = number(w, node, "step", 1.0);
+    let name = draw::bound(w, node);
+    let (min, max) = (
+        draw::number(w, node, "min", 0.0),
+        draw::number(w, node, "max", 100.0),
+    );
+    let step = draw::number(w, node, "step", 1.0);
     let held = name.as_deref().map_or(Value::Null, |n| w.named(n)).number();
     let value = if held.is_finite() { held } else { min }.clamp(min, max.max(min));
     let focused = name.is_some_and(|name| {
@@ -163,7 +160,7 @@ pub(super) fn slider(w: &mut Widgets, node: Node<'_>, width: usize) -> Rows {
 
 /// A field: a prompt and what is typed after it, as a terminal asks; the hint is dim.
 pub(super) fn field(w: &mut Widgets, node: Node<'_>, width: usize, lines: bool) -> Rows {
-    let name = draw::attr(w, node, "bind").and_then(|v| binding(&v).map(str::to_owned));
+    let name = draw::bound(w, node);
     let held = name.as_deref().map_or(Value::Null, |n| w.named(n));
     let number = matches!(held, Value::Number(_));
     let text = if matches!(held, Value::Null) {
@@ -200,7 +197,7 @@ pub(super) fn field(w: &mut Widgets, node: Node<'_>, width: usize, lines: bool) 
         ));
     }
     let tall = if lines {
-        draw::cells(number_or(w, node, "rows", 2.0).clamp(1.0, 8.0))
+        draw::cells(draw::number(w, node, "rows", 2.0).clamp(1.0, 8.0))
     } else {
         1
     };
@@ -233,10 +230,6 @@ pub(super) fn field(w: &mut Widgets, node: Node<'_>, width: usize, lines: bool) 
     out
 }
 
-fn number_or(w: &Widgets, node: Node<'_>, key: &str, or: f64) -> f64 {
-    number(w, node, key, or)
-}
-
 /// The kinds of choice drawn as one row: the mark, then the words.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Choice {
@@ -249,9 +242,7 @@ pub(super) fn choice(w: &mut Widgets, node: Node<'_>, width: usize, kind: Choice
     let own = draw::attr(w, node, "value");
     let name = match kind {
         Choice::Radio => w.at.groups.last().cloned().flatten(),
-        Choice::Checkbox | Choice::Switch => {
-            draw::attr(w, node, "bind").and_then(|v| binding(&v).map(str::to_owned))
-        }
+        Choice::Checkbox | Choice::Switch => draw::bound(w, node),
     };
     let current = name.as_deref().map_or(Value::Null, |n| w.named(n));
     let own_value = own.clone().unwrap_or(Value::Null);

@@ -38,7 +38,7 @@ fn a_card_taller_than_the_live_area_shows_its_top_and_says_what_is_below() {
 #[test]
 fn the_part_shown_follows_the_control_the_keyboard_is_on() {
     let mut worked = Worked::of(&tall(), 0, 50).unwrap();
-    worked.widgets().enter(true);
+    worked.widgets().enter();
     worked.frame(50);
     let rows = text(&worked.shown(12));
     assert!(rows.iter().any(|row| row.contains("Yearly")), "{rows:?}");

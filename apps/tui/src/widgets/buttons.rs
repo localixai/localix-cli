@@ -20,7 +20,7 @@ pub(super) fn button(w: &mut Widgets, node: Node<'_>, width: usize) -> Rows {
     let control = match (submit, around) {
         (true, Some(form)) => Control::Submit {
             form,
-            action: draw::submits(w, form),
+            action: w.at.submits.get(form).cloned().flatten(),
         },
         (true, None) => Control::Press(None),
         (false, _) => Control::Press(w.reply.action(node, "onpress", &w.at.locals)),

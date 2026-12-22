@@ -8,7 +8,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
 use super::Widgets;
-use super::draw::{attr, cells, count, hue, shown};
+use super::draw::{attr, cells, count, hue, number, shown};
 use super::layout::{Rows, air, padded};
 use crate::style;
 use crate::wrap::width as columns_of;
@@ -33,11 +33,7 @@ pub(super) fn metric(w: &Widgets, node: Node<'_>) -> Rows {
 }
 
 pub(super) fn progress(w: &Widgets, node: Node<'_>, width: usize) -> Rows {
-    let number = |key: &str, or: f64| {
-        let n = attr(w, node, key).map_or(or, |v| v.number());
-        if n.is_finite() && n != 0.0 { n } else { or }
-    };
-    let (value, max) = (number("value", 0.0), number("max", 100.0));
+    let (value, max) = (number(w, node, "value", 0.0), number(w, node, "max", 100.0));
     let share = (value / max).clamp(0.0, 1.0);
     let mut out = vec![];
     if let Some(label) = shown(w, node, "label") {

@@ -24,7 +24,7 @@ use crate::printable::printable;
 
 /// `text` as rows of at most `width` columns.
 pub(crate) fn render(text: &str, width: usize) -> Vec<Line<'static>> {
-    blocks(text, width).0
+    drawn(text, width, &mut crate::widgets::Widgets::default()).rows
 }
 
 /// Where a top-level block's rows begin, and whether a blank row parts it from the one before.
@@ -32,13 +32,6 @@ pub(crate) fn render(text: &str, width: usize) -> Vec<Line<'static>> {
 pub(crate) struct Start {
     pub row: usize,
     pub parted: bool,
-}
-
-/// The rows [`render`] draws, and where each top-level block that draws any begins: an answer
-/// growing is printed a block at a time (`answer.rs`).
-pub(crate) fn blocks(text: &str, width: usize) -> (Vec<Line<'static>>, Vec<Start>) {
-    let drawn = drawn(text, width, &mut crate::widgets::Widgets::default());
-    (drawn.rows, drawn.starts)
 }
 
 pub(crate) use components::{Drawn, drawn, inlines, part};
@@ -59,9 +52,9 @@ struct Renderer<'w> {
     /// Where each top-level block begins, and whether one is about to.
     starts: Vec<Start>,
     opening: bool,
-    /// The answer's components, when it is drawn with them (`markdown/components.rs`), and
-    /// where the first top-level block that holds one begins.
-    widgets: Option<&'w mut crate::widgets::Widgets>,
+    /// The answer's components (`markdown/components.rs`), and where the first top-level block
+    /// that holds one begins.
+    widgets: &'w mut crate::widgets::Widgets,
     held: Option<Start>,
     parts: settled::Parts,
 }

@@ -13,9 +13,9 @@ export function Hero() {
           terminal, editor and CI
         </h1>
         <p className="lede">
-          I built <code>llx</code> to be the fastest, most efficient coding agent on the market,
-          using dedicated Rust libraries (<code>flowdown</code>, <code>flowschema</code>,{' '}
-          <code>flowapi</code>). One binary under 4&nbsp;MB, 17&nbsp;ms start, 24&nbsp;MB at rest.
+          One Rust binary, 3.8&nbsp;MB, and no background daemon. <code>llx</code> is ready to type
+          in 9.5&nbsp;ms, with 23&nbsp;MB of memory at rest (measured on 0.12.0), and runs any model
+          you pick.
         </p>
         <InstallCommand tabs={INSTALL} />
         <p className="hero-under">

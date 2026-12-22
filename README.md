@@ -12,7 +12,8 @@
 </p>
 
 <p align="center">
-  I built <code>llx</code> to be the fastest, most efficient coding agent on the market, and I haven't seen anything faster or lighter yet. To get there, I wrote separate Rust libraries specifically for agents (<a href="https://github.com/localixai/flowdown">flowdown</a>, <a href="https://github.com/localixai/flowschema">flowschema</a>, <a href="https://github.com/localixai/flowapi">flowapi</a>), keeping the whole binary under 4 MB: ready to type in under 10 ms with 23 MB at rest (<a href="#measured">measured</a>). Run it in your terminal, in Zed or VS Code over ACP, or in CI to review pull and merge requests, with any model you pick.
+  One Rust binary, 3.8 MB, and no background daemon. Ready to type in 9.5 ms, with 23 MB of memory at rest (measured on 0.12.0).<br>
+  It runs any model you pick, in your terminal, in Zed or VS Code over ACP, or in CI to review pull and merge requests.
 </p>
 
 <p align="center">
@@ -29,10 +30,27 @@
   <a href="#at-your-terminal">At your terminal</a> ·
   <a href="#in-your-editor">In your editor</a> ·
   <a href="#in-other-agents">Other agents</a> ·
-  <a href="#measured">Measured</a> ·
   <a href="#documentation">Docs</a> ·
   <a href="https://cli.localix.ai">cli.localix.ai</a>
 </p>
+
+## Measured
+
+Median of ten launches on Apple M5 (macOS 26), 2026-12-21, llx 0.12.0, no model call. Linux isn't measured yet.
+
+| Agent | Ready to type | Memory at rest | On disk |
+| :-- | --: | --: | --: |
+| **llx 0.12.0** | **9.5 ms** | **23 MB** | **3.8 MB** |
+| Codex CLI 0.179.0 | 68 ms · 7.2× | 74 MB¹ · 3.2× | 385 MB · 101× |
+| jcode 1.11.7 | 154 ms³ · 16× | 98 MB³ · 4.2× | 182 MB · 48× |
+| Claude Code 2.1.353 | 180 ms · 19× | 187 MB · 8.1× | 337 MB · 89× |
+| pi 1.10.0 | 193 ms · 20× | 185 MB · 8.0× | 125 MB² · 33× |
+| GitHub Copilot CLI 1.0.129 | 461 ms⁴ · 49× | 325 MB · 14× | 192 MB · 51× |
+| OpenCode 1.19.5 | 2,159 ms · 227× | 873 MB · 38× | 361 MB · 95× |
+
+<sub>¹ Plus its `app-server` daemon, which was already running and is not counted. ² Plus Node.js. ³ In four processes, its background server started again at each launch; 48 ms with the server already up. ⁴ Measured 2026-12-19. Raw runs and script (`uv run --with pyte benchmark/weight/footprint.py`): [benchmark/weight](benchmark/weight/README.md).</sub>
+
+These are seven agents out of many: at least one smaller one, not in the table, starts faster and uses less memory than llx.
 
 <p align="center">
   <a href="https://cli.localix.ai">
@@ -62,8 +80,8 @@ Run `/login` for a ChatGPT sign-in, OpenRouter, or a compatible provider from th
 
 llx is a model in a loop over five tools: `bash`, `apply_patch`, `ask`, `agents` and `jobs`. It reads, searches and runs your checks through the shell, and changes files with patches.
 
-- **Fast and small.** One Rust binary under 4 MB (2 MB compressed), ready to type in under 10 ms with 23 MB at rest. Each agent it starts adds about 1 MB ([measured](#measured)).
-- **Built from the ground up.** The core pieces run on Rust libraries built specifically for agents: [flowdown](https://github.com/localixai/flowdown) streams Markdown and terminal widgets with zero parser dependencies, [flowschema](https://github.com/localixai/flowschema) validates JSON Schema without allocating (7.5× faster than `jsonschema`), and [flowapi](https://github.com/localixai/flowapi) generates typed ACP and MCP schemas. CI fails if the release binary or startup budget grows past its limit.
+- **Fast and small.** One Rust binary, 2 MB compressed, with no runtime to install. Each agent it starts is a thread of the same process and adds about 1 MB ([measured](#what-each-more-agent-costs)).
+- **Built from the ground up.** The core pieces run on Rust libraries built specifically for agents: [flowdown](https://github.com/localixai/flowdown) streams Markdown and terminal widgets with zero parser dependencies, [flowschema](https://github.com/localixai/flowschema) validates JSON Schema without allocating, and [flowapi](https://github.com/localixai/flowapi) generates typed ACP and MCP schemas. CI fails if the release binary or startup budget grows past its limit.
 - **Sandboxed by default.** Commands run in the OS sandbox with no network. On macOS they write only inside the project (never `.git`); on Linux commands only read while file changes go through patches. Anything outside asks first ([modes and trust](docs/modes.md)).
 - **Models from `models.dev` + local servers.** Use a ChatGPT sign-in, OpenRouter, your own key for compatible `models.dev` providers, or Ollama / LM Studio / `llama-server` ([models](MODELS.md)).
 - **Made for CI.** The same binary reviews pull and merge requests, answers `@llx` in a thread, returns JSON Schema output with CI exit codes, and strips your model key from every command it runs ([in CI](#in-ci-and-code-review)).
@@ -125,23 +143,9 @@ In **Claude Code**:
 
 On an older Claude Code: `/plugin marketplace add localixai/localix-cli`, then `/plugin install llx@llx`. For other agents: `npx skills add localixai/localix-cli`. Calls that send code to a model go through the host agent's normal permission prompt. [Details →](docs/agents.md)
 
-## Measured
+## What each more agent costs
 
-Median of ten launches on Apple M5 (macOS 26), 2026-12-21, no model call (Linux numbers not yet measured):
-
-| Agent | Ready to type | Memory at rest | On disk |
-| :-- | --: | --: | --: |
-| **llx 0.12.0** | **9.5 ms** | **23 MB** | **3.8 MB** |
-| Codex CLI 0.179.0 | 68 ms · 7.2× | 74 MB¹ · 3.2× | 385 MB · 101× |
-| jcode 1.11.7 | 154 ms³ · 16× | 98 MB³ · 4.2× | 182 MB · 48× |
-| Claude Code 2.1.353 | 180 ms · 19× | 187 MB · 8.1× | 337 MB · 89× |
-| pi 1.10.0 | 193 ms · 20× | 185 MB · 8.0× | 125 MB² · 33× |
-| GitHub Copilot CLI 1.0.129 | 461 ms⁴ · 49× | 325 MB · 14× | 192 MB · 51× |
-| OpenCode 1.19.5 | 2,159 ms · 227× | 873 MB · 38× | 361 MB · 95× |
-
-<sub>¹ Plus its `app-server` daemon, which was already running and is not counted. ² Plus Node.js. ³ In four processes, its background server started again at each launch; 48 ms with the server already up. ⁴ Measured 2026-12-19. Raw runs and script (`uv run --with pyte benchmark/weight/footprint.py`): [benchmark/weight](benchmark/weight/README.md).</sub>
-
-An agent llx starts is a thread of the same process. A stand-in model told `llx exec` to start agents, each running a command, and llx's memory while they all worked was:
+An agent llx starts is a thread of the same process. A stand-in model told `llx exec` to start agents, each running a command, and the memory of llx 0.12.0 while they all worked was (2026-12-21):
 
 | Agents working | llx's memory | Each agent |
 | --: | --: | --: |

@@ -220,11 +220,11 @@ export const CARDS: Card[] = [
   },
   {
     tag: 'Footprint',
-    title: 'Built at every layer to be the fastest',
-    text: 'The core pieces run on Rust libraries built specifically for agents: `flowdown` for streaming Markdown and widgets with zero parser deps, `flowschema` for zero-alloc JSON Schema (7.5× faster than `jsonschema`), and `flowapi` for typed ACP and MCP schemas. One Rust binary under 4 MB; across the agents tested on Apple M5 (macOS 26, median of 10 launches, no model call), nothing else is as fast or light.',
+    title: 'Measured beside six other agents',
+    text: 'Time until you can type, memory at rest and size on disk, with no model call. At least one smaller agent, not in the table, starts faster and uses less memory. The core pieces of llx run on Rust libraries built for agents: `flowdown` for streaming Markdown and widgets with zero parser dependencies, `flowschema` for JSON Schema checked without allocating, and `flowapi` for typed ACP and MCP schemas.',
     link: { href: `${GITHUB}/tree/main/benchmark/weight`, label: 'Weight benchmark and script' },
     panel: [
-      out('Apple M5 · macOS 26 · median of 10 launches', 'dim'),
+      out('2026-12-21 · Apple M5 · macOS 26 · median of 10 launches', 'dim'),
       {
         grid: [
           [['hi', 'llx 0.12.0'], ['ok', '9.5 ms'], ['ok', '23 MB'], ['ok', '3.8 MB']],

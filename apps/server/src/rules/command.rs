@@ -190,7 +190,7 @@ fn runs_another(part: &str) -> bool {
                 })
             }) || spills(options)
         }
-        "git" => super::git::runs_another(part) || spills(options),
+        "git" => super::git::runs_another(&words) || spills(options),
         _ => false,
     }
 }

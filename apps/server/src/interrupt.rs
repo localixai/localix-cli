@@ -7,10 +7,10 @@
 //! task runs (at the prompt line), quits at once. A signal stops every session's task; the
 //! interface's keys stop one session's, by its id.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 
-use crate::sync::lock;
+use crate::sync::{Kept, Named};
 
 #[cfg(unix)]
 mod unix;
@@ -125,27 +125,17 @@ impl Drop for Interrupt {
 
 type Stop = Arc<dyn Fn() -> bool + Send + Sync>;
 
-/// The sessions', agents' and jobs' stops by id, for the person's keys in the interface, each
-/// with the number its [`Known`] removes it by. Never used by the signal handler.
-static STOPS: Mutex<Vec<(String, u64, Stop)>> = Mutex::new(Vec::new());
-static NEXT: AtomicU64 = AtomicU64::new(0);
+/// The sessions', agents' and jobs' stops by id, for the person's keys in the interface. Never
+/// used by the signal handler.
+static STOPS: Named<Stop> = Named::new();
 
 /// A stop known by its id until this is dropped, when what it stops has ended: a stale id then
 /// stops nothing.
-#[must_use = "the stop is forgotten when this is dropped"]
-pub(crate) struct Known(u64);
-
-impl Drop for Known {
-    fn drop(&mut self) {
-        lock(&STOPS).retain(|(_, number, _)| *number != self.0);
-    }
-}
+pub(crate) type Known = Kept<Stop>;
 
 /// Know `stop` as the stop of session `id`: it returns whether to quit instead.
 pub(crate) fn register(id: &str, stop: impl Fn() -> bool + Send + Sync + 'static) -> Known {
-    let number = NEXT.fetch_add(1, Ordering::SeqCst);
-    lock(&STOPS).push((id.to_string(), number, Arc::new(stop)));
-    Known(number)
+    STOPS.keep(id, Arc::new(stop))
 }
 
 /// Know `flag` as the stop of agent or job `id`: a stop never quits for it.
@@ -167,12 +157,7 @@ const JOB: char = '/';
 /// Stop session `id`'s task: whether to quit instead (it was stopped already); an unknown one
 /// is left alone.
 pub(crate) fn stop(id: &str) -> bool {
-    let found = lock(&STOPS)
-        .iter()
-        .rev()
-        .find(|(known, _, _)| known == id)
-        .map(|(_, _, stop)| Arc::clone(stop));
-    let quit = found.is_some_and(|stop| stop());
+    let quit = STOPS.find(id).is_some_and(|stop| stop());
     // A question the task waits on withdraws now, not at its next look.
     crate::server::ui::ring();
     quit

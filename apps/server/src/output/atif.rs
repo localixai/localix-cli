@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use self::schema::{Call, Metrics, Observation, Observed, Source};
 use self::track::State;
-use super::{Start, Summary};
+use super::{Start, Summary, told};
 use crate::sync::lock;
 
 /// Stateful ATIF-v1.6 writer owned by [`super::Output`].
@@ -39,7 +39,6 @@ impl Atif {
     pub(super) fn started(&self, start: &Start) {
         self.update(|state| {
             state.session = start.session.to_string();
-            state.model = start.model.to_string();
             state.root.model = start.model.to_string();
             state.root.push(Source::User, start.goal);
         });
@@ -90,28 +89,28 @@ impl Atif {
         state.track(agent).pending_thought = Some(text.to_string());
     }
 
+    /// A turn's step, written with how its reply ended: [`ended`](Self::ended) always follows.
     pub(super) fn turn(&self, agent: &str, usage: &Usage) {
-        self.update(|state| {
-            let track = state.track(agent);
-            if track.model.is_empty() {
-                track.model.clone_from(&usage.model);
-            }
-            let reasoning = track.pending_thought.take();
-            let step = track.push(Source::Agent, "");
-            step.model_name = Some(usage.model.clone());
-            step.reasoning_content = reasoning;
-            step.llm_call_count = Some(1);
-            step.metrics = Some(Metrics {
-                prompt_tokens: usage.input_tokens,
-                completion_tokens: usage.output_tokens,
-                cached_tokens: usage.cached_tokens,
-                cost_usd: (usage.cost > 0.0).then_some(usage.cost),
-                extra: (usage.reasoning_tokens).map(|tokens| json!({"reasoning_tokens": tokens})),
-            });
-            if !usage.provider.is_empty() {
-                step.extra.insert("provider".into(), json!(usage.provider));
-            }
+        let mut state = lock(&self.state);
+        let track = state.track(agent);
+        if track.model.is_empty() {
+            track.model.clone_from(&usage.model);
+        }
+        let reasoning = track.pending_thought.take();
+        let step = track.push(Source::Agent, "");
+        step.model_name = Some(usage.model.clone());
+        step.reasoning_content = reasoning;
+        step.llm_call_count = Some(1);
+        step.metrics = Some(Metrics {
+            prompt_tokens: usage.input_tokens,
+            completion_tokens: usage.output_tokens,
+            cached_tokens: usage.cached_tokens,
+            cost_usd: (usage.cost > 0.0).then_some(usage.cost),
+            extra: (usage.reasoning_tokens).map(|tokens| json!({"reasoning_tokens": tokens})),
         });
+        if !usage.provider.is_empty() {
+            step.extra.insert("provider".into(), json!(usage.provider));
+        }
     }
 
     /// How the last turn's reply ended: `length` when the output limit cut it, else `stop`
@@ -157,18 +156,14 @@ impl Atif {
         call: &ToolCall,
         outcome: &Result<ToolOutput, ToolError>,
     ) {
-        let (content, failed) = match outcome {
-            Ok(output) => (output.report.clone(), false),
-            Err(ToolError::Failed(why) | ToolError::Fatal(why)) => (why.clone(), true),
-        };
         self.update(|state| {
             let mut entry = Observed {
                 source_call_id: call.id.clone(),
-                content,
+                content: told(outcome).to_string(),
                 subagent_trajectory_ref: vec![],
-                extra: failed.then(|| json!({"is_error": true})),
+                extra: outcome.is_err().then(|| json!({"is_error": true})),
             };
-            if call.name == crate::agents::spec::NAME && !failed {
+            if call.name == crate::agents::spec::NAME && outcome.is_ok() {
                 state.link(&mut entry);
             }
             let track = state.track(agent);

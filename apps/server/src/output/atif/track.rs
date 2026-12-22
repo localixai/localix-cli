@@ -16,7 +16,6 @@ pub(super) struct State {
     /// write into one.
     pub(super) written: u64,
     pub(super) session: String,
-    pub(super) model: String,
     /// The system prompt and the tools, as the main agent was given them.
     pub(super) system: String,
     pub(super) tools: Vec<Value>,
@@ -53,7 +52,7 @@ impl State {
             .filter_map(|(name, track)| {
                 let id = self.id_of(name);
                 let model = if track.model.is_empty() {
-                    &self.model
+                    &self.root.model
                 } else {
                     &track.model
                 };
@@ -70,11 +69,7 @@ impl State {
         let agent = AgentInfo {
             name: crate::compose::APP.name,
             version: crate::compose::APP.version,
-            model_name: if self.root.model.is_empty() {
-                &self.model
-            } else {
-                &self.root.model
-            },
+            model_name: &self.root.model,
             tool_definitions: &self.tools,
             extra: (!self.system.is_empty()).then(|| json!({"system_prompt": self.system})),
         };

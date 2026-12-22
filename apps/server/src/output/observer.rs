@@ -7,7 +7,7 @@ use contracts::tool::{ToolError, ToolOutput, ToolSpec};
 use std::fmt::Write as _;
 use std::time::Duration;
 
-use super::{Output, Written, human, json, logged};
+use super::{Output, Written, human, json, logged, told};
 use crate::printable;
 use crate::server::label::{doing, label};
 use crate::server::wire;
@@ -297,13 +297,9 @@ impl Output {
         outcome: &Result<ToolOutput, ToolError>,
     ) {
         self.record(agent, || {
-            let (content, failed) = match outcome {
-                Ok(output) => (output.report.as_str(), false),
-                Err(ToolError::Failed(why) | ToolError::Fatal(why)) => (why.as_str(), true),
-            };
             serde_json::json!({
-                "kind": "result", "id": call.id, "name": call.name, "content": content,
-                "failed": failed,
+                "kind": "result", "id": call.id, "name": call.name, "content": told(outcome),
+                "failed": outcome.is_err(),
             })
         });
         if let Some(atif) = &self.atif {

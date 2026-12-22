@@ -279,6 +279,7 @@ fn an_agents_start_links_to_the_agents_trajectory() {
     let started = "Started `reader` (session s2): it works in the background.";
     atif.result("", &spawn, &Ok(ToolOutput::from(started.to_string())));
     atif.turn("reader", &usage(5, 0, 1, 0.0));
+    atif.ended("reader", contracts::chat::Ending::Whole);
     let doc = read_json(&path);
     let result = &doc["steps"][1]["observation"]["results"][0];
     assert_eq!(

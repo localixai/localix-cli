@@ -87,7 +87,6 @@ pub(crate) fn run(
     )]
     let (wake, woken) = std::sync::mpsc::channel();
     forward(requests, &wake);
-    let mut gone = false;
     std::thread::scope(|scope| {
         let _all = AllLanes { lanes: &lanes, ui };
         let desk = Desk {
@@ -106,11 +105,7 @@ pub(crate) fn run(
                 Wake::Asked(Request::List) => desk.list(),
                 Wake::Asked(Request::Quit) => lanes.quit(quit),
                 // The interface is gone: the work stops, as "Exit and stop tasks" does.
-                Wake::Gone => {
-                    if !std::mem::replace(&mut gone, true) {
-                        lanes.stop_all();
-                    }
-                }
+                Wake::Gone => lanes.stop_all(),
                 Wake::Left => {}
             }
         }

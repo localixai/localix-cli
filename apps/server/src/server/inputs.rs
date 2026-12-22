@@ -191,21 +191,15 @@ impl Inputs {
     }
 
     /// `change` the entries of `lane`, open ([`open`](Self::open)) and not forgotten, then wake
-    /// its prompt and, when its queue changed, tell the interface, outside the lock: a read that
-    /// took nothing tells nothing. Whether the lane was there to change.
+    /// its prompt and tell the interface, outside the lock. Whether the lane was there to change.
     fn change(&self, lane: &str, change: impl FnOnce(&mut Lane)) -> bool {
         let mut lanes = self.lock();
         let Some(state) = lanes.lanes.get_mut(lane) else {
             return false;
         };
-        let before = queue(state);
         change(state);
-        let changed = queue(state) != before;
         self.arrived.notify_all();
-        match changed {
-            true => self.show(lanes, lane),
-            false => drop(lanes),
-        }
+        self.show(lanes, lane);
         true
     }
 

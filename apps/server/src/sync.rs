@@ -1,7 +1,8 @@
 //! Locks and waits shared by the server's threads: a mutex that survives a panicked holder, the
-//! bell a thread sleeps on until something may have changed, and work spread over a few threads.
+//! bell a thread sleeps on until something may have changed, what is known by a key while its guard
+//! is held, and work spread over a few threads.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
@@ -45,6 +46,50 @@ impl Bell {
             Some(most) => drop(self.rang.wait_timeout_while(rung, most, quiet)),
             None => drop(self.rang.wait_while(rung, quiet)),
         }
+    }
+}
+
+/// Things known by a key, each until the guard [`keep`](Self::keep) gave for it is dropped.
+pub(crate) struct Named<T: 'static> {
+    /// Each with the number its [`Kept`] removes it by.
+    known: Mutex<Vec<(String, u64, T)>>,
+    next: AtomicU64,
+}
+
+/// A thing of a [`Named`], forgotten when this is dropped.
+#[must_use = "what it keeps is forgotten when this is dropped"]
+pub(crate) struct Kept<T: 'static>(&'static Named<T>, u64);
+
+impl<T> Named<T> {
+    pub(crate) const fn new() -> Self {
+        Self {
+            known: Mutex::new(Vec::new()),
+            next: AtomicU64::new(0),
+        }
+    }
+
+    /// Know `thing` by `key`.
+    pub(crate) fn keep(&'static self, key: &str, thing: T) -> Kept<T> {
+        let number = self.next.fetch_add(1, Ordering::SeqCst);
+        lock(&self.known).push((key.to_string(), number, thing));
+        Kept(self, number)
+    }
+
+    /// What is known by `key`, the newest where there are several: a copy, to be used with the
+    /// lock let go (R6).
+    pub(crate) fn find(&self, key: &str) -> Option<T>
+    where
+        T: Clone,
+    {
+        (lock(&self.known).iter().rev())
+            .find(|(known, _, _)| known == key)
+            .map(|(_, _, thing)| thing.clone())
+    }
+}
+
+impl<T> Drop for Kept<T> {
+    fn drop(&mut self) {
+        lock(&self.0.known).retain(|(_, number, _)| *number != self.1);
     }
 }
 

@@ -45,9 +45,8 @@ const SHORT: [(&str, &str); 6] = [
     ("format-patch", "o"),
 ];
 
-/// Whether `part`, a command that starts with `git`, can run another program or write a file.
-pub(super) fn runs_another(part: &str) -> bool {
-    let words = super::words::words(part);
+/// Whether `words`, a command that starts with `git`, can run another program or write a file.
+pub(super) fn runs_another(words: &[String]) -> bool {
     let args = words.get(1..).unwrap_or_default();
     let mut at = 0;
     while let Some(word) = args.get(at) {

@@ -11,7 +11,7 @@ use contracts::chat::{Spend, ToolCall, Usage};
 use contracts::tool::{ToolError, ToolOutput};
 use serde_json::{Value, json};
 
-use super::{SCHEMA, Start, Summary};
+use super::{SCHEMA, Start, Summary, told};
 
 pub(super) fn started(start: &Start) -> Value {
     json!({
@@ -35,19 +35,15 @@ pub(super) fn call(call: &ToolCall, ms: u64) -> Value {
 }
 
 pub(super) fn result(call: &ToolCall, outcome: &Result<ToolOutput, ToolError>, ms: u64) -> Value {
-    let mut event = json!({
+    json!({
         "type": "tool.result",
         "id": call.id,
         "name": call.name,
         "failed": outcome.is_err(),
         "fatal": matches!(outcome, Err(ToolError::Fatal(_))),
+        "output": told(outcome),
         "ms": ms,
-    });
-    match outcome {
-        Ok(output) => event["output"] = json!(output.report),
-        Err(error) => event["output"] = json!(error.to_string()),
-    }
-    event
+    })
 }
 
 pub(super) fn turn(usage: &Usage, ms: u64) -> Value {

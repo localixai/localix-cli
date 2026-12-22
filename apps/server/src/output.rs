@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use contracts::chat::Spend;
+use contracts::tool::{ToolError, ToolOutput};
 use serde_json::Value;
 
 use crate::server::Ui;
@@ -49,6 +50,14 @@ pub type Drawing = fn() -> Drawn;
 
 /// The `--json` event schema: a public contract (see CHANGELOG.md).
 pub(crate) const SCHEMA: u32 = 7;
+
+/// What the model read of a call: its report, or why it failed.
+fn told(outcome: &Result<ToolOutput, ToolError>) -> &str {
+    match outcome {
+        Ok(output) => &output.report,
+        Err(ToolError::Failed(why) | ToolError::Fatal(why)) => why,
+    }
+}
 
 /// What a run starts with, as `run.started` reports it.
 pub(crate) struct Start<'a> {

@@ -4,7 +4,7 @@ use crossterm::event::KeyCode;
 use protocol::{Command, Event, JobEnd, JobKind, JobRow};
 
 use crate::app::App;
-use crate::test_support::{Term, commands, in_session, press};
+use crate::test_support::{Term, commands, in_session, lane_started, press};
 
 /// A background command's row: running, or ended with `ended`.
 fn shell(ended: Option<JobEnd>) -> JobRow {
@@ -23,8 +23,7 @@ fn shell(ended: Option<JobEnd>) -> JobRow {
 /// A lane `watch-lane` shown, running `row` in the background.
 fn with(row: JobRow, now: Instant) -> App {
     let mut app = App::new(70, 24, vec![]);
-    let (id, name) = ("watch-lane".to_string(), String::new());
-    app.event(Event::LaneStarted { id, name }, now);
+    app.event(lane_started("watch-lane", ""), now);
     app.frame(in_session("watch-lane", Event::Jobs(vec![row])), now);
     app
 }

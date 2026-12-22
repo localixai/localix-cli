@@ -5,7 +5,9 @@ use ratatui::text::Span;
 
 use super::*;
 use crate::style;
-use crate::test_support::{call, in_session, label, press, ran, render as screen};
+use crate::test_support::{
+    call, in_session, label, lane_started, press, ran, render as screen, task_ended,
+};
 use protocol::Event;
 
 fn rows(app: &App) -> Vec<String> {
@@ -44,12 +46,7 @@ fn each_session_is_a_row_the_shown_one_marked() {
     let agent = |event| in_session("s2", event);
     app.frame(agent(Event::TaskStarted("run them".into())), now);
     app.frame(agent(call("c2", "bash", &ran("cargo test"))), now);
-    let ended = Event::TaskEnded {
-        status: "done".into(),
-        millis: 1,
-        turns: 1,
-        cost: 0.0,
-    };
+    let ended = task_ended("done", 1);
     app.frame(in_session("s1", ended), now);
     assert_eq!(
         rows(&app),
@@ -201,8 +198,7 @@ fn many_agents_show_a_window_around_the_one_shown() {
 
 fn lanes(app: &mut App, lanes: &[(&str, &str)]) {
     for (id, name) in lanes {
-        let (id, name) = (id.to_string(), name.to_string());
-        app.event(Event::LaneStarted { id, name }, Instant::now());
+        app.event(lane_started(id, name), Instant::now());
     }
 }
 
@@ -319,12 +315,7 @@ fn the_keys_say_stop_only_where_something_runs() {
     app.event(Event::TaskStarted("go".into()), now);
     started(&mut app, "s1", "scout");
     app.frame(in_session("s1", Event::TaskStarted("look".into())), now);
-    let end = || Event::TaskEnded {
-        status: "done".into(),
-        millis: 1,
-        turns: 1,
-        cost: 0.0,
-    };
+    let end = || task_ended("done", 1);
     let keys = |app: &App| rows(app).pop().unwrap_or_default();
     press(&mut app, KeyCode::Down, now);
     press(&mut app, KeyCode::Down, now);

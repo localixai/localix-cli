@@ -47,6 +47,24 @@ pub(crate) fn result(id: &str, name: &str, label: &Label, outcome: Outcome) -> E
     }
 }
 
+/// The lane `id` opened, called `name` (empty: not named yet).
+pub(crate) fn lane_started(id: &str, name: &str) -> Event {
+    Event::LaneStarted {
+        id: id.into(),
+        name: name.into(),
+    }
+}
+
+/// A task of one turn that cost nothing ended as `status` after `millis`.
+pub(crate) fn task_ended(status: &str, millis: u64) -> Event {
+    Event::TaskEnded {
+        status: status.into(),
+        millis,
+        turns: 1,
+        cost: 0.0,
+    }
+}
+
 /// A call that ended well with `report`.
 pub(crate) fn done(report: &str) -> Outcome {
     Outcome::Done {

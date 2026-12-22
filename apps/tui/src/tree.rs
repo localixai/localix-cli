@@ -121,14 +121,14 @@ pub(crate) fn render(
     let hint = match (focus, on_agent) {
         // Enter opens a session's transcript, or a command's output; other jobs have neither.
         // Under the rows' own start, which the pointer's column moved.
-        (Some(_), _) if matches!(app.views.focus, Some(Chosen::Job { .. })) => {
-            format!("  {}", job_keys(app))
-        }
         (Some(row), _) => {
-            let runs = order
-                .get(row)
-                .is_some_and(|&at| sessions[at].busy.is_some());
-            format!("  {}", super::list::session_keys(runs))
+            let keys = if let Some(Chosen::Job { lane, job }) = &app.views.focus {
+                job_keys(app, lane, job)
+            } else {
+                let session = order.get(row).map(|&at| &sessions[at]);
+                super::list::session_keys(session.is_some_and(|view| view.busy.is_some()))
+            };
+            format!("  {keys}")
         }
         (None, true) => format!("↓ manage · esc back to {}", app.home_title()),
         (None, false) => format!("↓ manage · {others}"),
@@ -213,13 +213,10 @@ fn jobs(app: &App, first: usize, names: usize, width: usize) -> Vec<Line<'static
     out
 }
 
-/// The keys of the job chosen: a command in the background or a monitor opens, one that ended is
-/// removed.
-fn job_keys(app: &App) -> String {
-    let Some(Chosen::Job { lane, job }) = &app.views.focus else {
-        return String::new();
-    };
-    let row = (app.views.jobs.iter()).find(|(its, row)| its == lane && row.id == *job);
+/// The keys of `lane`'s job `job`, chosen: a command in the background or a monitor opens, one that
+/// ended is removed.
+fn job_keys(app: &App, lane: &str, job: &str) -> &'static str {
+    let row = (app.views.jobs.iter()).find(|(its, row)| its == lane && row.id == job);
     match row.map(|(_, row)| (row.kind, row.ended.is_some())) {
         Some((protocol::JobKind::Shell | protocol::JobKind::Monitor, false)) => {
             "enter open · x stop · esc back"
@@ -229,7 +226,6 @@ fn job_keys(app: &App) -> String {
         }
         Some((protocol::JobKind::Schedule, _)) | None => "x stop · esc back",
     }
-    .to_string()
 }
 
 #[cfg(test)]

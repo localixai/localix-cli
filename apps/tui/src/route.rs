@@ -102,7 +102,7 @@ impl App {
             (Event::Saved(rows), _) => self.saved(rows),
             (Event::Prefill(text), _) => self.composer.set(&text),
             (Event::Copy(text), _) => return Some(Action::Copy(text)),
-            (Event::Quit, _) => return Some(Action::Quit),
+            (Event::Quit, _) => return Some(Action::Over),
             // A session's own events, which [`App::on`] takes.
             (
                 Event::Header(_)

@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use protocol::{Event, Writing};
 
 use super::*;
-use crate::test_support::{Term, call, done, in_session, ran, result};
+use crate::test_support::{Term, call, ctrl, done, in_session, ran, result, task_ended};
 
 /// A tall window, so nothing scrolls away and the whole transcript can be read.
 fn app() -> App {
@@ -12,15 +12,6 @@ fn app() -> App {
 
 fn more(text: &str) -> Event {
     Event::Writing(Writing::More(text.into()))
-}
-
-fn ended(status: &str) -> Event {
-    Event::TaskEnded {
-        status: status.into(),
-        millis: 1000,
-        turns: 1,
-        cost: 0.0,
-    }
 }
 
 /// `events` in the lane shown, frames drawn after each until its words are shown (they are
@@ -64,12 +55,12 @@ fn a_streamed_answer_leaves_the_screen_as_one_said_whole() {
         Event::Writing(Writing::Over),
         Event::Spent(10),
         Event::Answer(ANSWER.into()),
-        ended("done"),
+        task_ended("done", 1000),
     ]);
     let whole = [
         Event::TaskStarted("explain".into()),
         Event::Answer(ANSWER.into()),
-        ended("done"),
+        task_ended("done", 1000),
     ];
     assert_eq!(shown(&streamed), shown(&whole));
 }
@@ -89,7 +80,7 @@ fn words_written_before_a_call_end_where_said_words_do() {
         more("Done."),
         Event::Writing(Writing::Over),
         Event::Answer("Done.".into()),
-        ended("done"),
+        task_ended("done", 1000),
     ];
     let screen = shown(&streamed);
     assert_eq!(
@@ -110,7 +101,7 @@ fn a_task_stopped_while_it_writes_keeps_what_was_shown() {
     let streamed = [
         Event::TaskStarted("explain".into()),
         more("Hash maps hash.\n\nThe bu"),
-        ended("interrupted"),
+        task_ended("interrupted", 1000),
     ];
     let screen = shown(&streamed);
     assert!(screen.contains("Hash maps hash."), "{screen}");
@@ -127,7 +118,7 @@ fn a_reply_asked_again_shows_its_words_once_and_says_so_if_some_were_printed() {
         more("Final words."),
         Event::Writing(Writing::Over),
         Event::Answer("Final words.".into()),
-        ended("done"),
+        task_ended("done", 1000),
     ];
     let screen = shown(&streamed);
     assert!(!screen.contains("Draft"), "{screen}");
@@ -141,7 +132,7 @@ fn a_reply_asked_again_shows_its_words_once_and_says_so_if_some_were_printed() {
         Event::Writing(Writing::Again),
         more("Final words."),
         Event::Answer("Final words.".into()),
-        ended("done"),
+        task_ended("done", 1000),
     ];
     let screen = shown(&printed);
     assert!(screen.contains("asked again"), "{screen}");
@@ -157,7 +148,7 @@ fn another_replys_words_do_not_run_into_the_last_ones() {
         more("Finished."),
         Event::Writing(Writing::Over),
         Event::Answer("Finished.".into()),
-        ended("done"),
+        task_ended("done", 1000),
     ];
     let screen = shown(&streamed);
     assert!(!screen.contains("Not finished.Finished."), "{screen}");
@@ -205,7 +196,7 @@ fn a_new_width_mid_answer_ends_as_the_answer_drawn_at_it() {
             term.draw(&mut app, now);
         }
         app.event(Event::Answer(ANSWER.into()), now);
-        app.event(ended("done"), now);
+        app.event(task_ended("done", 1000), now);
         term.draw(&mut app, now + Duration::from_millis(100))
     };
     assert_eq!(draw(true), draw(false));
@@ -217,7 +208,6 @@ fn thought(text: &str) -> Event {
 
 #[test]
 fn what_the_model_thinks_shows_while_it_thinks_and_is_kept_folded_before_its_answer() {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     let mut app = app();
     let mut term = Term::new(&app);
     let mut now = Instant::now();
@@ -253,7 +243,7 @@ fn what_the_model_thinks_shows_while_it_thinks_and_is_kept_folded_before_its_ans
         &mut term,
         Some(Event::Answer("Use a map.".into())),
     );
-    let screen = step(&mut app, &mut term, Some(ended("done")));
+    let screen = step(&mut app, &mut term, Some(task_ended("done", 1000)));
     let kept = screen.find("Thought for").expect(&screen);
     assert!(
         screen
@@ -267,8 +257,7 @@ fn what_the_model_thinks_shows_while_it_thinks_and_is_kept_folded_before_its_ans
         !screen.contains("A map keeps it simple."),
         "folded: {screen}"
     );
-    let ctrl_o = crate::Input::Key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL));
-    app.input(ctrl_o, Instant::now());
+    app.input(ctrl('o'), Instant::now());
     let screen = step(&mut app, &mut term, None);
     assert!(screen.contains("A map keeps it simple."), "open: {screen}");
     assert_eq!(screen.matches("Use a map.").count(), 1, "{screen}");
@@ -283,14 +272,13 @@ fn a_reply_asked_again_forgets_what_it_thought() {
         thought("A second."),
         more("Done."),
         Event::Answer("Done.".into()),
-        ended("done"),
+        task_ended("done", 1000),
     ]);
     assert_eq!(screen.matches("Thought for").count(), 1, "{screen}");
 }
 
 #[test]
 fn ctrl_o_opens_what_the_commands_printed_and_folds_it_again() {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     let (mut app, now) = (app(), Instant::now());
     let mut term = Term::new(&app);
     let printed: Vec<String> = (1..=40).map(|n| format!("row {n}.")).collect();
@@ -305,13 +293,12 @@ fn ctrl_o_opens_what_the_commands_printed_and_folds_it_again() {
     let screen = term.draw(&mut app, now);
     assert!(screen.contains("+35 lines (ctrl+o to open)"), "{screen}");
     assert!(!screen.contains("row 20."), "{screen}");
-    let ctrl_o = || crate::Input::Key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL));
-    app.input(ctrl_o(), now);
+    app.input(ctrl('o'), now);
     let screen = term.draw(&mut app, now);
     assert!(screen.contains("row 20."), "open: {screen}");
     assert!(!screen.contains("ctrl+o to open"), "{screen}");
     assert_eq!(screen.matches("seq 40").count(), 1, "{screen}");
-    app.input(ctrl_o(), now);
+    app.input(ctrl('o'), now);
     let screen = term.draw(&mut app, now);
     assert!(!screen.contains("row 20."), "folded again: {screen}");
 }

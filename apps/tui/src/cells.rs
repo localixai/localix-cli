@@ -77,19 +77,17 @@ const EARLIER: usize = 20;
 
 /// A resumed session's tasks as blocks: how many there were, then each task, its answer, and how
 /// it ended when it did not end well. Only the tasks and answers are kept, not their calls.
-pub(crate) fn earlier(turns: &[protocol::Turn], width: usize) -> Vec<Block> {
+pub(crate) fn earlier(turns: Vec<protocol::Turn>, width: usize) -> Vec<Block> {
     let skipped = turns.len().saturating_sub(EARLIER);
     let mut said = count(turns.len() as u64, "earlier task");
     if skipped > 0 {
         let _ = write!(said, " · the last {EARLIER} shown");
     }
-    let mut out = vec![Block::drawn(width, move |width| note(&said, width))];
-    for turn in &turns[skipped..] {
-        let goal = turn.goal.clone();
-        out.push(Block::drawn(width, move |width| user(&goal, width)));
+    let mut out = vec![Block::text(width, said, note)];
+    for turn in turns.into_iter().skip(skipped) {
+        out.push(Block::text(width, turn.goal, user));
         if !turn.answer.trim().is_empty() {
-            let answer = turn.answer.clone();
-            out.push(Block::drawn(width, move |width| agent(&answer, width)));
+            out.push(Block::text(width, turn.answer, agent));
         }
         if turn.status != "done" {
             let (style, mark, word, _) = ending(&turn.status);

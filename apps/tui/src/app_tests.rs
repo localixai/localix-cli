@@ -8,7 +8,7 @@ use super::*;
 use crate::style;
 use crate::test_support::{
     approve as approve_asked, call, commands, ctrl, done, failed, history, in_session as from, key,
-    live_area, modes, queue, ran, render, replies, result, sent, sent_texts, typed,
+    lane_started, live_area, modes, queue, ran, render, replies, result, sent, sent_texts, typed,
 };
 use protocol::Event;
 
@@ -464,8 +464,7 @@ fn a_refusal_is_drawn_on_the_call_refused_not_on_another_that_failed_meanwhile()
 fn lanes(now: Instant) -> App {
     let mut app = app();
     for (id, name) in [("A", "fix the flaky jobs test"), ("B", "add tabs")] {
-        let (id, name) = (id.into(), name.into());
-        app.event(Event::LaneStarted { id, name }, now);
+        app.event(lane_started(id, name), now);
     }
     app
 }
@@ -573,8 +572,7 @@ fn hidden_lane_approval_opens_labelled() {
 fn hidden_lane_with_no_name_yet_asks_as_the_session_list_names_it() {
     let now = Instant::now();
     let mut app = lanes(now);
-    let (id, name) = ("C".into(), String::new());
-    app.event(Event::LaneStarted { id, name }, now);
+    app.event(lane_started("C", ""), now);
     let _answer = approve(&mut app, "C", "cargo test -p jobs", now);
     let shown = render(&mut app, now);
     assert!(
@@ -753,13 +751,7 @@ fn a_background_questions_label_goes_once_its_lane_is_shown() {
 fn at_the_most_lanes_an_idle_lane_closes_past_an_older_one_waiting_for_the_person() {
     let now = Instant::now();
     let mut app = lanes(now);
-    app.event(
-        Event::LaneStarted {
-            id: "C".into(),
-            name: "write docs".into(),
-        },
-        now,
-    );
+    app.event(lane_started("C", "write docs"), now);
     app.max_lanes = 3;
     for id in ["A", "B", "C"] {
         app.frame(from(id, queue(true, &[], &[], &[])), now);
@@ -781,8 +773,7 @@ fn at_the_most_lanes_an_idle_lane_closes_past_an_older_one_waiting_for_the_perso
 fn a_lane_closed_for_a_new_one_takes_its_jobs_with_it() {
     let now = Instant::now();
     let mut app = lanes(now);
-    let (id, name) = ("C".into(), "write docs".into());
-    app.event(Event::LaneStarted { id, name }, now);
+    app.event(lane_started("C", "write docs"), now);
     app.max_lanes = 3;
     for id in ["A", "B", "C"] {
         app.frame(from(id, queue(true, &[], &[], &[])), now);

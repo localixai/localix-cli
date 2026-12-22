@@ -19,19 +19,15 @@ use super::wrap::cut;
 impl App {
     /// The list's last row drawn (the jobs past the first few are only counted); `None` while
     /// it draws none, and has no row to choose.
-    fn last_row(&self) -> Option<usize> {
+    pub(super) fn last_row(&self) -> Option<usize> {
         let rows = self.views.order().len() + self.views.jobs.len().min(super::tree::ROWS);
         rows.checked_sub(1)
     }
 
-    /// Whether ↓ on the composer moves into the list: it is empty, offers nothing, and there
-    /// are agents or jobs to choose.
-    pub(super) fn enters_list(&self, key: &KeyEvent) -> bool {
-        key.code == KeyCode::Down
-            && key.modifiers.is_empty()
-            && (!self.views.order().is_empty() || !self.views.jobs.is_empty())
-            && self.composer.is_empty()
-            && self.offers().is_empty()
+    /// Whether an arrow alone (`key`) leaves the composer for a list, ← the sessions' and ↓ the
+    /// one under it: it is empty and offers nothing.
+    pub(super) fn prompt_free(&self, key: &KeyEvent) -> bool {
+        key.modifiers.is_empty() && self.composer.is_empty() && self.offers().is_empty()
     }
 
     /// Give the list the keys, on the session shown.

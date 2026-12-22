@@ -130,15 +130,8 @@ impl Person {
     /// One frame, if one comes soon.
     fn take(&mut self) {
         if let Ok(frame) = self.frames.recv_timeout(Duration::from_millis(20)) {
-            let ended = matches!(
-                &frame,
-                ToClient::Event {
-                    event: Event::Quit,
-                    ..
-                }
-            );
             let action = self.app.input(Input::Frame(frame), Instant::now());
-            self.act(action, ended);
+            self.act(action);
         }
     }
 
@@ -157,14 +150,14 @@ impl Person {
         }
     }
 
-    fn act(&mut self, action: Option<Action>, ended: bool) {
+    fn act(&mut self, action: Option<Action>) {
         let call = match action {
             Some(Action::Stop(session)) => Some(Command::Interrupt { session }),
             Some(Action::QuitNow) => {
                 self.app.leave();
                 Some(Command::QuitAll)
             }
-            Some(Action::Quit) if ended => {
+            Some(Action::Over) => {
                 self.over = true;
                 None
             }
@@ -182,7 +175,7 @@ impl Person {
 
     /// Quit at once, as the person's second Ctrl-C does: "Exit and stop tasks".
     pub fn quit_now(&mut self) {
-        self.act(Some(Action::QuitNow), false);
+        self.act(Some(Action::QuitNow));
     }
 
     /// Ctrl-C pressed, and acted on; the session it stops, if it stops one.
@@ -192,6 +185,7 @@ impl Person {
             Some(Action::Stop(session)) => Some(session.clone()),
             Some(
                 Action::Quit
+                | Action::Over
                 | Action::Clipboard
                 | Action::Copy(_)
                 | Action::Editor
@@ -200,7 +194,7 @@ impl Person {
             )
             | None => None,
         };
-        self.act(action, false);
+        self.act(action);
         stopped
     }
 
@@ -234,7 +228,7 @@ impl Person {
     pub fn enter(&mut self, text: &str) {
         typed(&mut self.app, text, Instant::now());
         let action = self.app.input(key(KeyCode::Enter), Instant::now());
-        self.act(action, false);
+        self.act(action);
     }
 
     /// The lanes' ids, the first opened first.

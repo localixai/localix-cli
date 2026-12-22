@@ -35,7 +35,7 @@ impl App {
             Event::Error(text) => Block::text(width, text, cells::error),
             Event::TaskStarted(goal) => {
                 view.spoken = None;
-                view.started(&goal, now)?;
+                view.started(&goal, now);
                 Block::text(width, goal, cells::user)
             }
             Event::Call { call, name, label } => {
@@ -55,7 +55,7 @@ impl App {
                 name,
                 label,
                 outcome,
-            } => self.call_ended(at, &call, &name, &label, &outcome, now),
+            } => self.call_ended(at, &call, name, label, outcome, now),
             Event::Writing(writing) => {
                 self.writing(at, writing, now);
                 return None;
@@ -80,7 +80,10 @@ impl App {
                 }
                 return None;
             }
-            Event::Earlier(turns) => return self.earlier(at, &turns),
+            Event::Earlier(turns) => {
+                self.earlier(at, turns);
+                return None;
+            }
             Event::Updated(update) => {
                 if let Some(title) = update.title {
                     view.name = title;
@@ -121,7 +124,7 @@ impl App {
     }
 
     /// The session at `at` was resumed: its earlier tasks, the last few drawn.
-    fn earlier(&mut self, at: usize, turns: &[protocol::Turn]) -> Option<Action> {
+    fn earlier(&mut self, at: usize, turns: Vec<protocol::Turn>) {
         let view = &mut self.views.sessions[at];
         view.tasks += turns.len();
         if let Some(last) = turns.last() {
@@ -130,7 +133,6 @@ impl App {
         for block in cells::earlier(turns, self.width) {
             self.push(at, block);
         }
-        None
     }
 
     /// What `event` ends before it is taken: the answer being written, the answer worked; and

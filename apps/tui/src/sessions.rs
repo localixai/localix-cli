@@ -53,14 +53,6 @@ pub(super) struct SessionList {
 }
 
 impl App {
-    /// Whether ← on the composer opens the list: it is empty and offers nothing.
-    pub(super) fn opens_sessions(&self, key: &KeyEvent) -> bool {
-        key.code == KeyCode::Left
-            && key.modifiers.is_empty()
-            && self.composer.is_empty()
-            && self.offers().is_empty()
-    }
-
     /// Open the list on the newest lane not shown, else on "New session".
     pub(super) fn open_sessions(&mut self) {
         let rows = self.session_rows();

@@ -26,6 +26,8 @@ pub(crate) enum Action {
     Stop(String),
     /// Leave the session now.
     Quit,
+    /// The server ended the session: nothing more is to be shown.
+    Over,
     /// Attach the clipboard's picture.
     Clipboard,
     /// Put a session's text in the clipboard (`/copy`).

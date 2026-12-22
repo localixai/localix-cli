@@ -4,18 +4,9 @@ use crossterm::event::KeyCode;
 use protocol::Event;
 
 use super::*;
-use crate::test_support::{Term, key, sent_texts};
+use crate::test_support::{Term, key, sent_texts, task_ended};
 
 const ANSWER: &str = "Here is a calculator.\n\n<state pods={12} />\n\n<card>\n<slider bind=\"pods\" min=1 max=40 label=\"Pods\" />\n\n<caption>Cost: {(pods * 1.4).toFixed(1)} a month</caption>\n\n<button onpress={send(`Deploy ${pods} pods`)}>Deploy</button>\n</card>\n";
-
-fn ended() -> Event {
-    Event::TaskEnded {
-        status: "done".into(),
-        millis: 1000,
-        turns: 1,
-        cost: 0.0,
-    }
-}
 
 /// An app that was answered with controls, a frame drawn after each event.
 fn answered() -> (App, Term, Instant) {
@@ -25,7 +16,7 @@ fn answered() -> (App, Term, Instant) {
     for event in [
         Event::TaskStarted("price it".into()),
         Event::Answer(ANSWER.into()),
-        ended(),
+        task_ended("done", 1000),
     ] {
         app.event(event, now);
         now += Duration::from_millis(100);

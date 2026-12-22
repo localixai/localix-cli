@@ -378,14 +378,13 @@ fn a_note_between_calls_of_one_verb_ends_their_chain() {
 #[test]
 fn a_chain_is_still_one_when_its_session_is_shown_again() {
     use crate::app::App;
-    use crate::test_support::Term;
+    use crate::test_support::{Term, lane_started};
     use protocol::{Event, ToClient};
 
     let now = std::time::Instant::now();
     let mut app = App::new(60, 24, vec![]);
     for id in ["A", "B"] {
-        let (id, name) = (id.to_string(), id.to_string());
-        app.event(Event::LaneStarted { id, name }, now);
+        app.event(lane_started(id, id), now);
     }
     let mut term = Term::new(&app);
     app.show("A");

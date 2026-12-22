@@ -3,7 +3,9 @@ use std::time::Instant;
 use crossterm::event::KeyCode;
 
 use crate::app::App;
-use crate::test_support::{Term, commands, in_session as from, press, typed};
+use crate::test_support::{
+    Term, commands, in_session as from, lane_started, press, task_ended, typed,
+};
 use protocol::Event;
 use protocol::{Command, Target};
 
@@ -14,19 +16,12 @@ fn three(now: Instant) -> App {
         ("A", "refactor the picker"),
         ("B", "fix the flaky jobs test"),
     ] {
-        let (id, name) = (id.to_string(), name.to_string());
-        app.event(Event::LaneStarted { id, name }, now);
+        app.event(lane_started(id, name), now);
     }
-    let (id, name) = ("C".to_string(), "add tabs to the printer".to_string());
-    app.event(Event::LaneStarted { id, name }, now);
+    app.event(lane_started("C", "add tabs to the printer"), now);
     app.frame(from("A", Event::Note("A's own transcript".into())), now);
     app.frame(from("A", Event::TaskStarted("refactor it".into())), now);
-    let ended = Event::TaskEnded {
-        status: "done".into(),
-        millis: 1000,
-        turns: 1,
-        cost: 0.0,
-    };
+    let ended = task_ended("done", 1000);
     app.frame(from("A", ended), now);
     app.frame(from("B", Event::Note("B's own transcript".into())), now);
     app.frame(from("B", Event::TaskStarted("fix it".into())), now);
@@ -244,20 +239,8 @@ fn opening_a_tree_row_returns_the_keys_to_input() {
 fn an_empty_session_has_a_clear_name_and_current_marker() {
     let now = Instant::now();
     let mut app = App::new(80, 30, vec![]);
-    app.event(
-        Event::LaneStarted {
-            id: "empty".into(),
-            name: String::new(),
-        },
-        now,
-    );
-    app.event(
-        Event::LaneStarted {
-            id: "saved".into(),
-            name: "previous task".into(),
-        },
-        now,
-    );
+    app.event(lane_started("empty", ""), now);
+    app.event(lane_started("saved", "previous task"), now);
     press(&mut app, KeyCode::Left, now);
     let screen = Term::new(&app).draw(&mut app, now);
     let current = screen.lines().find(|line| line.contains("● New session"));

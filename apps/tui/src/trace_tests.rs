@@ -1,28 +1,18 @@
 use std::path::Path;
 
-use protocol::{Event, Outcome};
+use protocol::Event;
 
 use super::*;
-use crate::test_support::ran;
+use crate::test_support::{self, done, ran, result, task_ended};
 
 /// A call of `bash` running `command`, and its result: it printed nothing.
 fn call(command: &str) -> [Event; 2] {
     let label = ran(command);
-    let call = Event::Call {
-        call: "c1".into(),
-        name: "bash".into(),
-        label: label.clone(),
-    };
-    let result = Event::Result {
-        call: "c1".into(),
-        name: "bash".into(),
-        label,
-        outcome: Outcome::Done {
-            report: "Exit code: 0\nWall time: 1.0 seconds\nOutput:".into(),
-            shown: String::new(),
-        },
-    };
-    [call, result]
+    let outcome = done("Exit code: 0\nWall time: 1.0 seconds\nOutput:");
+    [
+        test_support::call("c1", "bash", &label),
+        result("c1", "bash", &label, outcome),
+    ]
 }
 
 fn drawn(trace: &mut Trace, events: &[Event]) -> String {
@@ -121,12 +111,7 @@ fn an_answer_drawn_first_is_a_blank_row_from_how_the_task_ended() {
     // No call came before: the answer on stdout is the first thing drawn.
     let mut trace = Trace::new(false, 40);
     let answer = trace.answer();
-    let end = Event::TaskEnded {
-        status: "done".into(),
-        millis: 10,
-        turns: 1,
-        cost: 0.0,
-    };
+    let end = task_ended("done", 10);
     let shown = answer("Four.") + &trace.draw(&end);
     insta::assert_snapshot!(shown, @"
 

@@ -81,15 +81,7 @@ pub(super) enum Searched {
 
 impl Search {
     pub(super) fn new(rows: Vec<[String; 2]>, title: &[Line<'static>]) -> Self {
-        let heading: String = title
-            .first()
-            .map(|line| {
-                line.spans
-                    .iter()
-                    .map(|span| span.content.as_ref())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let heading = title.first().map(ToString::to_string).unwrap_or_default();
         // A list in steps (`Login › Provider`) holds what its last step names.
         let heading = heading.rsplit('›').next().unwrap_or_default();
         let heading = heading.trim_start_matches(['•', ' ']);

@@ -111,20 +111,15 @@ impl SessionView {
         }
     }
 
-    /// Its task began: it works. `None` for the mode switch, which is no task of the person's
-    /// and is not shown.
-    pub(crate) fn started(&mut self, goal: &str, now: Instant) -> Option<()> {
+    /// Its task began: it works.
+    pub(crate) fn started(&mut self, goal: &str, now: Instant) {
         self.busy = Some(now);
         self.state = AgentState::Working;
         self.waits = None;
         if let Some(lane) = &mut self.lane {
             lane.stopping = false;
         }
-        if goal == protocol::SHIFT_TAB {
-            return None;
-        }
         self.named_by(goal);
-        Some(())
     }
 
     /// A lane with no name is named by the first line of its first task.

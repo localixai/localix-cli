@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use crate::client::Client;
-use protocol::{Command, Done, Event, ToClient};
+use protocol::{Command, Done, Event};
 use ratatui::text::Line;
 
 use super::app::{Action, App};
@@ -56,15 +56,8 @@ pub(super) fn draw(mut app: App, inbox: &Receiver<Input>, seat: &Seat) -> Vec<Li
             {
                 typed += 1;
             }
-            let ended = matches!(
-                input,
-                Input::Frame(ToClient::Event {
-                    event: Event::Quit,
-                    ..
-                })
-            );
             let action = app.input(input, Instant::now());
-            over |= act(action, ended, &mut app, &mut screen, &mut shown, seat);
+            over |= act(action, &mut app, &mut screen, &mut shown, seat);
             flush(&mut app, &seat.client);
         }
         if typed >= BURST && app.questions.is_empty() {
@@ -99,7 +92,6 @@ pub(super) fn draw(mut app: App, inbox: &Receiver<Input>, seat: &Seat) -> Vec<Li
 /// What the person asked for that the interface cannot do itself; whether the session is over.
 fn act(
     action: Option<Action>,
-    ended: bool,
     app: &mut App,
     screen: &mut Terminal,
     shown: &mut Option<(Vec<Line<'static>>, Option<super::screen::Cursor>)>,
@@ -139,8 +131,8 @@ fn act(
             app.leave();
             app.outbox.push(Out::Call(Command::QuitAll));
         }
-        Some(Action::Quit) if ended => return true,
         Some(Action::Quit) => app.leave(),
+        Some(Action::Over) => return true,
         None => {}
     }
     false

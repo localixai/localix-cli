@@ -2,12 +2,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyCode;
 
 use super::*;
 use crate::event::Input;
 use crate::test_support::{
-    Term, call, commands, done, in_session, label, press, result, sent, typed,
+    Term, call, commands, ctrl, done, in_session, key, label, lane_started, press, result, sent,
+    task_ended, typed,
 };
 use protocol::Command;
 
@@ -283,10 +284,12 @@ fn esc_in_an_agents_view_goes_back_before_it_stops_anything() {
     let mut app = with_scout(now);
     app.event(Event::TaskStarted("main task".into()), now);
     app.show("s1");
-    let esc = || Input::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
-    assert_eq!(app.input(esc(), now), None);
+    assert_eq!(app.input(key(KeyCode::Esc), now), None);
     assert!(app.shown().parent.is_none());
-    assert_eq!(app.input(esc(), now), Some(Action::Stop(String::new())));
+    assert_eq!(
+        app.input(key(KeyCode::Esc), now),
+        Some(Action::Stop(String::new()))
+    );
 }
 
 fn job(id: &str, name: &str) -> protocol::JobRow {
@@ -390,8 +393,7 @@ fn the_job_chosen_stays_chosen_as_another_lane_ends_with_its_jobs() {
     let now = Instant::now();
     let mut app = app();
     for id in ["tui-ends-a", "tui-ends-b", "tui-ends-c"] {
-        let (id, name) = (id.to_string(), id.to_string());
-        app.event(Event::LaneStarted { id, name }, now);
+        app.event(lane_started(id, id), now);
     }
     let jobs = |lane: &str, name: &str| in_session(lane, Event::Jobs(vec![job(name, name)]));
     app.frame(jobs("tui-ends-b", "bwatch"), now);
@@ -432,8 +434,7 @@ fn another_lane_shown_gives_the_keys_back_to_the_prompt() {
     let now = Instant::now();
     let mut app = app();
     for id in ["tui-shown-a", "tui-shown-b"] {
-        let (id, name) = (id.to_string(), id.to_string());
-        app.event(Event::LaneStarted { id, name }, now);
+        app.event(lane_started(id, id), now);
     }
     let started = Event::Started {
         id: "tui-shown-scout".into(),
@@ -455,8 +456,7 @@ fn another_lane_shown_gives_the_keys_back_to_the_prompt() {
 fn a_job_chosen_in_the_last_of(ids: &[&str], now: Instant) -> App {
     let mut app = app();
     for &id in ids {
-        let (id, name) = (id.to_string(), id.to_string());
-        app.event(Event::LaneStarted { id, name }, now);
+        app.event(lane_started(id, id), now);
     }
     let last = ids.last().copied().unwrap_or_default();
     app.frame(in_session(last, Event::Jobs(vec![job("j", "watch")])), now);
@@ -497,13 +497,7 @@ fn an_agent_started_in_a_lane_gets_its_events() {
     let now = Instant::now();
     let mut app = app();
     let lane = |event| in_session("lane", event);
-    app.event(
-        Event::LaneStarted {
-            id: "lane".into(),
-            name: String::new(),
-        },
-        now,
-    );
+    app.event(lane_started("lane", ""), now);
     let started = Event::Started {
         id: "s1".into(),
         name: "scout".into(),
@@ -528,14 +522,7 @@ fn tagged_events_reach_their_own_view() {
     let now = Instant::now();
     let mut app = app();
     for id in ["A", "B"] {
-        let name = format!("lane {id}");
-        app.event(
-            Event::LaneStarted {
-                id: id.into(),
-                name,
-            },
-            now,
-        );
+        app.event(lane_started(id, &format!("lane {id}")), now);
     }
     let lane = |id: &str, event| in_session(id, event);
     let read = call("c1", "read", &label("Reading", "Read", "a.rs"));
@@ -557,14 +544,7 @@ fn clearing_a_hidden_lanes_agents_leaves_the_lane_shown() {
     let now = Instant::now();
     let mut app = app();
     for id in ["A", "B"] {
-        let name = format!("lane {id}");
-        app.event(
-            Event::LaneStarted {
-                id: id.into(),
-                name,
-            },
-            now,
-        );
+        app.event(lane_started(id, &format!("lane {id}")), now);
     }
     let started = Event::Started {
         id: "scout".into(),
@@ -584,8 +564,7 @@ fn each_sessions_jobs_are_kept_apart_and_stopped_by_their_lane() {
     let now = Instant::now();
     let mut app = App::new(60, 20, vec![]);
     for id in ["jobs-lane-a", "jobs-lane-b"] {
-        let (id, name) = (id.to_string(), id.to_string());
-        app.event(Event::LaneStarted { id, name }, now);
+        app.event(lane_started(id, id), now);
     }
     let from = |id: &str, rows| in_session(id, Event::Jobs(rows));
     app.frame(from("jobs-lane-a", vec![job("job-1", "a-watch")]), now);
@@ -618,8 +597,7 @@ fn an_agents_view_names_the_session_that_started_it() {
     let now = Instant::now();
     let mut app = App::new(80, 20, vec![]);
     for (id, name) in [("lane-a", "first"), ("lane-b", "fix the flaky jobs test")] {
-        let (id, name) = (id.to_string(), name.to_string());
-        app.event(Event::LaneStarted { id, name }, now);
+        app.event(lane_started(id, name), now);
     }
     let started = Event::Started {
         id: "s9".into(),
@@ -638,8 +616,7 @@ fn an_agents_view_names_the_session_that_started_it() {
 fn a_lane_is_named_by_its_first_task() {
     let now = Instant::now();
     let mut app = App::new(80, 20, vec![]);
-    let (id, name) = ("lane-n".to_string(), String::new());
-    app.event(Event::LaneStarted { id, name }, now);
+    app.event(lane_started("lane-n", ""), now);
     let task = |goal: &str| in_session("lane-n", Event::TaskStarted(goal.into()));
     app.frame(task("fix the flaky jobs test\nand more"), now);
     app.frame(task("something else"), now);
@@ -651,8 +628,7 @@ fn hidden_lane_done_sets_unseen_and_notes_it() {
     let now = Instant::now();
     let mut app = App::new(80, 20, vec![]);
     for (id, name) in [("A", "first"), ("B", "fix the flaky jobs test")] {
-        let (id, name) = (id.to_string(), name.to_string());
-        app.event(Event::LaneStarted { id, name }, now);
+        app.event(lane_started(id, name), now);
     }
     crate::test_support::history(&mut app);
     let from = |event| in_session("B", event);
@@ -682,8 +658,7 @@ fn a_hidden_lane_a_limit_stopped_says_it_reached_one_not_which() {
     let now = Instant::now();
     let mut app = App::new(80, 20, vec![]);
     for (id, name) in [("A", "first"), ("B", "fix the flaky jobs test")] {
-        let (id, name) = (id.to_string(), name.to_string());
-        app.event(Event::LaneStarted { id, name }, now);
+        app.event(lane_started(id, name), now);
     }
     crate::test_support::history(&mut app);
     let from = |event| in_session("B", event);
@@ -706,13 +681,8 @@ fn a_hidden_lane_a_limit_stopped_says_it_reached_one_not_which() {
 fn a_resumed_lane_is_named_by_the_first_line_of_its_first_task() {
     let now = Instant::now();
     let mut app = App::new(80, 20, vec![]);
-    let (id, name) = ("first".to_string(), String::new());
-    app.event(Event::LaneStarted { id, name }, now);
-    let (id, name) = (
-        "resumed".to_string(),
-        "port the tests\nall of them".to_string(),
-    );
-    app.event(Event::LaneStarted { id, name }, now);
+    app.event(lane_started("first", ""), now);
+    app.event(lane_started("resumed", "port the tests\nall of them"), now);
     let at = app.views.find("resumed").unwrap();
     assert_eq!(app.views.sessions[at].name, "port the tests");
 }
@@ -723,22 +693,16 @@ fn ctrl_c_in_an_agents_view_stops_that_agent_alone_then_goes_back() {
     let mut app = with_scout_as("scout-1", now);
     app.event(Event::TaskStarted("main task".into()), now);
     app.show("scout-1");
-    let ctrl_c = || Input::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
-    assert_eq!(app.input(ctrl_c(), now), None, "the main task goes on");
+    assert_eq!(app.input(ctrl('c'), now), None, "the main task goes on");
     let halt = Command::Halt {
         id: "scout-1".into(),
     };
     assert_eq!(commands(&mut app), [halt]);
     assert!(!app.lane().stopping);
-    let ended = Event::TaskEnded {
-        status: "stopped".into(),
-        millis: 10,
-        turns: 1,
-        cost: 0.0,
-    };
+    let ended = task_ended("stopped", 10);
     in_agent(&mut app, "scout-1", ended, now);
     // Nothing left to stop in the view: the next goes back to the main one.
-    assert_eq!(app.input(ctrl_c(), now), None);
+    assert_eq!(app.input(ctrl('c'), now), None);
     assert!(app.shown().parent.is_none());
 }
 

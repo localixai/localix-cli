@@ -4,15 +4,14 @@ use crossterm::event::KeyCode;
 use protocol::Running;
 
 use crate::app::{Action, App};
-use crate::test_support::{ctrl, in_session as from, press, render, typed};
+use crate::test_support::{ctrl, in_session as from, lane_started, press, render, typed};
 use protocol::Event;
 
 /// Lanes A (shown) and B; B works when `b_works`.
 fn two(b_works: bool, now: Instant) -> App {
     let mut app = App::new(100, 30, vec![]);
     for (id, name) in [("A", "first"), ("B", "fix the flaky jobs test")] {
-        let (id, name) = (id.to_string(), name.to_string());
-        app.event(Event::LaneStarted { id, name }, now);
+        app.event(lane_started(id, name), now);
     }
     if b_works {
         app.frame(from("B", Event::TaskStarted("fix it".into())), now);

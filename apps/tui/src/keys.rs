@@ -71,16 +71,18 @@ impl App {
             KeyCode::Esc if self.busy().is_some() && !self.lane().stopping => {
                 return Some(self.stop());
             }
-            KeyCode::Left if self.shown().parent.is_some() && self.opens_sessions(&key) => {
+            KeyCode::Left if self.shown().parent.is_some() && self.prompt_free(&key) => {
                 self.show_lane();
             }
             // ← from an empty prompt lists the sessions in this project.
-            KeyCode::Left if self.opens_sessions(&key) => {
+            KeyCode::Left if self.prompt_free(&key) => {
                 self.open_sessions();
                 self.outbox.push(Out::Call(Command::List));
             }
             // ↓ from an empty prompt goes into the list of sessions under it.
-            KeyCode::Down if self.enters_list(&key) => self.enter_list(),
+            KeyCode::Down if self.last_row().is_some() && self.prompt_free(&key) => {
+                self.enter_list();
+            }
             // Tab while a task works keeps the message for after it, instead of sending it now.
             KeyCode::Tab
                 if self.busy().is_some()

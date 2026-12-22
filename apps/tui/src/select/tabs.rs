@@ -25,17 +25,21 @@ use crate::style;
 use crate::wrap::{NO_BREAK, wrap};
 
 pub(super) struct Tabs {
-    names: Vec<String>,
-    /// What each tab is one of; empty for none.
-    sections: Vec<String>,
-    /// Each tab's rows, as positions in the whole list.
-    bounds: Vec<Range<usize>>,
+    tabs: Vec<Tab>,
     /// The tab shown.
     at: usize,
-    /// Each tab's marker when it was left.
-    marks: Vec<Option<usize>>,
     /// A section with no rows, and what is said of it.
     notes: Vec<(String, String)>,
+}
+
+struct Tab {
+    name: String,
+    /// What it is one of; empty for none.
+    section: String,
+    /// Its rows, as positions in the whole list.
+    rows: Range<usize>,
+    /// Its marker when it was left.
+    mark: Option<usize>,
 }
 
 impl Tabs {
@@ -43,61 +47,56 @@ impl Tabs {
     /// rows. One group is a tab too: it names whose the rows are. Rows past the groups are the
     /// last one's.
     pub(super) fn new(groups: &[protocol::Group], rows: usize, marked: usize) -> Option<Self> {
-        let (mut names, mut sections, mut notes) = (vec![], vec![], vec![]);
-        let mut bounds: Vec<Range<usize>> = vec![];
+        let (mut tabs, mut notes): (Vec<Tab>, _) = (vec![], vec![]);
         let mut start = 0;
         for group in groups {
             let end = (start + group.rows).min(rows);
             if end > start {
-                names.push(group.name.clone());
-                sections.push(group.section.clone());
-                bounds.push(start..end);
+                tabs.push(Tab {
+                    name: group.name.clone(),
+                    section: group.section.clone(),
+                    rows: start..end,
+                    mark: None,
+                });
             } else if !group.section.is_empty() {
                 notes.push((group.section.clone(), group.name.clone()));
             }
             start = end;
         }
-        bounds.last_mut()?.end = rows;
-        let mut tabs = Self {
-            marks: vec![None; names.len()],
-            names,
-            sections,
-            notes,
-            bounds,
-            at: 0,
-        };
+        tabs.last_mut()?.rows.end = rows;
+        let mut tabs = Self { tabs, at: 0, notes };
         tabs.show(marked);
         Some(tabs)
     }
 
     /// Whether there is another tab to switch to.
     pub(super) fn several(&self) -> bool {
-        self.bounds.len() > 1
+        self.tabs.len() > 1
     }
 
     /// Whether `row` is one of the tab shown.
     pub(super) fn holds(&self, row: usize) -> bool {
-        self.bounds[self.at].contains(&row)
+        self.tabs[self.at].rows.contains(&row)
     }
 
     /// The tab of `row` shown, with `row` its marker.
     pub(super) fn show(&mut self, row: usize) {
-        if let Some(at) = self.bounds.iter().position(|rows| rows.contains(&row)) {
+        if let Some(at) = self.tabs.iter().position(|tab| tab.rows.contains(&row)) {
             self.at = at;
-            self.marks[at] = Some(row);
+            self.tabs[at].mark = Some(row);
         }
     }
 
     /// The next tab shown (or the one before), the one left marked at `from`: the marker it had
     /// when it was left, if it was.
     pub(super) fn step(&mut self, forward: bool, from: usize) -> Option<usize> {
-        self.marks[self.at] = Some(from);
-        let count = self.bounds.len();
+        self.tabs[self.at].mark = Some(from);
+        let count = self.tabs.len();
         self.at = match forward {
             true => (self.at + 1) % count,
             false => (self.at + count - 1) % count,
         };
-        self.marks[self.at]
+        self.tabs[self.at].mark
     }
 
     /// Each tab named with how many of `listed` are its rows, the one shown in brackets.
@@ -105,13 +104,14 @@ impl Tabs {
         let indent = Line::from("  ");
         let mut lines = vec![];
         let mut line = Line::default();
-        for (at, (name, rows)) in self.names.iter().zip(&self.bounds).enumerate() {
-            let section = &self.sections[at];
-            if at > 0 && *section == self.sections[at - 1] {
+        let mut before: Option<&str> = None;
+        for (at, tab) in self.tabs.iter().enumerate() {
+            let section = tab.section.as_str();
+            if before == Some(section) {
                 line.spans.push(Span::styled(" · ", style::dim()));
             } else {
                 // A new section starts a line of its own, named.
-                if at > 0 {
+                if before.is_some() {
                     lines.extend(wrap(&std::mem::take(&mut line), width, &indent, &indent));
                 }
                 if !section.is_empty() {
@@ -119,17 +119,18 @@ impl Tabs {
                     line.spans.push(Span::styled(section, style::dim()));
                 }
             }
-            let count = listed.iter().filter(|row| rows.contains(row)).count();
+            before = Some(section);
+            let count = (listed.iter()).filter(|row| tab.rows.contains(row)).count();
             // One tab is one word to the wrap: a row too narrow breaks between tabs, never
             // between a provider and its count.
-            let tab = format!("{} {count}", printable(name));
-            let tab: String = tab
+            let words = format!("{} {count}", printable(&tab.name));
+            let words: String = words
                 .chars()
                 .map(|c| if c == ' ' { NO_BREAK } else { c })
                 .collect();
             line.spans.push(match at == self.at {
-                true => Span::styled(format!("[{tab}]"), style::bold()),
-                false => Span::styled(tab, style::dim()),
+                true => Span::styled(format!("[{words}]"), style::bold()),
+                false => Span::styled(words, style::dim()),
             });
         }
         lines.extend(wrap(&line, width, &indent, &indent));

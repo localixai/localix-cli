@@ -21,7 +21,8 @@ impl Late {
         Self(Arc::new(LazyLock::new(Box::new(gather))))
     }
 
-    /// A context already gathered.
+    /// A context already gathered, as a test gives one.
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn said(text: String) -> Self {
         Self::new(move || text)
     }

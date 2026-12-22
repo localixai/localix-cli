@@ -2,6 +2,8 @@
 
 #[path = "acp/auth.rs"]
 mod auth;
+#[path = "acp/context.rs"]
+mod context;
 #[path = "acp/mcp.rs"]
 mod mcp;
 #[path = "acp/mcp_http.rs"]

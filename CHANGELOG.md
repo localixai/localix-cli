@@ -5,6 +5,9 @@
 - **`llx acp`: a connection no longer ends while replies stream.** Each piece of a reply took a place
   in the connection's queue only to be dropped there, so a few agents writing at once, while the
   client was slow to read, could fill it, and llx left with `ACP connection's output queue is full`.
+- **`llx acp`: opening a session no longer holds the others.** It waited for git to say what changed
+  in the repository, up to seconds in a large tree, and every other session's messages waited with
+  it. git is now asked on the session's own thread; the model is told the same as before.
 
 ## 0.14.0
 

@@ -37,10 +37,8 @@ impl Location {
         if workspace.root().to_str().is_none() {
             return Err(Error::params("resolved cwd cannot be represented in ACP"));
         }
-        let private = provider_kit::store::dir(crate::compose::APP)
+        if crate::commands::run::private()
             .into_iter()
-            .chain([crate::commands::sessions::store().dir]);
-        if private
             .filter_map(|path| dunce::canonicalize(path).ok())
             .any(|path| workspace.root().starts_with(path))
         {

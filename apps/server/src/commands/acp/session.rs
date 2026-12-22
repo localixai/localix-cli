@@ -103,20 +103,9 @@ impl Lane {
         }
         let path = std::env::var_os("PATH").unwrap_or_default();
         let plugins = crate::plugins::Plugins::loaded(&options.plugin_dirs);
-        let skills = plugins.skills();
-        let wait = crate::context::REPOSITORY_WAIT;
-        let repository = crate::context::repository::state(&workspace, wait);
-        let environment = crate::context::Environment {
-            root: &cwd,
-            private: &crate::commands::run::private(),
-            mode: &crate::mode::describe(&mode, true, form),
-            now: crate::clock::now(),
-            runtimes: &crate::context::runtimes(&path),
-            answer: crate::context::Answer::Plain,
-            skills: &skills,
-            repository: &repository,
-        };
-        let fresh = crate::context::late::Late::said(crate::context::gather(&environment));
+        let described = crate::mode::describe(&mode, true, form);
+        let answer = crate::context::Answer::Plain;
+        let fresh = crate::commands::run::gathered(&cwd, described, answer, plugins.skills(), path);
         let context = fresh.resumed(&session, &cwd);
         let id = session.id.clone();
         let title = (!session.title.is_empty()).then(|| session.title.clone());

@@ -9,6 +9,7 @@ mod interface;
 mod task;
 
 use std::any::Any;
+use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
@@ -59,6 +60,37 @@ pub(crate) fn workspace(dir: &Path) -> Result<Workspace, String> {
 pub(crate) fn private() -> Vec<PathBuf> {
     let config = provider_kit::store::dir(crate::compose::APP).into_iter();
     config.chain([sessions::store().dir]).collect()
+}
+
+/// The context of a session in the workspace at `root`, `mode` as it is described to the model
+/// and `path` the shell's `PATH`; the time is now. It is gathered where the agent is built, on the
+/// lane's thread, after the lane has said it started: git's answers about the repository take
+/// tens of milliseconds, seconds in a large tree, and meanwhile a person types and an ACP
+/// client's other sessions go on.
+pub(crate) fn gathered(
+    root: &Path,
+    mode: String,
+    answer: Answer,
+    skills: String,
+    path: OsString,
+) -> Late {
+    let (root, now) = (root.to_path_buf(), crate::clock::now());
+    Late::new(move || {
+        let repository = workspace(&root).map_or_else(
+            |_gone| String::new(),
+            |workspace| context::repository::state(&workspace, context::REPOSITORY_WAIT),
+        );
+        context::gather(&Environment {
+            root: &root,
+            private: &private(),
+            mode: &mode,
+            now,
+            runtimes: &context::runtimes(&path),
+            answer,
+            skills: &skills,
+            repository: &repository,
+        })
+    })
 }
 
 /// How a run takes its tasks.
@@ -179,36 +211,14 @@ pub(crate) fn run(
         Work::One(task) => Ready::One(task),
         Work::Session(first) => Ready::Session(first, interface::in_process(&workspace, front)?),
     };
-    // The context is gathered where the agent is built, on the lane's thread, after the lane
-    // has told the interface it started: git's answers about the repository take tens of
-    // milliseconds, seconds in a large tree, and a person types while they come.
-    let (root, described) = (
-        workspace.root().to_path_buf(),
-        mode::describe(&mode, terminal, asks),
-    );
-    let now = crate::clock::now();
     let answer = if drawn {
         // A session's answers are worked in its interface; a task's are printed once.
         Answer::Drawn(crate::components::from_settings(kind == Kind::Session))
     } else {
         Answer::Plain
     };
-    let fresh = Late::new(move || {
-        let repository = self::workspace(&root).map_or_else(
-            |_gone| String::new(),
-            |workspace| context::repository::state(&workspace, context::REPOSITORY_WAIT),
-        );
-        context::gather(&Environment {
-            root: &root,
-            private: &private(),
-            mode: &described,
-            now,
-            runtimes: &context::runtimes(&path),
-            answer,
-            skills: &skills,
-            repository: &repository,
-        })
-    });
+    let described = mode::describe(&mode, terminal, asks);
+    let fresh = gathered(workspace.root(), described, answer, skills, path);
     // A session that goes on is told what it did before; a new one has done nothing.
     let context = fresh.resumed(&session, workspace.root());
     let setup = Setup {

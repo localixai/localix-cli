@@ -2,38 +2,29 @@ use std::sync::Arc;
 
 use contracts::gate::Open;
 use contracts::inbox::Inbox;
-use tools::workspace::Workspace;
 
 use super::*;
-use crate::jobs::{Jobs, Kit};
-use crate::testing::{Captured, Scratch, quiet};
+use crate::jobs::Jobs;
+use crate::testing::{Captured, quiet, with_jobs};
 
 /// The main agent's inbox on `output`, with exec's jobs, in a task.
 fn with_inbox(output: &Output, work: impl FnOnce(&MainInbox, &Registry, &Jobs)) {
-    let scratch = Scratch::new();
-    let workspace = Workspace::new(scratch.path()).unwrap();
     let jobs_output = quiet();
     let queue = Arc::new(crate::arrivals::queue(None));
     queue.begin();
-    let kit = Kit {
-        workspace: &workspace,
-        gate: &Open,
-        hidden: &Vec::new,
-        output: &jobs_output,
-        session: false,
-        queue: &queue,
-    };
-    let (registry, jobs) = (Registry::new(Arc::clone(&queue)), Jobs::new("s", kit));
-    let inbox = MainInbox {
-        registry: &registry,
-        jobs: &jobs,
-        output,
-        stopped: &|| false,
-        plugins: Plugins::none(),
-        session: "s".into(),
-        cwd: "/w".into(),
-    };
-    work(&inbox, &registry, &jobs);
+    let registry = Registry::new(Arc::clone(&queue));
+    with_jobs("s", &Open, &jobs_output, &queue, false, |jobs, _| {
+        let inbox = MainInbox {
+            registry: &registry,
+            jobs,
+            output,
+            stopped: &|| false,
+            plugins: Plugins::none(),
+            session: "s".into(),
+            cwd: "/w".into(),
+        };
+        work(&inbox, &registry, jobs);
+    });
 }
 
 fn answer(registry: &Registry, text: &str) {

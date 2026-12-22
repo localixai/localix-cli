@@ -12,6 +12,7 @@ use std::any::Any;
 use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
 use contracts::history::{History, Session};
@@ -21,13 +22,13 @@ use crate::attach;
 use crate::choice;
 use crate::cli::RunOptions;
 use crate::commands::sessions;
-use crate::compose::{Seat, Setup, Shared, compose, lane};
+use crate::compose::{Seat, Shared, lane};
 use crate::context::late::Late;
 use crate::context::{self, Answer, Environment};
 use crate::desk;
 use crate::error::Failure;
 use crate::gate::Tty;
-use crate::input::{self, Prompt};
+use crate::input;
 use crate::interrupt;
 use crate::mode;
 use crate::modes::Modes;
@@ -118,16 +119,12 @@ const NO_INTERFACE: &str = "a session's interface cannot start at this terminal"
 const RUN_EXEC: &str = "run one task with `llx exec \"<task>\"` (or -p)";
 const ONE_TASK: &str =
     "--json, --schema, -o and --atif answer one task: run it with `llx exec` (or -p)";
-const EXEC_PROMPT: &str = "exec runs one task: give it as the prompt, or `-` to read it from stdin";
 
 /// The work `kind` asks of `prompt`; stdin is read only for one task (a session's is the
 /// terminal its interface reads).
 fn work(prompt: Option<&str>, kind: Kind) -> Result<Work, Failure> {
     match kind {
-        Kind::Exec => match input::prompt(prompt)? {
-            Prompt::One(task) => Ok(Work::One(task)),
-            Prompt::Line => Err(Failure::Usage(EXEC_PROMPT.into())),
-        },
+        Kind::Exec => input::prompt(prompt).map(Work::One),
         Kind::Session => Ok(Work::Session(prompt.map(str::to_string))),
     }
 }
@@ -221,25 +218,32 @@ pub(crate) fn run(
     let fresh = gathered(workspace.root(), described, answer, skills, path);
     // A session that goes on is told what it did before; a new one has done nothing.
     let context = fresh.resumed(&session, workspace.root());
-    let setup = Setup {
+    let shared = Shared {
         options,
-        choice,
         workspace,
-        context,
+        history,
         fresh,
-        schema,
-        mode,
+        started: mode,
         modes,
+        choice,
         terminal,
         asks,
-        history,
-        session,
-        record,
+        asking: Default::default(),
         drawing: Some(front.drawing()),
         plugins,
+        web: Arc::new(crate::web::Mcp::new()),
+    };
+    let seat = Seat {
+        context,
+        session,
+        record,
+        ui: ready.ui(),
+        schema,
+        mcp: None,
+        mode: None,
     };
     interrupt::install();
-    Ok(ready.run(setup, front))
+    Ok(ready.run(&shared, seat, front))
 }
 
 /// A run's work with what it runs in: a session with its interface, or one task.
@@ -258,29 +262,32 @@ struct Attached {
 }
 
 impl Ready {
+    /// The interface the first lane is shown in.
+    fn ui(&self) -> Option<Ui> {
+        match self {
+            Self::Session(_, attached) => Some(attached.ui.clone()),
+            Self::One(_) => None,
+        }
+    }
+
     /// Run it, `front` the binary that holds the terminal; the exit code.
-    fn run(self, setup: Setup, front: &'static dyn Front) -> i32 {
+    fn run(self, shared: &Shared, seat: Seat, front: &'static dyn Front) -> i32 {
         match self {
             // Each lane of the session is a session of its own, on its own thread.
             Self::Session(first, attached) => {
                 let Attached { held, ui, requests } = attached;
-                let (shared, seat) = setup.split();
-                let seat = Seat {
-                    ui: Some(ui.clone()),
-                    ..seat
-                };
                 let start = |shared: &Shared, seat, work: desk::Work| lane(shared, seat, work);
                 // Lanes that do not stop in time: the terminal goes back, and the process ends.
                 let quit = || front.quit();
-                desk::run(&shared, &ui, requests, seat, first, &start, &quit);
+                desk::run(shared, &ui, requests, seat, first, &start, &quit);
                 // The terminal goes back once the session is over, its farewell after.
                 drop(held);
                 if shared.options.once {
-                    return signed_in(&shared);
+                    return signed_in(shared);
                 }
                 crate::exit::OK
             }
-            Self::One(task) => compose(setup, |rig| {
+            Self::One(task) => lane(shared, seat, |rig| {
                 rig.attached = rig.shared.options.images.clone();
                 rig.task(&task)
             }),

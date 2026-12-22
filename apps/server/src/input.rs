@@ -13,16 +13,11 @@ use crate::error::{self, Failure};
 /// no model accepts. The agent can read a file whole with its tools instead.
 const STDIN_LIMIT: usize = 256 * 1024;
 
-/// The task to run, or none given (stdin a terminal, not read).
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Prompt {
-    One(String),
-    Line,
-}
+const NO_PROMPT: &str = "exec runs one task: give it as the prompt, or `-` to read it from stdin";
 
-/// The prompt from `arg` and stdin: `-` is stdin itself; a prompt with piped stdin gets it as a
+/// The task from `arg` and stdin: `-` is stdin itself; a prompt with piped stdin gets it as a
 /// `<stdin>` block; no prompt reads stdin, unless it is a terminal, which gives none.
-pub(crate) fn prompt(arg: Option<&str>) -> Result<Prompt, Failure> {
+pub(crate) fn prompt(arg: Option<&str>) -> Result<String, Failure> {
     let stdin = Stdin::now();
     let piped = match (arg, stdin) {
         (Some("-"), _) | (_, Stdin::Stream | Stdin::File) => {
@@ -101,10 +96,10 @@ fn waiting(arg: Option<&str>, stdin: Stdin) -> Option<&'static str> {
     }
 }
 
-/// The prompt from `arg` and what was read from stdin (`None`: stdin is a terminal, not read).
-fn assemble(arg: Option<&str>, stdin: Option<&str>) -> Result<Prompt, Failure> {
+/// The task from `arg` and what was read from stdin (`None`: stdin is a terminal, not read).
+fn assemble(arg: Option<&str>, stdin: Option<&str>) -> Result<String, Failure> {
     if arg.is_none() && stdin.is_none() {
-        return Ok(Prompt::Line);
+        return Err(Failure::Usage(NO_PROMPT.into()));
     }
     let piped = stdin.map(str::trim).filter(|text| !text.is_empty());
     let text = match (arg, piped) {
@@ -120,7 +115,7 @@ fn assemble(arg: Option<&str>, stdin: Option<&str>) -> Result<Prompt, Failure> {
     if text.trim().is_empty() {
         return Err(Failure::Usage("the prompt is empty".into()));
     }
-    Ok(Prompt::One(text))
+    Ok(text)
 }
 
 /// Stdin to its end, up to [`STDIN_LIMIT`]; what `exec` and `decide` both read.

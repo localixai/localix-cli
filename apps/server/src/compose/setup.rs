@@ -1,5 +1,5 @@
-//! What a session is built from ([`Setup`]), what its lanes share ([`Shared`]), and what one
-//! lane is built from beside it ([`Seat`]).
+//! What a session is built from: what its lanes share ([`Shared`]), and what one lane is built
+//! from beside it ([`Seat`]).
 
 use contracts::history::{History, HistoryError, Record, Session};
 use session::Sessions;
@@ -14,56 +14,31 @@ use crate::output::Drawing;
 use crate::plugins::Plugins;
 use crate::server::Ui;
 
-/// Everything a session is built from, decided before any lane starts (so a bad argument
-/// still fails fast).
-pub(crate) struct Setup {
-    pub options: RunOptions,
-    /// The provider, model and reasoning level the agent thinks with.
-    pub choice: Choice,
-    pub workspace: Workspace,
-    /// The agent's context block: the environment, the instructions, an earlier session;
-    /// gathered where the agent is built (`context::late`).
-    pub context: Late,
-    /// The same with no earlier session: what `/new` starts over with.
-    pub fresh: Late,
-    pub schema: Option<crate::shape::Checked>,
-    /// The mode the run starts in, as the context states it.
-    pub mode: Mode,
-    /// Every mode a session can switch to, the command line's rules joined to each.
-    pub modes: Modes,
-    /// Whether someone can approve: at a terminal, or in the editor a lane's `ui` asks.
-    pub terminal: bool,
-    /// Whether `ask` is offered: in a session, not in `exec`, where one task runs unattended.
-    pub asks: bool,
-    pub history: Sessions,
-    /// The session the tasks are recorded in: new, or resumed.
-    pub session: Session,
-    /// Its writer, held before anything starts (K8).
-    pub record: Box<dyn Record>,
-    /// How each lane's trace on stderr is drawn: the binary's (none in a test).
-    pub drawing: Option<Drawing>,
-    /// The plugins the run loaded (G1-G7).
-    pub plugins: &'static Plugins,
-}
-
 /// What every lane of a session shares: the options, the workspace, the session store, and the
-/// fresh context, the same bytes for each lane so the prompt cache is shared too.
+/// fresh context, the same bytes for each lane so the prompt cache is shared too. All of it is
+/// decided before any lane starts, so a bad argument fails fast.
 pub(crate) struct Shared {
     pub options: RunOptions,
     pub workspace: Workspace,
     pub history: Sessions,
-    /// The context with no earlier session: what a new lane starts with.
+    /// The context with no earlier session: what a new lane starts with, and `/new` again.
     pub fresh: Late,
     /// The mode a new lane starts in.
     pub started: Mode,
+    /// Every mode a session can switch to, the command line's rules joined to each.
     pub modes: Modes,
+    /// The provider, model and reasoning level a new lane thinks with.
     pub choice: Choice,
+    /// Whether someone can approve: at a terminal, or in the editor a lane's `ui` asks.
     pub terminal: bool,
+    /// Whether `ask` is offered: in a session, not in `exec`, where one task runs unattended.
     pub asks: bool,
     /// The person the run has, asked one question at a time (`gate::one_question`, K3), at the
     /// terminal or through the interface.
     pub asking: std::sync::Mutex<()>,
+    /// How each lane's trace on stderr is drawn: the binary's (none in a test).
     pub drawing: Option<Drawing>,
+    /// The plugins the run loaded (G1-G7).
     pub plugins: &'static Plugins,
     /// How the lanes' MCP servers over HTTP are reached: one client, its connections kept.
     pub web: std::sync::Arc<dyn contracts::web::Web>,
@@ -71,49 +46,22 @@ pub(crate) struct Shared {
 
 /// What one lane is built from beside what it shares: it starts in the shared mode and choice.
 pub(crate) struct Seat {
+    /// The agent's context block: the environment, the instructions, an earlier session;
+    /// gathered where the agent is built (`context::late`).
     pub context: Late,
+    /// The session the tasks are recorded in: new, or resumed.
     pub session: Session,
     /// The session's writer, the lane's while it lasts (K8).
     pub record: Box<dyn Record>,
     /// The interface the lane is shown in: none in `exec`.
     pub ui: Option<Ui>,
     pub schema: Option<crate::shape::Checked>,
-    /// Editor-provided local MCP servers belong to this ACP lane, never to the desk.
+    /// An ACP lane's MCP servers, never the desk's: the editor's, local or over HTTP, with the
+    /// plugins' already beside them. None: the lane makes the plugins' own.
     pub mcp: Option<std::sync::Arc<tools::mcp::Pool>>,
     /// The mode the lane works in, held by its ACP connection too, so a mode the client picks
     /// takes effect at the next question, even in the task running; none: the lane's own.
     pub mode: Option<std::sync::Arc<crate::mode::ModeCell>>,
-}
-
-impl Setup {
-    /// What the lanes share, and the first lane's seat.
-    pub(crate) fn split(self) -> (Shared, Seat) {
-        let shared = Shared {
-            options: self.options,
-            workspace: self.workspace,
-            history: self.history,
-            fresh: self.fresh,
-            started: self.mode,
-            modes: self.modes,
-            choice: self.choice,
-            terminal: self.terminal,
-            asks: self.asks,
-            asking: Default::default(),
-            drawing: self.drawing,
-            plugins: self.plugins,
-            web: std::sync::Arc::new(crate::web::Mcp::new()),
-        };
-        let seat = Seat {
-            context: self.context,
-            session: self.session,
-            record: self.record,
-            ui: None,
-            schema: self.schema,
-            mcp: None,
-            mode: None,
-        };
-        (shared, seat)
-    }
 }
 
 impl Shared {

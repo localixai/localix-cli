@@ -40,17 +40,12 @@ const LEVELS: [(Effort, &str); 4] = [
     ),
 ];
 
-/// What the advisors of a lane share: the decision model, where what it costs is counted (the
+/// The advisor of a lane's conversations: the decision model, where what it costs is counted (the
 /// task's budget), and the levels a fresh conversation may be given while the level is `auto`.
 pub(crate) struct Advice<'a> {
     decider: &'a dyn Decider,
     charge: &'a (dyn Fn(f64) + Sync),
     levels: Mutex<Vec<Effort>>,
-}
-
-/// One conversation's advisor.
-pub(crate) struct ConversationAdvisor<'a> {
-    advice: &'a Advice<'a>,
 }
 
 impl<'a> Advice<'a> {
@@ -75,17 +70,11 @@ impl<'a> Advice<'a> {
         };
     }
 
-    pub(crate) fn advisor(&'a self) -> ConversationAdvisor<'a> {
-        ConversationAdvisor { advice: self }
-    }
-}
-
-impl ConversationAdvisor<'_> {
     /// The decision, logged; `None` when none came in time.
     fn decide(&self, state: &Value, asked: &BTreeMap<String, Question>) -> Option<Decision> {
-        match self.advice.decider.decide(state, asked) {
+        match self.decider.decide(state, asked) {
             Ok(decision) => {
-                (self.advice.charge)(decision.cost);
+                (self.charge)(decision.cost);
                 log::info!(
                     "advice as the task starts: {} in {} ms (${:.6}): {:?}",
                     decision.model,
@@ -103,9 +92,9 @@ impl ConversationAdvisor<'_> {
     }
 }
 
-impl Advisor for ConversationAdvisor<'_> {
+impl Advisor for Advice<'_> {
     fn level(&self, goal: &str) -> Option<Effort> {
-        let levels = lock(&self.advice.levels).clone();
+        let levels = lock(&self.levels).clone();
         if levels.len() < 2 {
             return None;
         }

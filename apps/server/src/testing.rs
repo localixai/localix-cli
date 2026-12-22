@@ -8,10 +8,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use contracts::chat::{Chat, ChatError, Completion, Message, Request, ToolCall};
+use contracts::gate::Gate;
+use tools::workspace::Workspace;
 
 use crate::compose::{Models, Rig, assemble};
 use crate::gate::Prompter;
 use crate::interrupt::Interrupt;
+use crate::jobs::{Jobs, Kit};
 use crate::mode::Mode;
 use crate::output::Output;
 // The binary's tests drive the server with these too.
@@ -153,7 +156,7 @@ pub(crate) fn composed_with(
     work: impl FnOnce(&mut Rig) -> i32,
 ) {
     let scratch = Scratch::new();
-    let (shared, seat) = setup(&scratch, mode, asks).split();
+    let (shared, seat) = setup(&scratch, mode, asks);
     let models = Models {
         chat,
         live: None,
@@ -161,6 +164,39 @@ pub(crate) fn composed_with(
         namer: None,
     };
     assemble(&shared, seat, models, &quiet(), &Interrupt::new(), work);
+}
+
+/// The jobs of session `owner`, what they do asked of `gate`, told on `output` and posted to
+/// `queue`, schedules run where `session` says; `test` runs with them and their fresh workspace.
+pub(crate) fn with_jobs<T>(
+    owner: &str,
+    gate: &dyn Gate,
+    output: &Output,
+    queue: &queue::Queue,
+    session: bool,
+    test: impl FnOnce(&Jobs, &Workspace) -> T,
+) -> T {
+    let scratch = Scratch::new();
+    let workspace = Workspace::new(scratch.path()).unwrap();
+    let kit = Kit {
+        workspace: &workspace,
+        gate,
+        hidden: &Vec::new,
+        output,
+        session,
+        queue,
+    };
+    test(&Jobs::new(owner, kit), &workspace)
+}
+
+/// Closes the jobs when dropped, so a failed assertion does not leave the scheduler running and
+/// the scope waiting for it.
+pub(crate) struct Closing<'a>(pub &'a Jobs<'a>);
+
+impl Drop for Closing<'_> {
+    fn drop(&mut self) {
+        self.0.close();
+    }
 }
 
 /// Output nobody reads.

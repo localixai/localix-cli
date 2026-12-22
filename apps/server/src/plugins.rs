@@ -23,6 +23,8 @@ use ::plugins::{Event, Plugin, Transport};
 use serde_json::Value;
 use tools::workspace::written;
 
+use crate::printable::{clipped, one_line};
+
 /// The plugins of the run.
 pub(crate) struct Plugins {
     list: Vec<Plugin>,
@@ -69,12 +71,7 @@ impl Plugins {
     pub(crate) fn commands(&self) -> Vec<(String, String)> {
         (self.list.iter().flat_map(|plugin| &plugin.skills))
             .map(|skill| {
-                let words: Vec<&str> = skill.description.split_whitespace().collect();
-                let mut what = words.join(" ");
-                if let Some((at, _)) = what.char_indices().nth(MOST_SAID) {
-                    what.truncate(at);
-                    what.push('\u{2026}');
-                }
+                let what = clipped(&one_line(&skill.description), MOST_SAID);
                 (skill.name.clone(), what)
             })
             .collect()
@@ -152,9 +149,8 @@ impl Plugins {
     pub(crate) fn skills(&self) -> String {
         let lines: Vec<String> = (self.list.iter().flat_map(|plugin| &plugin.skills))
             .map(|skill| {
-                let description = skill.description.split_whitespace().collect::<Vec<_>>();
-                let path = written(&skill.path);
-                format!("- {}: {} ({path})", skill.name, description.join(" "))
+                let what = one_line(&skill.description);
+                format!("- {}: {what} ({})", skill.name, written(&skill.path))
             })
             .collect();
         match lines.is_empty() {
@@ -170,8 +166,8 @@ impl Plugins {
     }
 
     /// A prompt taken in the session `session` working in `cwd` (§7.3.4, §7.3.5): `SessionStart`
-    /// first when it `opens` the session, then `UserPromptSubmit`; what they add for the model,
-    /// tagged, or the reasons a handler refused the prompt. Once `stop` says (the person stopped
+    /// first when it `opens` the session, then `UserPromptSubmit`; the prompt as the model is to
+    /// read it, or the reasons a handler refused it. Once `stop` says (the person stopped
     /// the task), each handler is stopped with all it started and gives nothing.
     pub(crate) fn taken(
         &self,
@@ -202,7 +198,10 @@ impl Plugins {
             }
             added.extend(contexts(answers));
         }
-        Taken::Added(tagged(&added))
+        Taken::Prompt(match added.is_empty() {
+            true => prompt.to_string(),
+            false => format!("{prompt}\n\n{}", tagged(&added)),
+        })
     }
 }
 
@@ -220,8 +219,8 @@ pub(crate) enum Opening {
 
 /// What a prompt's hooks came to.
 pub(crate) enum Taken {
-    /// What they add for the model: nothing, or a block for the end of the goal.
-    Added(String),
+    /// The prompt as the model is to read it: what they add for it, tagged, at its end.
+    Prompt(String),
     /// A handler refused it, and why; what the session's start added, which waits.
     Refused {
         reason: String,

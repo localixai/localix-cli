@@ -29,11 +29,10 @@ pub(crate) struct MainInbox<'a> {
 impl MainInbox<'_> {
     /// What the person said to the running task as the plugins' `UserPromptSubmit` takes it
     /// (§7.3.5): with what they add after it, or left out, and the person told why.
-    fn taken(&self, said: String) -> Option<String> {
+    fn taken(&self, said: &str) -> Option<String> {
         let opening = Opening::Open;
-        match (self.plugins).taken(&self.session, &self.cwd, &said, opening, self.stopped) {
-            Taken::Added(added) if added.is_empty() => Some(said),
-            Taken::Added(added) => Some(format!("{said}\n\n{added}")),
+        match (self.plugins).taken(&self.session, &self.cwd, said, opening, self.stopped) {
+            Taken::Prompt(prompt) => Some(prompt),
             Taken::Refused { reason, .. } => {
                 let note =
                     format!("✻ Not sent to the task: refused by your plugin hooks: {reason}\n");
@@ -48,7 +47,7 @@ impl Inbox for MainInbox<'_> {
     fn take(&self) -> Vec<String> {
         // What the person sent, taken from the interface (which shows it as theirs now).
         let steered = self.output.ui().map(|ui| ui.steered()).unwrap_or_default();
-        let mut came: Vec<String> = (steered.into_iter())
+        let mut came: Vec<String> = (steered.iter())
             .filter_map(|said| self.taken(said))
             .collect();
         came.extend(

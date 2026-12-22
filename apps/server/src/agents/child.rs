@@ -2,8 +2,8 @@
 //! answer is posted to the main agent, and the task is recorded in its session.
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
 use agent::agent::{Agent, Run, Status};
@@ -18,6 +18,7 @@ use super::watch::{Labeled, Watch};
 use crate::brake::{Halt, Limits, Wanted};
 use crate::mode;
 use crate::output::Written;
+use crate::sync::lock;
 use protocol::Event;
 
 /// What an agent is told before its first task: who it answers to, and how.
@@ -128,7 +129,6 @@ pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
     let now = kit.mode.get();
     watch.show(Event::TaskStarted(message.to_string()));
     let started = Instant::now();
-    let advisor = (kit.advice).map(|advice| advice.advisor());
     let run = tools.as_main(|tools| {
         let agent = Agent {
             chat: &chat,
@@ -136,13 +136,9 @@ pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
             context: kit.context,
             max_turns: kit.max_turns,
             window: kit.window.load(Ordering::SeqCst),
-            model: kit
-                .model
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone(),
+            model: lock(kit.model).clone(),
             strategy: kit.strategy,
-            advisor: advisor.as_ref().map(|advisor| advisor as &dyn Advisor),
+            advisor: kit.advice.map(|advice| advice as &dyn Advisor),
             observer: &watch,
             schema: None,
             inbox: Some(&inbox),

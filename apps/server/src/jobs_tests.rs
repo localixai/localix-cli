@@ -1,10 +1,11 @@
 use std::time::Duration;
 
 use contracts::chat::Completion;
+use contracts::gate::Open;
 use serde_json::json;
 
 use super::*;
-use crate::testing::{Scratch, answers, composed, quiet, results, says, users};
+use crate::testing::{Closing, answers, composed, quiet, results, says, users, with_jobs};
 use protocol::Event;
 
 fn call(arguments: serde_json::Value) -> Completion {
@@ -45,8 +46,6 @@ fn in_exec_a_task_waits_for_its_monitor_and_is_told_once_how_it_ended() {
 #[test]
 fn monitor_remains_expected_until_completion_is_posted() {
     use contracts::tool::Tool;
-    let scratch = Scratch::new();
-    let workspace = Workspace::new(scratch.path()).unwrap();
     let output = quiet();
     let (entered, waiting) = std::sync::mpsc::sync_channel(1);
     let (resume, released) = std::sync::mpsc::sync_channel::<()>(0);
@@ -55,25 +54,18 @@ fn monitor_remains_expected_until_completion_is_posted() {
         entered.send(()).unwrap();
         released.lock().unwrap().recv().unwrap();
     });
-    let kit = Kit {
-        workspace: &workspace,
-        gate: &contracts::gate::Open,
-        hidden: &Vec::new,
-        output: &output,
-        session: false,
-        queue: &queue,
-    };
-    let jobs = Jobs::new("jobs-expected-lane", kit);
-    std::thread::scope(|scope| {
-        let tool = JobsTool { jobs: &jobs, scope };
-        tool.call(&json!({"action":"monitor", "command":"true"}))
-            .unwrap();
-        waiting.recv_timeout(Duration::from_secs(5)).unwrap();
-        let expecting = jobs.expecting();
-        resume.send(()).unwrap();
-        assert!(expecting);
+    with_jobs("jobs-expected", &Open, &output, &queue, false, |jobs, _| {
+        std::thread::scope(|scope| {
+            let tool = JobsTool { jobs, scope };
+            tool.call(&json!({"action":"monitor", "command":"true"}))
+                .unwrap();
+            waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+            let expecting = jobs.expecting();
+            resume.send(()).unwrap();
+            assert!(expecting);
+        });
+        assert!(!jobs.expecting());
     });
-    assert!(!jobs.expecting());
 }
 
 #[test]
@@ -132,22 +124,14 @@ fn a_monitor_asks_like_a_command() {
 
 /// Jobs of session `owner` shown in an interface whose events the test reads.
 fn in_session(owner: &str, work: impl FnOnce(&Jobs, &Seen)) {
-    let scratch = Scratch::new();
-    let workspace = Workspace::new(scratch.path()).unwrap();
     let (ui, peer, frames) = crate::testing::fake_peer();
     // The interface's own lane, where what comes back from the background is queued.
     peer.inputs.open("");
     let output = quiet().in_ui(Some(ui));
     let queue = crate::arrivals::queue(output.ui().cloned());
-    let kit = Kit {
-        workspace: &workspace,
-        gate: &contracts::gate::Open,
-        hidden: &Vec::new,
-        output: &output,
-        session: true,
-        queue: &queue,
-    };
-    work(&Jobs::new(owner, kit), &Seen { peer, frames });
+    with_jobs(owner, &Open, &output, &queue, true, |jobs, _| {
+        work(jobs, &Seen { peer, frames });
+    });
 }
 
 /// What the interface was sent, and the server's side of it, where the lane's entries wait.
@@ -282,16 +266,6 @@ fn pause(ms: u64) {
     let _ = never.recv_timeout(Duration::from_millis(ms));
 }
 
-/// Closes the jobs when dropped, so a failed assertion does not leave the scheduler running and
-/// the scope waiting for it.
-struct Closing<'a>(&'a Jobs<'a>);
-
-impl Drop for Closing<'_> {
-    fn drop(&mut self) {
-        self.0.close();
-    }
-}
-
 #[test]
 fn closing_the_session_ends_its_scheduler_at_once() {
     // A lane's thread joins its scheduler when it closes: nothing due must not keep it.
@@ -352,36 +326,27 @@ fn past_the_most(
     call: &serde_json::Value,
 ) -> (Result<String, String>, Vec<String>) {
     use contracts::tool::Tool;
-    let scratch = Scratch::new();
-    let workspace = Workspace::new(scratch.path()).unwrap();
     let (output, queue, gate) = (quiet(), queue::Queue::new(16), Recording::default());
-    let kit = Kit {
-        workspace: &workspace,
-        gate: &gate,
-        hidden: &Vec::new,
-        output: &output,
-        session: true,
-        queue: &queue,
-    };
-    let jobs = Jobs::new(owner, kit);
-    for at in 0..n {
-        let (id, stop) = (format!("job-{at}"), Arc::new(Stop::default()));
-        let known = jobs.known(&id, &stop);
-        let job = Job {
-            id: id.clone(),
-            name: id,
-            what: what(),
-            stop,
-            _known: known,
-        };
-        jobs.lock().jobs.push(job);
-    }
-    let said = std::thread::scope(|scope| {
-        let tool = JobsTool { jobs: &jobs, scope };
-        let said = tool.call(call);
-        jobs.close();
-        said.map(|output| output.report)
-            .map_err(|error| format!("{error:?}"))
+    let said = with_jobs(owner, &gate, &output, &queue, true, |jobs, _| {
+        for at in 0..n {
+            let (id, stop) = (format!("job-{at}"), Arc::new(Stop::default()));
+            let known = jobs.known(&id, &stop);
+            let job = Job {
+                id: id.clone(),
+                name: id,
+                what: what(),
+                stop,
+                _known: known,
+            };
+            jobs.lock().jobs.push(job);
+        }
+        std::thread::scope(|scope| {
+            let tool = JobsTool { jobs, scope };
+            let said = tool.call(call);
+            jobs.close();
+            said.map(|output| output.report)
+                .map_err(|error| format!("{error:?}"))
+        })
     });
     (said, gate.0.into_inner().unwrap())
 }

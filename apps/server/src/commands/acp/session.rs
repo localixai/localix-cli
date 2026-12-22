@@ -18,7 +18,7 @@ use super::turn::{Stop, Turn};
 use super::wire::Version;
 use super::worker::Worker;
 use crate::cli::RunOptions;
-use crate::compose::Setup;
+use crate::compose::{Seat, Shared};
 use crate::error::Failure;
 use crate::modes::Modes;
 use crate::server::Ui;
@@ -114,27 +114,33 @@ impl Lane {
             None => Journal::new(&history.dir, &id, &cwd)?,
         };
         let settings = Settings::new(mode.clone(), modes.clone(), choice.clone());
-        let setup = Setup {
-            options: options.clone(),
-            choice,
-            workspace,
-            context,
-            fresh,
-            schema: None,
-            mode,
-            modes: modes.clone(),
-            terminal: true,
-            asks: form,
-            history,
-            session,
-            record,
-            drawing: None,
-            plugins,
-        };
         let mcp = Arc::new(plugins.pool().unwrap_or_default());
         mcp.replace(servers, false).map_err(Error::params)?;
-        let worker = Worker::start(setup, ui, mail, Arc::clone(&mcp), settings.cell())
-            .map_err(Error::internal)?;
+        let shared = Shared {
+            options: options.clone(),
+            workspace,
+            history,
+            fresh,
+            started: mode,
+            modes: modes.clone(),
+            choice,
+            terminal: true,
+            asks: form,
+            asking: Default::default(),
+            drawing: None,
+            plugins,
+            web: Arc::new(crate::web::Mcp::new()),
+        };
+        let seat = Seat {
+            context,
+            session,
+            record,
+            ui: Some(ui),
+            schema: None,
+            mcp: Some(Arc::clone(&mcp)),
+            mode: Some(settings.cell()),
+        };
+        let worker = Worker::start(shared, seat, mail).map_err(Error::internal)?;
         Ok((
             id,
             Self {

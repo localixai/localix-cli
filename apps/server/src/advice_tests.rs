@@ -110,7 +110,7 @@ fn under_auto_a_fresh_task_thinks_at_the_lowest_level_that_covers_most_of_the_od
     ];
     let table = Arc::new(Table::new(&[("level", levels)]));
     let advice = advice(&table, Level::Auto);
-    let level = advice.advisor().level("Make it fast");
+    let level = advice.level("Make it fast");
     assert_eq!(level, Some(Effort::Medium));
     assert_eq!(asked(&table), [vec!["level".to_string()]]);
 }
@@ -118,7 +118,7 @@ fn under_auto_a_fresh_task_thinks_at_the_lowest_level_that_covers_most_of_the_od
 #[test]
 fn a_level_the_person_chose_asks_nothing() {
     let table = Arc::new(Table::new(&[("level", vec![("low", 1.0)])]));
-    let level = advice(&table, Level::Fixed).advisor().level("Make it fast");
+    let level = advice(&table, Level::Fixed).level("Make it fast");
     assert_eq!(level, None);
     assert!(asked(&table).is_empty());
 }
@@ -127,14 +127,14 @@ fn a_level_the_person_chose_asks_nothing() {
 fn a_decision_that_fails_or_is_late_changes_nothing() {
     let table = Arc::new(Table::failing());
     let advice = advice(&table, Level::Auto);
-    assert_eq!(advice.advisor().level("Make it fast"), None);
+    assert_eq!(advice.level("Make it fast"), None);
 }
 
 #[test]
 fn a_long_goal_is_read_up_to_its_limit() {
     let table = Arc::new(Table::new(&[("level", vec![("low", 1.0)])]));
     let goal = "é".repeat(GOAL + 10);
-    advice(&table, Level::Auto).advisor().level(&goal);
+    advice(&table, Level::Auto).level(&goal);
     let asked = table.asked.lock().unwrap();
     let read = asked[0].0["goal"].as_str().unwrap();
     assert_eq!(read.chars().count(), GOAL);

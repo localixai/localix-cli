@@ -13,6 +13,7 @@ use crate::compose::Rig;
 use crate::exit;
 use crate::output::{Start, Summary};
 use crate::plugins::{Opening, Taken};
+use crate::sync::lock;
 
 impl Rig<'_> {
     /// Run one task in the session: report it, record it, and return its exit code.
@@ -36,8 +37,8 @@ impl Rig<'_> {
         let plugins = self.shared.plugins;
         let interrupt = self.interrupt;
         let stop = || interrupt.stopped();
-        let added = match plugins.taken(&self.session.id, &workspace, goal, opening, &stop) {
-            Taken::Added(added) => added,
+        let asked = match plugins.taken(&self.session.id, &workspace, goal, opening, &stop) {
+            Taken::Prompt(prompt) => prompt,
             Taken::Refused { reason, started } => {
                 self.opening = Opening::Waiting(started);
                 self.interrupt.end();
@@ -89,14 +90,8 @@ impl Rig<'_> {
         self.window
             .store(self.agent.window, std::sync::atomic::Ordering::SeqCst);
         self.agent.model = self.choice.model().to_string();
-        (self.model.lock())
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone_from(&self.agent.model);
+        lock(self.model).clone_from(&self.agent.model);
         let before = self.told_of_mode();
-        let asked = match added.is_empty() {
-            true => goal.to_string(),
-            false => format!("{goal}\n\n{added}"),
-        };
         let mut run = self.agent.run(before, &asked, &attached);
         self.agents.settle();
         self.jobs.end();

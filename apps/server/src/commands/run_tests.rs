@@ -2,7 +2,6 @@ use clap::Parser;
 use contracts::chat::Completion;
 use contracts::history::History;
 use serde_json::{Value, json};
-use session::Sessions;
 
 use super::*;
 use crate::cli::Cli;
@@ -57,30 +56,10 @@ fn compose_ending(
         "3",
         "make a file",
     ];
-    let options = Cli::try_parse_from(args).unwrap().run;
-    let history = Sessions {
-        dir: scratch.path().join("sessions"),
-    };
-    let session = history.start();
-    let record = history.hold(&session).unwrap();
-    let setup = Setup {
-        options,
-        choice: choice::Choice::new(crate::providers::Provider::openrouter(), "test/model"),
-        workspace: Workspace::new(&work).unwrap(),
-        context: Late::said(String::new()),
-        fresh: Late::said(String::new()),
-        schema,
-        mode,
-        modes: Modes::built_in(),
-        // No terminal: nothing here may wait on a person.
-        terminal: false,
-        asks: false,
-        history,
-        session,
-        record,
-        drawing: None,
-        plugins: Plugins::none(),
-    };
+    let (mut shared, mut seat) = crate::testing::setup(&scratch, mode, false);
+    shared.options = Cli::try_parse_from(args).unwrap().run;
+    shared.workspace = Workspace::new(&work).unwrap();
+    seat.schema = schema;
     // A command that must leave the sandbox: asked of the person in the default mode.
     let arguments = json!({"command": "echo hi > made.txt", "escalate": true});
     let mut script = vec![crate::testing::call("c1", "bash", arguments)];
@@ -101,7 +80,6 @@ fn compose_ending(
     );
     let interrupt = Interrupt::new();
     let mut saved = None;
-    let (shared, seat) = setup.split();
     let code = assemble(&shared, seat, models, &output, &interrupt, |rig| {
         let code = rig.task("make a file");
         saved = Some(rig.shared.history.load(&rig.session.id).unwrap());

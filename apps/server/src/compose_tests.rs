@@ -1,5 +1,4 @@
 use serde_json::json;
-use tools::workspace::Workspace;
 
 use contracts::history::History;
 
@@ -65,33 +64,11 @@ fn a_session_that_panics_ends_its_background_work_and_does_not_hang() {
 
 #[test]
 fn commands_never_see_the_key_of_the_provider_in_use() {
-    use crate::testing::{Captured, Scratch, ScriptedChat};
+    use crate::testing::{Scratch, ScriptedChat, quiet, setup};
     let scratch = Scratch::new();
-    let history = session::Sessions {
-        dir: scratch.path().join("sessions"),
-    };
-    let session = history.start();
-    let record = history.hold(&session).unwrap();
+    let (mut shared, seat) = setup(&scratch, crate::modes::built("bypass"), false);
     let provider = crate::providers::Provider::named("deepseek").unwrap();
-    let setup = Setup {
-        options: <crate::cli::Cli as clap::Parser>::try_parse_from(["llx"])
-            .unwrap()
-            .run,
-        choice: Choice::new(provider, "deepseek-flash"),
-        workspace: Workspace::new(scratch.path()).unwrap(),
-        context: crate::context::late::Late::said(String::new()),
-        fresh: crate::context::late::Late::said(String::new()),
-        schema: None,
-        mode: crate::modes::built("bypass"),
-        modes: crate::modes::Modes::built_in(),
-        terminal: false,
-        asks: false,
-        history,
-        session,
-        record,
-        drawing: None,
-        plugins: crate::plugins::Plugins::none(),
-    };
+    shared.choice = Choice::new(provider, "deepseek-flash");
     let chat = ScriptedChat::new(vec![]);
     let models = Models {
         chat: &chat,
@@ -99,13 +76,7 @@ fn commands_never_see_the_key_of_the_provider_in_use() {
         adviser: None,
         namer: None,
     };
-    let output = Output::with(
-        false,
-        false,
-        Box::new(Captured::default()),
-        Box::new(Captured::default()),
-    );
-    let (shared, seat) = setup.split();
+    let output = quiet();
     assemble(&shared, seat, models, &output, &Interrupt::new(), |rig| {
         let hidden = lock(rig.hidden).clone();
         assert!(hidden.contains(&"DEEPSEEK_API_KEY".into()), "{hidden:?}");
@@ -181,7 +152,7 @@ fn a_provider_chosen_later_has_its_key_kept_from_commands_too() {
 fn two_lanes_over_one_shared_share_the_workspace_but_keep_their_own() {
     use crate::testing::{Scratch, ScriptedChat, quiet, setup};
     let scratch = Scratch::new();
-    let (shared, seat) = setup(&scratch, crate::modes::built("bypass"), true).split();
+    let (shared, seat) = setup(&scratch, crate::modes::built("bypass"), true);
     let other = shared.seat(shared.history.start(), None).unwrap();
     let chat = ScriptedChat::new(vec![]);
     let models = || Models {

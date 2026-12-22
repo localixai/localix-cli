@@ -5,8 +5,8 @@ use crate::testing::Scratch;
     clippy::unnecessary_wraps,
     reason = "it stands for what reading the prompt returns"
 )]
-fn one(text: &str) -> Result<Prompt, Failure> {
-    Ok(Prompt::One(text.into()))
+fn one(text: &str) -> Result<String, Failure> {
+    Ok(text.into())
 }
 
 #[test]
@@ -28,8 +28,8 @@ fn assemble_builds_the_task_from_prompt_and_stdin() {
         (None, Some("the task"), one("the task")),
         (Some("-"), Some(""), usage()),
         (None, Some(" \n"), usage()),
-        // No prompt at a terminal: none (exec refuses it, a session opens without one).
-        (None, None, Ok(Prompt::Line)),
+        // No prompt, and a terminal is not read.
+        (None, None, usage()),
     ] {
         let built = assemble(prompt, stdin);
         match (&built, &task) {

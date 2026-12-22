@@ -21,7 +21,7 @@ use tools::workspace::Workspace;
 
 use crate::agents::watch::Watch;
 use crate::cli::Cli;
-use crate::compose::{Models, Seat, Setup, Shared, lane_with};
+use crate::compose::{Models, Seat, Shared, lane_with};
 use crate::desk::{Work, run};
 use crate::meta::title::Namer;
 use crate::mode::Mode;
@@ -148,31 +148,39 @@ pub fn call(name: &str, arguments: Value) -> Completion {
 }
 
 /// A session in `scratch` that starts in `mode`, with no terminal and no interface; its
-/// sessions are kept in `scratch` too.
+/// sessions are kept in `scratch` too. What its lanes share, and its first lane's seat.
 #[expect(clippy::unwrap_used, reason = "test support: a failure fails the test")]
-pub(crate) fn setup(scratch: &Scratch, mode: Mode, asks: bool) -> Setup {
+pub(crate) fn setup(scratch: &Scratch, mode: Mode, asks: bool) -> (Shared, Seat) {
     let history = session::Sessions {
         dir: scratch.path().join("sessions"),
     };
     let session = history.start();
     let record = history.hold(&session).unwrap();
-    Setup {
+    let shared = Shared {
         options: Cli::try_parse_from(["llx"]).unwrap().run,
-        choice: crate::choice::Choice::new(crate::providers::Provider::openrouter(), "test/model"),
         workspace: Workspace::new(scratch.path()).unwrap(),
-        context: crate::context::late::Late::said(String::new()),
+        history,
         fresh: crate::context::late::Late::said(String::new()),
-        schema: None,
-        mode,
+        started: mode,
         modes: crate::modes::Modes::built_in(),
+        choice: crate::choice::Choice::new(crate::providers::Provider::openrouter(), "test/model"),
         terminal: false,
         asks,
-        history,
-        session,
-        record,
+        asking: Mutex::default(),
         drawing: None,
         plugins: crate::plugins::Plugins::none(),
-    }
+        web: Arc::new(crate::web::Mcp::new()),
+    };
+    let seat = Seat {
+        context: crate::context::late::Late::said(String::new()),
+        session,
+        record,
+        ui: None,
+        schema: None,
+        mcp: None,
+        mode: None,
+    };
+    (shared, seat)
 }
 
 /// The interface's ends of the seam: what the server sends, and where to send.
@@ -232,7 +240,7 @@ pub(crate) fn served_titled(
 ) -> Scratch {
     let scratch = Scratch::new();
     let bypass = crate::modes::Modes::built_in().named("bypass").unwrap();
-    let (shared, seat) = setup(&scratch, bypass, true).split();
+    let (shared, seat) = setup(&scratch, bypass, true);
     #[expect(
         clippy::disallowed_methods,
         reason = "the seam's channels, as the binary makes them"

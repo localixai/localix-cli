@@ -1,5 +1,5 @@
 //! The composition root: the one place that builds the packages and hands them to the agent
-//! through its ports. [`compose`] builds the chat model; [`assemble`] builds the rest around any
+//! through its ports. [`lane()`] builds the chat model; [`assemble`] builds the rest around any
 //! model: the brake, the workspace, the mode's gate, the person, and the tools: `bash`,
 //! `apply_patch`, `ask` in a session, `agents`, `jobs`. What it starts (threads, monitors) is
 //! closed when `assemble` returns, before `main` exits (which would skip their `Drop`).
@@ -10,9 +10,9 @@ mod setup;
 
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use lane::lane_with;
-pub(crate) use lane::{Models, compose, lane};
+pub(crate) use lane::{Models, lane};
 pub(crate) use rig::Rig;
-pub(crate) use setup::{Seat, Setup, Shared};
+pub(crate) use setup::{Seat, Shared};
 
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};

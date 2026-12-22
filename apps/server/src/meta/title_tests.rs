@@ -176,13 +176,12 @@ fn a_lane_with_no_title_model_asks_nothing() {
         })
         .unwrap();
     let scratch = Scratch::new();
-    let mut setup = setup(&scratch, crate::modes::built("bypass"), true);
+    let (mut shared, seat) = setup(&scratch, crate::modes::built("bypass"), true);
     let env = vec![
         ("OPENROUTER_API_KEY".to_string(), "sk-or-test".to_string()),
         ("OPENROUTER_BASE_URL".into(), format!("http://{address}")),
     ];
-    setup.workspace = setup.workspace.with_env(env);
-    let (shared, seat) = setup.split();
+    shared.workspace = shared.workspace.with_env(env);
     #[expect(
         clippy::disallowed_methods,
         reason = "the in-process transport's channel, as the binary makes it"

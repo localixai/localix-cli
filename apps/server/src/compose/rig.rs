@@ -155,7 +155,6 @@ pub(super) fn drive(
         if shared.asks && ui.as_ref().is_none_or(Ui::opens_idle_work) {
             schedule(scope, base, lane);
         }
-        let advisor = (lane.kit.advice).map(|advice| advice.advisor());
         // The main agent's exchanges, kept for the agents it forks.
         let recording = Recording {
             inner: base.brake,
@@ -177,7 +176,7 @@ pub(super) fn drive(
                 window: 0,
                 model: String::new(),
                 strategy: lane.kit.strategy,
-                advisor: advisor.as_ref().map(|advisor| advisor as &dyn Advisor),
+                advisor: lane.kit.advice.map(|advice| advice as &dyn Advisor),
                 hooks: shared.plugins.any().then_some(&hooks as &dyn Hooks),
             };
             let mut rig = Rig {
@@ -215,8 +214,8 @@ pub(super) fn drive(
     })
 }
 
-/// The plugins' part of a lane (G1-G7): what did not load told, their servers beside the
-/// editor's `mcp` or alone (G4), and the main agent's hooks (G5).
+/// The plugins' part of a lane (G1-G7): what did not load told, their servers (G4) already in the
+/// seat's `mcp` or alone where it brings none, and the main agent's hooks (G5).
 fn plugged<'a>(
     base: &Base<'a>,
     session: &Session,

@@ -4,7 +4,6 @@
 //! in with the command line.
 
 use std::any::Any;
-use std::fmt;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender};
 
@@ -35,9 +34,3 @@ pub trait Front: Send + Sync {
 /// does not run.
 #[derive(Debug)]
 pub struct Unready(pub String);
-
-impl fmt::Display for Unready {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}

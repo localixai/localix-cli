@@ -5,7 +5,7 @@ use std::sync::Arc;
 use contracts::chat::Chat;
 use contracts::model::Decider;
 
-use super::{Rig, Seat, Setup, Shared, assemble};
+use super::{Rig, Seat, Shared, assemble};
 use crate::interrupt::{self, Interrupt};
 use crate::live::LiveChat;
 use crate::meta::title::Namer;
@@ -23,13 +23,6 @@ pub(crate) struct Models<'a> {
     /// What the session's titles are asked of; `None` (every test lane but one that gives a
     /// fake): none is asked.
     pub namer: Option<&'a Namer>,
-}
-
-/// Build the agent from `setup` on the chosen provider's chat model, and run `work` with it; its
-/// exit code.
-pub(crate) fn compose(setup: Setup, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
-    let (shared, seat) = setup.split();
-    lane(&shared, seat, work)
 }
 
 /// One lane over `shared`: its models, its stop (found by its session id), its events tagged

@@ -1,6 +1,5 @@
 //! One named, joined worker per active ACP session. The native lane owns its run and task store.
 
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::thread::{self, JoinHandle};
@@ -9,10 +8,8 @@ use super::commands::{self, Run};
 use super::prompt::Work;
 use super::transport::{Input, Mail};
 use crate::choice::Choice;
-use crate::compose::{Rig, Setup};
+use crate::compose::{Rig, Seat, Shared};
 use crate::error::Failure;
-use crate::mode::ModeCell;
-use crate::server::Ui;
 use protocol::Event;
 
 /// Room for a prompt and the settings changed while a task runs.
@@ -31,19 +28,9 @@ pub(super) struct Worker {
 }
 
 impl Worker {
-    pub(super) fn start(
-        setup: Setup,
-        ui: Ui,
-        mail: Mail,
-        mcp: Arc<tools::mcp::Pool>,
-        mode: Arc<ModeCell>,
-    ) -> std::io::Result<Self> {
-        let id = setup.session.id.clone();
+    pub(super) fn start(shared: Shared, seat: Seat, mail: Mail) -> std::io::Result<Self> {
+        let id = seat.session.id.clone();
         let (send, jobs) = sync_channel::<Job>(JOBS);
-        let (shared, mut seat) = setup.split();
-        seat.ui = Some(ui);
-        seat.mcp = Some(mcp);
-        seat.mode = Some(mode);
         let thread = thread::Builder::new()
             .name(format!("llx-acp-{id}"))
             .spawn(move || {

@@ -26,12 +26,13 @@ mod worker;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+use protocol::{Event, ToClient};
 use serde_json::Value;
 
 use self::interaction::Pending;
 use self::rpc::Incoming;
 use self::session::Lane;
-use self::transport::{Input, Pipe};
+use self::transport::{Input, Mail, Pipe};
 use self::wire::Client;
 use crate::cli::RunOptions;
 use crate::error::Failure;
@@ -53,7 +54,7 @@ pub(super) fn run(options: RunOptions) -> Result<i32, Failure> {
     let pipe = Pipe::open()
         .map_err(|why| Failure::Environment(format!("could not open ACP stdio: {why}")))?;
     let mail = pipe.mail();
-    let peer = Peer::stream(move |frame| mail.post(Input::Frame(frame)));
+    let peer = posting(mail);
     crate::interrupt::install();
     Connection {
         options,
@@ -69,6 +70,28 @@ pub(super) fn run(options: RunOptions) -> Result<i32, Failure> {
     }
     .serve()?;
     Ok(crate::exit::OK)
+}
+
+/// The sessions' peer: its frames go to the connection's mailbox, a reply's words left out. They
+/// come many times a second, and would take the places of the frames a client needs (R3).
+fn posting(mail: Mail) -> Arc<Peer> {
+    Peer::stream(move |frame| {
+        if !is_writing(&frame) {
+            mail.post(Input::Frame(frame));
+        }
+    })
+}
+
+/// Whether `frame` is a reply as it is written, which no ACP session or subagent is told of
+/// ([`Connection::event`] says why).
+fn is_writing(frame: &ToClient) -> bool {
+    matches!(
+        frame,
+        ToClient::Event {
+            event: Event::Writing(_),
+            ..
+        }
+    )
 }
 
 pub(super) type Served = Result<(), Failure>;

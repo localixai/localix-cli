@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`llx acp`: a connection no longer ends while replies stream.** Each piece of a reply took a place
+  in the connection's queue only to be dropped there, so a few agents writing at once, while the
+  client was slow to read, could fill it, and llx left with `ACP connection's output queue is full`.
+
 ## 0.14.0
 
 - **llx for Windows, in beta** (x86_64 and arm64): the terminal interface, `llx exec` and `llx acp`, one

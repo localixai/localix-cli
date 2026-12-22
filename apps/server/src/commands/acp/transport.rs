@@ -140,3 +140,7 @@ fn read(stdin: Stdin, send: &SyncSender<Input>, receipt: &Receiver<()>) -> io::R
         }
     }
 }
+
+#[cfg(test)]
+#[path = "transport_tests.rs"]
+mod tests;

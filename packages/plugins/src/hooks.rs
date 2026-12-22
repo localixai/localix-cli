@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::check::{self, Check, Definition, HANDLER, HOOKS};
+use crate::check::{self, Check, Definition, HANDLER, HOOKS, held};
 use crate::expand::expand;
 use crate::manifest::listed;
 use crate::place::{self, Program};
@@ -90,20 +90,12 @@ pub(crate) fn read(
             ));
             continue;
         };
-        let handlers = match handlers {
-            Value::Array(handlers) if !handlers.is_empty() => handlers,
-            Value::Array(_)
-            | Value::Null
-            | Value::Bool(_)
-            | Value::Number(_)
-            | Value::String(_)
-            | Value::Object(_) => vec![],
-        };
-        if handlers.is_empty() {
+        let Some(handlers) = handlers.as_array().filter(|list| !list.is_empty()) else {
             say(format!(
                 "hooks.json: {name} is not a nonempty list; skipped"
             ));
-        }
+            continue;
+        };
         for (at, entry) in handlers.iter().enumerate() {
             match handler(root, data, check, entry) {
                 Ok(handler) => out.push((event, handler)),
@@ -116,10 +108,7 @@ pub(crate) fn read(
 
 /// The handler `entry` configures, or why it is skipped.
 fn handler(root: &Path, data: &Path, check: &dyn Check, entry: &Value) -> Result<Handler, String> {
-    let mismatches = check.mismatches(&HANDLER, entry);
-    if !mismatches.is_empty() {
-        return Err(mismatches.join("; "));
-    }
+    held(check, &HANDLER, entry)?;
     let program = place::program(root, entry["command"].as_str().unwrap_or_default())?;
     let args = (entry["args"].as_array().into_iter().flatten())
         .map(|arg| expand(arg.as_str().unwrap_or_default(), root, data))

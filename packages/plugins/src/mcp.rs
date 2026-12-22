@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::check::{Check, MCP, SERVER};
+use crate::check::{Check, MCP, SERVER, held};
 use crate::expand::expand;
 use crate::manifest::listed;
 use crate::place::{self, Program};
@@ -83,10 +83,7 @@ fn server(
     key: &str,
     entry: &Value,
 ) -> Result<Option<Server>, String> {
-    let mismatches = check.mismatches(&SERVER, entry);
-    if !mismatches.is_empty() {
-        return Err(mismatches.join("; "));
-    }
+    held(check, &SERVER, entry)?;
     let transport = match entry["type"].as_str() {
         Some("stdio") => stdio(root, data, entry)?,
         Some("streamable-http") => remote(entry)?,

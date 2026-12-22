@@ -59,3 +59,16 @@ pub trait Check: Send + Sync {
     /// Every way `value` is not `definition`; none when it is.
     fn mismatches(&self, definition: &Definition, value: &Value) -> Vec<String>;
 }
+
+/// `value` held to `definition`, every way it is not said.
+pub(crate) fn held(
+    check: &dyn Check,
+    definition: &Definition,
+    value: &Value,
+) -> Result<(), String> {
+    let mismatches = check.mismatches(definition, value);
+    match mismatches.is_empty() {
+        true => Ok(()),
+        false => Err(mismatches.join("; ")),
+    }
+}

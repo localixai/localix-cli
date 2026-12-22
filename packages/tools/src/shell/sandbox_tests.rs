@@ -5,17 +5,22 @@ use crate::shell::process::{Ending, Finished, Job, run};
 use crate::testing::Scratch;
 use crate::workspace::Workspace;
 
-fn read_only(command: &str, dir: &std::path::Path) -> Finished {
+/// `command` run to its end in `scope`, where `workspace` is.
+fn ran(command: &str, scope: Scope, workspace: &Workspace) -> Finished {
     run(&Job {
         command,
-        dir,
+        dir: workspace.root(),
         timeout: Duration::from_secs(60),
         hidden: &[],
         stop: &|| false,
-        scope: Scope::ReadOnly,
-        workspace: &Workspace::new(dir).unwrap(),
+        scope,
+        workspace,
     })
     .unwrap()
+}
+
+fn read_only(command: &str, dir: &std::path::Path) -> Finished {
+    ran(command, Scope::ReadOnly, &Workspace::new(dir).unwrap())
 }
 
 /// The system's word for a refusal: macOS's EPERM, Linux's EACCES (Landlock) or EPERM (seccomp).
@@ -78,16 +83,12 @@ fn the_scratch_directory_survives_an_environment_given() {
         ("PATH".to_string(), "/usr/bin:/bin".to_string()),
         ("TMPDIR".to_string(), "/nowhere".to_string()),
     ];
-    let finished = run(&Job {
-        command: r#"echo kept > "$TMPDIR/x" && cat "$TMPDIR/x""#,
-        dir: dir.path(),
-        timeout: Duration::from_secs(60),
-        hidden: &[],
-        stop: &|| false,
-        scope: Scope::ReadOnly,
-        workspace: &Workspace::new(dir.path()).unwrap().with_env(vars.to_vec()),
-    })
-    .unwrap();
+    let workspace = Workspace::new(dir.path()).unwrap().with_env(vars.to_vec());
+    let finished = ran(
+        r#"echo kept > "$TMPDIR/x" && cat "$TMPDIR/x""#,
+        Scope::ReadOnly,
+        &workspace,
+    );
     assert_eq!(finished.ending, Ending::Exit(0), "{}", finished.output);
     assert_eq!(finished.output, "kept");
 }
@@ -116,16 +117,8 @@ fn a_read_only_command_opens_no_socket() {
 #[test]
 fn an_open_command_changes_what_it_says() {
     let dir = Scratch::new();
-    let finished = run(&Job {
-        command: "echo made > new.txt",
-        dir: dir.path(),
-        timeout: Duration::from_secs(60),
-        hidden: &[],
-        stop: &|| false,
-        scope: Scope::Open,
-        workspace: &Workspace::new(dir.path()).unwrap(),
-    })
-    .unwrap();
+    let workspace = Workspace::new(dir.path()).unwrap();
+    let finished = ran("echo made > new.txt", Scope::Open, &workspace);
     assert_eq!(finished.ending, Ending::Exit(0));
     assert!(dir.path().join("new.txt").exists());
 }
@@ -140,32 +133,19 @@ fn a_read_only_command_reads_nothing_the_app_keeps_to_itself() {
     dir.file("config/credentials", "secret");
     dir.file("notes.txt", "open");
     let kept = [dir.path().join("config")];
-    let finished = run(&Job {
-        command: "cat notes.txt; cat config/credentials; cat ./config/../config/credentials",
-        dir: dir.path(),
-        timeout: Duration::from_secs(60),
-        hidden: &[],
-        stop: &|| false,
-        scope: Scope::ReadOnly,
-        workspace: &Workspace::new(dir.path()).unwrap().denying(kept),
-    })
-    .unwrap();
+    let workspace = Workspace::new(dir.path()).unwrap().denying(kept);
+    let finished = ran(
+        "cat notes.txt; cat config/credentials; cat ./config/../config/credentials",
+        Scope::ReadOnly,
+        &workspace,
+    );
     assert!(finished.output.starts_with("open"), "{}", finished.output);
     assert!(!finished.output.contains("secret"), "{}", finished.output);
     assert!(refused(&finished.output), "{}", finished.output);
 }
 
 fn in_workspace(command: &str, dir: &std::path::Path) -> Finished {
-    run(&Job {
-        command,
-        dir,
-        timeout: Duration::from_secs(60),
-        hidden: &[],
-        stop: &|| false,
-        scope: Scope::Workspace,
-        workspace: &Workspace::new(dir).unwrap(),
-    })
-    .unwrap()
+    ran(command, Scope::Workspace, &Workspace::new(dir).unwrap())
 }
 
 /// The workspace's scope writes the workspace, but not its `.git`, where a hook would run

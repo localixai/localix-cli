@@ -4,7 +4,7 @@
 
 use serde_json::Value;
 
-use crate::check::Check;
+use crate::check::{Check, held};
 use crate::hooks::Event;
 
 /// One handler's answer.
@@ -37,12 +37,10 @@ pub fn read(event: Event, stdout: &[u8], check: &dyn Check) -> Answer {
         Ok(_) => return Answer::Failed("its output is not a JSON object".into()),
         Err(error) => return Answer::Failed(format!("its output is not one JSON object: {error}")),
     };
-    let mismatches = check.mismatches(&event.output(), &value);
-    if !mismatches.is_empty() {
+    if let Err(why) = held(check, &event.output(), &value) {
         return Answer::Failed(format!(
-            "its output is not a {} result: {}",
-            event.name(),
-            mismatches.join("; ")
+            "its output is not a {} result: {why}",
+            event.name()
         ));
     }
     let text = |key: &str| value[key].as_str().unwrap_or_default().to_string();

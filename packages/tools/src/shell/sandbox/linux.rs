@@ -1,7 +1,7 @@
 //! The sandbox on Linux: Landlock (its ABI 3: Linux 6.2 and later) keeps the command from writing
-//! anywhere but `/dev/null` and its scratch directory, in every scope (Landlock cannot keep a
-//! `.git` out of a tree it lets write, so the workspace's scope only reads here, B3), and from
-//! tracing a process outside its domain; a seccomp filter refuses it every socket (`socket`, and
+//! anywhere but `/dev/null`, its scratch directory and the folders its caller gives (a plugin
+//! server's data folder), in every scope (Landlock cannot keep a `.git` out of a tree it lets
+//! write, so the workspace's scope only reads here, B3), and from tracing a process outside its domain; a seccomp filter refuses it every socket (`socket`, and
 //! `io_uring`, which can open one). Both are set between fork and exec, after `no_new_privs` (so
 //! no setuid program lifts them), and everything the command starts inherits them.
 
@@ -61,8 +61,8 @@ pub(super) fn available() -> bool {
     supported(abi()).is_ok()
 }
 
-/// The rules for a command that writes only `scratch` (and `/dev/null`), as a Landlock ruleset the
-/// child takes on before it starts. An error when the kernel has no Landlock.
+/// The rules for a command that writes only `scratch`, the folders `also` and `/dev/null`, as a
+/// Landlock ruleset the child takes on before it starts. An error when the kernel has no Landlock.
 pub(super) fn rules(scratch: &Path, also: &[PathBuf]) -> io::Result<OwnedFd> {
     let abi = abi();
     supported(abi)?;

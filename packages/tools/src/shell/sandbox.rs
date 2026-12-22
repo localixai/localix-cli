@@ -1,8 +1,9 @@
 //! A confined command (ARCHITECTURE.md B3): the operating system keeps it to what its scope lets
 //! it change, whatever its text says. It reads every file but the app's own (on macOS); it writes
-//! `/dev/null`, a scratch directory of its own (its `TMPDIR`, removed when it ends) and, in the
-//! workspace's scope on macOS, the workspace but any `.git` in it (a nested repository's too; on
-//! Linux, where none could be kept, nothing more); it opens no network or local socket, so it
+//! `/dev/null`, a scratch directory of its own (its `TMPDIR`, removed when it ends), the folders
+//! its caller gives (a plugin server's data folder) and, in the workspace's scope on macOS, the
+//! workspace but any `.git` in it (a nested repository's too; on Linux, where none could be kept,
+//! nothing more); it opens no network or local socket, so it
 //! reaches no other process to act for it. On macOS Seatbelt (`sandbox-exec`, a profile closed by
 //! default), on Linux Landlock and a seccomp filter, on Windows nothing. Where none can be set up,
 //! the command is refused with the reason, never run open.
@@ -134,9 +135,10 @@ pub fn available() -> bool {
     return false;
 }
 
-/// `sh -c command`, confined: it writes `writes` (and everything under it) besides its scratch,
-/// and reads nothing of `kept` where the system can; the command to start (a session's leader, as
-/// an open one is) and what it holds until it ends.
+/// `sh -c command`, confined: it writes `writes` and the folders `also` (a plugin server's data
+/// folder), with everything under them, besides its scratch, and reads nothing of `kept` where the
+/// system can; the command to start (a session's leader, as an open one is) and what it holds
+/// until it ends.
 #[cfg(target_os = "macos")]
 pub(super) fn confined(
     command: &str,
@@ -154,7 +156,8 @@ pub(super) fn confined(
 }
 
 /// Landlock grants what it lets read and cannot take a path out of it: `kept` is left to the
-/// workspace's own check, and nothing is written but the scratch (`writable` gives no place here).
+/// workspace's own check, and nothing is written but the scratch and the folders `also` (`writable`
+/// gives no place here).
 #[cfg(target_os = "linux")]
 pub(super) fn confined(
     command: &str,

@@ -1,6 +1,6 @@
 //! Agent Plugins, version 1.1.0, as llx is a client of them (ARCHITECTURE.md G1-G7): a plugin
-//! folder read and checked ([`load`]), what it brings (its skills, its stdio MCP servers, its
-//! hooks' handlers), the input each hook event is given ([`input`]) and what a handler's output
+//! folder read and checked ([`load`]), what it brings (its skills, its MCP servers, stdio
+//! and Streamable HTTP, its hooks' handlers), the input each hook event is given ([`input`]) and what a handler's output
 //! comes to ([`answer`]). It runs nothing: the app starts the servers and the handlers, as it
 //! starts every process (R10), and checks JSON against the specification's schemas through
 //! [`Check`], with the library it names (P8).
@@ -39,7 +39,7 @@ pub struct Plugin {
     /// The folder of its own that llx keeps across its updates, made: `PLUGIN_DATA`.
     pub data: PathBuf,
     pub skills: Vec<Skill>,
-    /// Its stdio MCP servers, each under its key in `mcpServers`.
+    /// Its MCP servers, stdio and Streamable HTTP, each under its key in `mcpServers`.
     pub servers: Vec<Server>,
     /// Its hook handlers, each with the event it runs on, in the order `hooks.json` lists them.
     pub handlers: Vec<(Event, Handler)>,
@@ -122,9 +122,7 @@ fn one(
     let made = std::fs::create_dir_all(&data);
     let data = dunce::canonicalize(&data).unwrap_or(data);
     let mut say = |what: String| notes.push(what);
-    let skills = skills::read(&root, &mut |path: &Path, what: String| {
-        report(path, what);
-    });
+    let skills = skills::read(&root, report);
     let (servers, handlers) = match made {
         Ok(()) => (
             mcp::read(&root, &data, check, &mut say),

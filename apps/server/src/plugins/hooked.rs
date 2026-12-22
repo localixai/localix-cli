@@ -126,15 +126,9 @@ impl Hooks for Hooked<'_> {
             Ok(output) => Value::String(output.report.clone()),
             Err(error) => json!({ "error": error.to_string() }),
         };
-        let projected = profile.and_then(|profile| {
-            let result = projected(&profile, &outcome)?;
-            Some((profile, result))
-        });
-        let input = common.post_tool(
-            &pre,
-            result,
-            projected.as_ref().map(|(p, r)| (p, r.clone())),
-        );
+        let projected =
+            (profile.as_ref()).and_then(|profile| Some((profile, projected(profile, &outcome)?)));
+        let input = common.post_tool(&pre, result, projected);
         let added = tagged(&contexts(self.plugins.run(after, &input, &self.stop())));
         match (outcome, added.is_empty()) {
             (outcome, true) => outcome,
@@ -234,7 +228,7 @@ fn projected(profile: &Profile, outcome: &Outcome) -> Option<Value> {
 fn operations(source: &str, root: &Path) -> Vec<Value> {
     // Where the patch tool reads each path, `~` too (§7.3.6: the path that would be modified).
     let at = |path: &str| tools::workspace::resolve(root, path).display().to_string();
-    (tools::fs::operations(&Value::String(source.to_string())).into_iter())
+    (tools::fs::operations(source).into_iter())
         .map(|operation| match operation {
             Operation::Write(path) => json!({"kind": "write", "path": at(&path)}),
             Operation::Delete(path) => json!({"kind": "delete", "path": at(&path)}),

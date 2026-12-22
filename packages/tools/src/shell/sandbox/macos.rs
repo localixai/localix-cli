@@ -37,8 +37,8 @@ pub(super) fn available() -> bool {
     Path::new(SANDBOX_EXEC).is_file()
 }
 
-/// `sh -c command` under the profile, the scratch directory `scratch` and `writes` its writable
-/// places and `kept` neither read nor written (a later rule wins over an earlier one).
+/// `sh -c command` under the profile, the scratch directory `scratch`, `writes` and the folders
+/// `also` its writable places and `kept` neither read nor written (a later rule wins over an earlier one).
 pub(super) fn shell(
     command: &str,
     scratch: &Path,

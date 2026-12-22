@@ -285,13 +285,12 @@ pub enum Operation {
     },
 }
 
-/// What a call's patch does to each file, in its order, read by the parser that carries it out
+/// What `patch` does to each file, in its order, read by the parser that carries it out
 /// (a hook's `file.modify` profile tells exactly that): an update that changes lines is an edit,
 /// one that moves its file a move too. What does not parse as a patch does nothing.
-pub fn operations(arguments: &Value) -> Vec<Operation> {
-    let hunks = (arguments.as_str()).and_then(|patch| parse(patch).ok());
+pub fn operations(patch: &str) -> Vec<Operation> {
     let mut out = vec![];
-    for hunk in hunks.unwrap_or_default() {
+    for hunk in parse(patch).unwrap_or_default() {
         match hunk {
             Hunk::Add { path, .. } => out.push(Operation::Write(path)),
             Hunk::Delete { path } => out.push(Operation::Delete(path)),

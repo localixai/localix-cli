@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-use crate::check::{Check, Definition, MANIFEST};
+use crate::check::{Check, Definition, MANIFEST, held};
 use crate::place::{self, Kind};
 
 /// The Agent Plugins version llx implements.
@@ -60,20 +60,6 @@ fn object(root: &Path, file: &str) -> Result<Option<Map<String, Value>>, String>
     }
 }
 
-/// `value` of `file` held to `definition`, every way it is not said.
-fn held(
-    check: &dyn Check,
-    definition: &Definition,
-    value: &Value,
-    file: &str,
-) -> Result<(), String> {
-    let mismatches = check.mismatches(definition, value);
-    match mismatches.is_empty() {
-        true => Ok(()),
-        false => Err(format!("{file} is not valid: {}", mismatches.join("; "))),
-    }
-}
-
 /// What the plugin's `kind`.json (`mcp`, `hooks`) lists under `field`, the rest of the document
 /// held to `definition`; `None` when it has no such file.
 pub(crate) fn listed(
@@ -94,7 +80,8 @@ pub(crate) fn listed(
         Some(Value::Object(entries)) => std::mem::take(entries),
         Some(_) | None => Map::new(),
     };
-    held(check, definition, &Value::Object(fields), &file)?;
+    held(check, definition, &Value::Object(fields))
+        .map_err(|why| format!("{file} is not valid: {why}"))?;
     Ok(Some(entries))
 }
 
@@ -119,7 +106,7 @@ pub(crate) fn read(
         return Err(why);
     }
     let value = Value::Object(fields);
-    held(check, &MANIFEST, &value, "plugin.json")?;
+    held(check, &MANIFEST, &value).map_err(|why| format!("plugin.json is not valid: {why}"))?;
     value["name"]
         .as_str()
         .map(str::to_string)

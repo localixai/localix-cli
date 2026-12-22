@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::shell::process::{self, Job, Quiet};
+use crate::shell::process::{self, Job};
 use crate::shell::sandbox::Scope;
 use crate::testing::Scratch;
 use crate::workspace::Workspace;
@@ -17,7 +17,6 @@ fn started(dir: &Scratch, command: &str) -> Running {
         scope: Scope::Open,
         workspace: &workspace,
     };
-    let _ = Quiet::On;
     process::start(&job).unwrap()
 }
 

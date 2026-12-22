@@ -23,6 +23,12 @@ A release is a pushed tag `vX.Y.Z`; CI builds and publishes the rest.
 A version with a suffix (`v1.0.0-rc.1`) is published as a prerelease, which `install.sh`'s
 "latest" skips.
 
+After the release is published, bring the `localix-cli` entry of
+`localixd/crates/registry/data/extra.json` in
+[localix-code](https://github.com/localixai/localix-code) to it: the version, the archives'
+addresses and their digests from `SHA256SUMS`. People who add llx from localixd get it with
+localixd's next release.
+
 ## What CI does
 
 `.github/workflows/release.yml`, on the tag:

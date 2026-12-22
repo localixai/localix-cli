@@ -106,7 +106,7 @@ impl Renderer<'_> {
     /// list of them when it does not.
     pub(super) fn stats(&mut self, node: Node<'_>) {
         let Some(list) = node.first() else { return };
-        let figures: Option<Vec<Figure>> = list.children().map(figure).collect();
+        let figures: Option<Vec<Figure>> = list.children().map(|item| self.figure(item)).collect();
         let Some(figures) = figures else {
             return self.marked(node, "• ", style::dim());
         };
@@ -195,7 +195,7 @@ impl Renderer<'_> {
         let Some(link) = link else {
             return self.blocks(item, Under::Item);
         };
-        let mut lines = inline::Lines::new();
+        let mut lines = self.lines_from(Some(link));
         let underlined = Style::new().add_modifier(Modifier::UNDERLINED);
         inline::each(link.children(), underlined, &mut lines);
         let name: String = lines.concat().iter().map(|span| &*span.content).collect();
@@ -214,6 +214,25 @@ impl Renderer<'_> {
             self.put(&Line::from(Span::styled(address, style::dim())));
         }
     }
+
+    /// An item as a figure, when it is one paragraph: its bold lead the number, the rest what it
+    /// counts; with no lead, all of it the number.
+    fn figure(&self, item: Node<'_>) -> Option<Figure> {
+        let text = only_text(item)?;
+        let Some(lead) = inline::lead(text) else {
+            return Some((inline::line(text, self.lines(text)), Line::default()));
+        };
+        let mut value = self.lines(lead.title);
+        inline::one(lead.title, Style::new(), &mut value);
+        let mut label = self.lines_from(lead.title.next());
+        if let Some(when) = lead.meta {
+            inline::one(when, style::dim(), &mut label);
+            inline::push(&mut label, " ", style::dim());
+        }
+        inline::push(&mut label, lead.text, style::dim());
+        inline::each(inline::from(lead.rest), style::dim(), &mut label);
+        Some((inline::trimmed(&value), inline::trimmed(&label)))
+    }
 }
 
 /// A figure: its number, and under it what it counts.
@@ -221,22 +240,3 @@ type Figure = (Line<'static>, Line<'static>);
 
 /// The columns between two figures.
 const FIGURE_GAP: usize = 3;
-
-/// An item as a figure, when it is one paragraph: its bold lead the number, the rest what it
-/// counts; with no lead, all of it the number.
-fn figure(item: Node<'_>) -> Option<Figure> {
-    let text = only_text(item)?;
-    let Some(lead) = inline::lead(text) else {
-        return Some((inline::line(text), Line::default()));
-    };
-    let mut value = inline::Lines::new();
-    inline::one(lead.title, Style::new(), &mut value);
-    let mut label = inline::Lines::new();
-    if let Some(when) = lead.meta {
-        inline::one(when, style::dim(), &mut label);
-        inline::push(&mut label, " ", style::dim());
-    }
-    inline::push(&mut label, lead.text, style::dim());
-    inline::each(inline::from(lead.rest), style::dim(), &mut label);
-    Some((inline::trimmed(&value), inline::trimmed(&label)))
-}

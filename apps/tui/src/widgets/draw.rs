@@ -195,6 +195,7 @@ fn row(node: Node<'_>, width: usize, w: &mut Widgets) -> Rows {
     let justify = shown(w, node, "justify");
     let pressed = |kid: &parts::Part<'_>| matches!(kid, parts::Part::Block(n) if matches!(n.name(), "button" | "badge"));
     if justify.is_some() || kids.iter().all(pressed) {
+        let before = (w.drawing.len(), w.at.submits.len());
         let cells: Vec<Rows> = kids
             .iter()
             .map(|kid| parts::one(w, kid, width))
@@ -216,6 +217,9 @@ fn row(node: Node<'_>, width: usize, w: &mut Widgets) -> Rows {
             };
             return led(besides(&cells, &widths, gap), lead);
         }
+        // Drawn only to be measured: the controls and the forms that count are those drawn below.
+        w.drawing.truncate(before.0);
+        w.at.submits.truncate(before.1);
     }
     let Some(each) = columns(kids.len(), width, 3, 12) else {
         return parts::stacked(w, node, width);

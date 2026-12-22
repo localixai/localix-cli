@@ -20,10 +20,6 @@ pub(crate) struct Lines {
 }
 
 impl Lines {
-    pub(crate) fn new() -> Self {
-        Self::valued(vec![])
-    }
-
     pub(crate) fn valued(values: Vec<String>) -> Self {
         Self {
             rows: vec![vec![]],
@@ -177,9 +173,8 @@ pub(super) fn alone(paragraph: Node<'_>, kind: Kind) -> Option<Node<'_>> {
     inlines.next().is_none().then_some(only)
 }
 
-/// A node's text as one line.
-pub(super) fn line(node: Node<'_>) -> Line<'static> {
-    let mut lines = Lines::new();
+/// A node's text as one line, written into `lines`, which are the node's own.
+pub(super) fn line(node: Node<'_>, mut lines: Lines) -> Line<'static> {
     spans(node, Style::new(), &mut lines);
     Line::from(lines.concat())
 }

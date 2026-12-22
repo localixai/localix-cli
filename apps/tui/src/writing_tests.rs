@@ -369,3 +369,30 @@ fn a_transcript_keeps_no_rows_it_can_draw_again() {
     }
     assert_eq!(again, printed);
 }
+
+#[test]
+fn a_reply_asked_again_is_shown_at_a_pace_as_the_first_was() {
+    // The bug: after a host's failure the second try's words jumped in as the network handed them.
+    let words: Vec<String> = (1..=40).map(|n| format!("word{n}")).collect();
+    let words = words.join(" ");
+    let first_frame = |events: &[Event]| {
+        let mut app = app();
+        let mut term = Term::new(&app);
+        let mut now = Instant::now();
+        for event in events {
+            now += Duration::from_millis(500);
+            app.event(event.clone(), now);
+            term.draw(&mut app, now);
+        }
+        term.contents()
+    };
+    let task = Event::TaskStarted("explain".into());
+    let first = first_frame(&[task.clone(), more(&words)]);
+    assert!(
+        first.contains("word1 ") && !first.contains("word40"),
+        "{first}"
+    );
+    let again = Event::Writing(Writing::Again);
+    let second = first_frame(&[task, more("Draft"), again, more(&words)]);
+    assert_eq!(second, first);
+}

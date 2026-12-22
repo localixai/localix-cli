@@ -53,7 +53,12 @@ impl Renderer<'_> {
 
     /// The lines a paragraph's inlines are written into, with the text of each `{value}` in it.
     pub(super) fn lines(&self, node: Node<'_>) -> Lines {
-        Lines::valued(values(node.children(), self.widgets))
+        self.lines_from(node.first())
+    }
+
+    /// The same, for `node` and the inlines after it.
+    pub(super) fn lines_from(&self, node: Option<Node<'_>>) -> Lines {
+        Lines::valued(values(inline::from(node), self.widgets))
     }
 }
 

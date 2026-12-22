@@ -79,11 +79,14 @@ impl Answer {
         self.changed = true;
     }
 
-    /// Its words are void: the request is asked again. Whether some were printed already, which
-    /// the scrollback keeps.
+    /// Its words are void: the request is asked again, and what comes is shown as they were, at a
+    /// pace or not. Whether some were printed already, which the scrollback keeps.
     pub(crate) fn again(&mut self) -> bool {
         let printed = self.printed > 0;
-        *self = Self::default();
+        *self = match self.pace {
+            Some(_) => Self::paced(),
+            None => Self::default(),
+        };
         printed
     }
 

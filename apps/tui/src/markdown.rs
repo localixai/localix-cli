@@ -341,7 +341,9 @@ impl Renderer<'_> {
     fn table(&mut self, node: Node<'_>) {
         let mut table = table::Table::new(node.aligns().to_vec());
         for row in node.children() {
-            let cells = row.children().map(inline::line);
+            let cells = row
+                .children()
+                .map(|cell| inline::line(cell, self.lines(cell)));
             table.rows.push(cells.collect());
         }
         let (first, rest) = self.edges();

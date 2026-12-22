@@ -11,7 +11,7 @@ use ratatui::text::{Line, Span};
 use super::layout::{Rows, air};
 use super::{Control, Key, Widgets, draw, parts};
 use crate::style;
-use crate::wrap::wrap;
+use crate::wrap::{line_width, wrap};
 
 /// What the keyboard is on: in the focus colour, marked so a tall answer can be shown around it.
 pub(super) fn focus() -> Style {
@@ -157,6 +157,17 @@ pub(super) fn slider(w: &mut Widgets, node: Node<'_>, width: usize) -> Rows {
     ]
 }
 
+/// The row of `rows`, `text` wrapped to `room`, where the next letter goes: the last, with the
+/// spaces typed at its end, which a wrap leaves out; or one more, where that row is full.
+fn typed_to(rows: &mut Rows, text: &str, room: usize) -> usize {
+    let spaces = text.len() - text.trim_end_matches(' ').len();
+    match rows.last_mut() {
+        Some(last) if line_width(last) + spaces < room => last.spans.push(air(spaces)),
+        Some(_) | None => rows.push(Line::default()),
+    }
+    rows.len() - 1
+}
+
 /// A field: a prompt and what is typed after it, as a terminal asks; the hint is dim.
 pub(super) fn field(w: &mut Widgets, node: Node<'_>, width: usize, lines: bool) -> Rows {
     let name = draw::bound(w, node);
@@ -185,16 +196,17 @@ pub(super) fn field(w: &mut Widgets, node: Node<'_>, width: usize, lines: bool) 
         || text.split('\n').map(str::to_owned).collect(),
         |h| vec![h],
     );
+    let room = width.saturating_sub(2).max(1);
     let mut rows: Rows = vec![];
     for part in &parts {
         let line = Line::from(Span::styled(part.clone(), look));
-        rows.extend(wrap(
-            &line,
-            width.saturating_sub(2).max(1),
-            &Line::default(),
-            &Line::default(),
-        ));
+        rows.extend(wrap(&line, room, &Line::default(), &Line::default()));
     }
+    let cursor_row = match text.is_empty() {
+        true => 0,
+        false if focused => typed_to(&mut rows, &text, room),
+        false => rows.len(),
+    };
     let tall = if lines {
         draw::cells(draw::number(w, node, "rows", 2.0).clamp(1.0, 8.0))
     } else {
@@ -207,7 +219,6 @@ pub(super) fn field(w: &mut Widgets, node: Node<'_>, width: usize, lines: bool) 
         .map(|label| Line::from(Span::styled(label, style::dim())))
         .into_iter()
         .collect();
-    let cursor_row = if text.is_empty() { 0 } else { parts.len() - 1 };
     for (index, row) in rows.into_iter().enumerate() {
         let prompt = match (index, focused) {
             (0, true) => Span::styled("› ", focus().add_modifier(Modifier::BOLD)),

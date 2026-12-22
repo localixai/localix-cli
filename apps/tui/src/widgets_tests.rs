@@ -278,3 +278,116 @@ fn each_form_is_sent_by_its_own_submit() {
     });
     assert_eq!(sent.collect::<Vec<_>>(), ["second", "first"]);
 }
+
+/// What stands on the plate of the button under the keyboard, when one drawn is.
+fn pressed_next(text: &str, width: usize, w: &mut Widgets) -> String {
+    let rows = markdown::drawn(text, width, w).rows;
+    let plate = rows.iter().flat_map(|row| &row.spans).filter(|span| {
+        let look = span.style.add_modifier;
+        look.contains(ratatui::style::Modifier::REVERSED)
+    });
+    let words: String = plate.map(|span| span.content.as_ref()).collect();
+    words.trim().to_owned()
+}
+
+#[test]
+fn tab_walks_each_button_once_where_a_row_of_them_goes_one_under_another() {
+    // The bug: the row was drawn once to be measured and again under itself, both counted, so the
+    // first presses of Tab went over buttons no one saw.
+    let text = "<row>\n<button send=\"one\">Deploy it now</button>\n\
+        <button send=\"two\">Run the tests</button>\n\
+        <button send=\"three\">Show the plan</button>\n</row>\n";
+    for width in [80, 45, 24] {
+        let mut w = Widgets::default();
+        drawn(text, width, &mut w);
+        w.enter();
+        for words in ["Deploy it now", "Run the tests", "Show the plan"] {
+            // In columns narrower than its words, a button shows how they begin.
+            let next = pressed_next(text, width, &mut w);
+            assert!(
+                !next.is_empty() && words.starts_with(&next),
+                "{next} at {width}"
+            );
+            w.walk(true);
+        }
+        assert!(!w.focused(), "Tab past the last leaves the answer: {width}");
+    }
+}
+
+#[test]
+fn a_form_in_a_row_too_wide_is_the_one_its_submit_sends() {
+    let text = "<row justify=\"between\">\n<form onsubmit={send(`first`)}>\n\
+        <input bind=\"name\" placeholder=\"Your whole name\" />\n<button submit>Send</button>\n\
+        </form>\n<button send=\"other\">Do another thing</button>\n</row>\n";
+    let mut w = Widgets::default();
+    drawn(text, 30, &mut w);
+    w.enter();
+    assert!(w.walk(true) && w.key(Key::Enter));
+    assert!(matches!(w.effects().as_slice(), [Effect::Send { text, .. }] if text == "first"));
+    // Wider, the row fits and is drawn once: the form sent is the same one, and takes no keys.
+    drawn(text, 90, &mut w);
+    w.enter();
+    assert_eq!(pressed_next(text, 90, &mut w), "Do another thing");
+}
+
+/// The rows of `text` at `width`, the cursor of the field under the keyboard drawn as `_`.
+fn with_cursor(text: &str, width: usize, w: &mut Widgets) -> Vec<String> {
+    let rows = markdown::drawn(text, width, w).rows;
+    let shown = |span: &ratatui::text::Span<'_>| {
+        let look = span.style.add_modifier;
+        match look.contains(ratatui::style::Modifier::REVERSED) {
+            true => "_".to_owned(),
+            false => span.content.to_string(),
+        }
+    };
+    rows.iter()
+        .map(|row| row.spans.iter().map(shown).collect())
+        .collect()
+}
+
+#[test]
+fn a_fields_cursor_stands_where_the_next_letter_goes() {
+    let field = "<state said=\"\" />\n\n<textarea bind=\"said\" rows=3 />\n";
+    let typed = |words: &str| {
+        let mut w = Widgets::default();
+        drawn(field, 14, &mut w);
+        w.enter();
+        for c in words.chars() {
+            let key = match c {
+                ' ' => Key::Space,
+                '\n' => Key::Enter,
+                c => Key::Text(c),
+            };
+            assert!(w.key(key));
+            drawn(field, 14, &mut w);
+        }
+        with_cursor(field, 14, &mut w)
+    };
+    assert_eq!(typed("one"), ["› one_", "  ", "  "]);
+    // Past the width it goes on under itself, and the cursor with it.
+    assert_eq!(typed("one two three"), ["› one two", "  three_", "  "]);
+    // A space typed moves it, and a line's end.
+    assert_eq!(typed("one "), ["› one _", "  ", "  "]);
+    assert_eq!(typed("one two three "), ["› one two", "  three _", "  "]);
+    assert_eq!(typed("one\n"), ["› one", "  _", "  "]);
+    // A row filled to its end: the next letter goes under it, where the cursor waits.
+    assert_eq!(typed("abcdefghijkl"), ["› abcdefghijkl", "  _", "  "]);
+}
+
+#[test]
+fn a_value_is_written_in_a_cards_table_figures_and_sources_as_in_its_sentences() {
+    let card = |held: &str| {
+        let text = format!("<state n={{3}} place=\"bay 7\" />\n\n<card>\n\n{held}\n</card>\n");
+        drawn(&text, 60, &mut Widgets::default())
+    };
+    let table = card("| What | Count |\n| --- | --- |\n| Pods | {n} of {n * 2} |\n");
+    assert!(has(&table, "│ Pods │ 3 of 6 │"), "{table:#?}");
+    let figures = card("> [!STATS]\n> - **{n}x** faster in {place}\n> - **{n * 3}** pods\n");
+    assert!(has(&figures, "3x                9"), "{figures:#?}");
+    assert!(has(&figures, "faster in bay 7   pods"), "{figures:#?}");
+    // A figure with no number set apart is all number.
+    let alone = card("> [!STATS]\n> - {n} pods\n");
+    assert!(has(&alone, "3 pods"), "{alone:#?}");
+    let sources = card("> [!SOURCES]\n> 1. [Report {n}](https://a.example/r) — kept in {place}\n");
+    assert!(has(&sources, "Report 3 — kept in bay 7"), "{sources:#?}");
+}

@@ -7,12 +7,11 @@
 
 use std::collections::BTreeMap;
 
-use protocol::{Asked, Event};
+use protocol::{Asked, Event, Reply};
 use serde_json::{Value, json};
 
 use super::events::{kind, tool_result};
-use super::interaction;
-use super::rpc::{self, Error};
+use super::rpc::Error;
 use super::session::Call;
 use super::wire::Version;
 use super::{Connection, Served, prompt};
@@ -221,19 +220,15 @@ impl Connection {
             return Ok(false);
         }
         crate::interrupt::stop(id);
-        let asked: Vec<u64> = (self.pending.iter())
-            .filter_map(|(ui, pending)| (pending.session == id).then_some(*ui))
+        let cancelled = json!({"outcome":{"outcome":"cancelled"}});
+        let asked: Vec<(u64, Reply)> = (self.pending.iter())
+            .filter(|(_, pending)| pending.session == id)
+            .map(|(ui, pending)| (*ui, pending.answer(&cancelled)))
             .collect();
-        for ui in asked {
-            if let Some(pending) = self.pending.remove(&ui) {
-                let withdrawn = json!({"requestId":interaction::wire_id(ui)});
-                self.pipe
-                    .write(&rpc::notice("$/cancel_request", &withdrawn))?;
-                let cancelled = json!({"outcome":{"outcome":"cancelled"}});
-                self.peer.replied(ui, pending.answer(&cancelled));
-            }
+        for (ui, no) in asked {
+            self.withdraw(ui)?;
+            self.peer.replied(ui, no);
         }
-        self.child_waiting(id, false)?;
         Ok(true)
     }
 

@@ -222,7 +222,8 @@ impl Connection {
         Ok(())
     }
 
-    fn withdraw(&mut self, id: u64) -> Served {
+    /// Question `id` taken back from the client, with the call made up for it.
+    pub(super) fn withdraw(&mut self, id: u64) -> Served {
         if let Some(pending) = self.pending.remove(&id) {
             self.pipe.write(&rpc::notice(
                 "$/cancel_request",

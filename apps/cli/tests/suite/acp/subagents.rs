@@ -206,6 +206,47 @@ fn cancelling_a_child_stops_its_work_and_withdraws_its_question() {
 }
 
 #[test]
+fn a_cancelled_childs_approval_does_not_stay_pending_in_a_v1_client() {
+    // v1 has a permission name a tool call, so an agent's approval comes with one of its own.
+    let home = Home::new();
+    let model = Model::start(vec![
+        spawn(),
+        Reply::only_for(
+            CHILD,
+            Reply::call(
+                "bash",
+                json!({"command":"touch must-not-run","escalate":true}),
+            ),
+        ),
+    ]);
+    let mut agent = Client::start(&home, &model);
+    let shows = json!({"protocolVersion":1,"clientCapabilities":{"subagents":{}}});
+    agent.call(1, "initialize", shows);
+    agent.response(1);
+    let parent = create(&mut agent, &home);
+    agent.call(3, "session/prompt", prompt(&parent, "Start scout.", "a"));
+    let seen = until(&agent, |m| m["method"] == "session/request_permission");
+    let asked = seen.last().unwrap()["params"].clone();
+    let (child, call) = (&asked["sessionId"], &asked["toolCall"]["toolCallId"]);
+    assert_ne!(*child, json!(parent), "the child asks");
+    agent.send(&json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":child}}));
+    let seen = until(&agent, |m| {
+        m["params"]["update"]["sessionUpdate"] == "subagent_update"
+            && m["params"]["update"]["state"]["state"] == "idle"
+    });
+    let told = updates(&seen, child.as_str().unwrap(), "tool_call_update");
+    let ended = told.iter().find(|update| update["toolCallId"] == *call);
+    assert_eq!(
+        ended.map(|update| &update["status"]),
+        Some(&json!("failed")),
+        "{seen:?}"
+    );
+    assert!(!home.path().join("must-not-run").exists());
+    agent.close(&parent);
+    agent.finish();
+}
+
+#[test]
 fn a_v1_client_that_shows_no_children_sees_none() {
     let home = Home::new();
     let model = Model::start(vec![

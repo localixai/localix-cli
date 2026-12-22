@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use contracts::catalog::{Effort, ModelEntry};
+use contracts::catalog::{Effort, ModelEntry, Selection};
 use serde_json::{Value, json};
 
 use super::rpc::{self, Error};
@@ -264,7 +264,9 @@ fn model(current: &Choice, value: &str) -> rpc::Result<Choice> {
 /// The choice at level `value`: `auto`, or one the model takes.
 fn level(current: &Choice, value: &str) -> rpc::Result<Choice> {
     if value == AUTO {
+        // The level set before is let go, so the model thinks at its own until one is picked.
         return Ok(Choice {
+            selection: Selection::new(current.selection.model().clone()),
             level: Level::Auto,
             ..current.clone()
         });

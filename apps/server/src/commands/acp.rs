@@ -44,9 +44,10 @@ pub(super) fn run(options: RunOptions) -> Result<i32, Failure> {
         || options.json
         || options.schema.is_some()
         || options.output_last_message.is_some()
+        || options.atif.is_some()
         || !options.images.is_empty()
     {
-        return Err(Failure::Usage("llx acp receives its working directory and attachments from the client; -C, --image, --json, --schema and -o do not apply".into()));
+        return Err(Failure::Usage("llx acp receives its working directory and attachments from the client; -C, --image, --json, --schema, -o and --atif do not apply".into()));
     }
     let rules = crate::rules::Rules::new(&options.allow, &options.deny).map_err(Failure::Usage)?;
     let modes = Modes::load()?.with(&rules);

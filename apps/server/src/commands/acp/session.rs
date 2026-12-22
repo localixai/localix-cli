@@ -123,7 +123,7 @@ impl Lane {
             schema: None,
             mode,
             modes: modes.clone(),
-            terminal: false,
+            terminal: true,
             asks: form,
             history,
             session,

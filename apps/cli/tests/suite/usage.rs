@@ -169,3 +169,22 @@ fn what_is_refused_points_to_the_command_that_would_do_it() {
         assert!(stderr.contains(said), "{args:?}: {stderr}");
     }
 }
+
+#[test]
+fn an_option_that_answers_one_task_is_refused_by_the_editors_server() {
+    // Each session of a connection would write over the one FILE.
+    let home = Home::new();
+    let file = home.path().join("one.txt").display().to_string();
+    let cases: [&[&str]; 4] = [
+        &["--atif", &file],
+        &["-o", &file],
+        &["--json"],
+        &["--schema", "{}"],
+    ];
+    for options in cases {
+        let out = output(&mut home.llx(&[&["acp"], options].concat()));
+        let stderr = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(3), "{options:?}: {stderr}");
+        assert!(stderr.contains(options[0]), "{options:?}: {stderr}");
+    }
+}

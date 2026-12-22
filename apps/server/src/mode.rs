@@ -123,7 +123,7 @@ const SANDBOXED: &str = "the mode is read-only: nothing runs outside its sandbox
 const NO_ANSWER: &str = "no answer came from the terminal";
 
 /// The mode as the agent's context states it, its rules the command line's too (`Modes::with`).
-/// `terminal`: someone can approve at the terminal. `asks`: the `ask` tool is offered.
+/// `terminal`: someone can approve, at a terminal or in an editor. `asks`: the `ask` tool is offered.
 pub(crate) fn describe(mode: &Mode, terminal: bool, asks: bool) -> String {
     let mut text = format!("{}: {}", mode.name(), mode.hint());
     let rules = mode.rules();

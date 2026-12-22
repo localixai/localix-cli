@@ -160,6 +160,77 @@ fn the_model_and_its_level_apply_from_the_next_task_and_bad_values_are_refused()
 }
 
 #[test]
+fn a_mode_switched_in_an_editor_is_told_as_one_the_person_can_approve_in() {
+    // The gate asks the editor, so neither the session nor an agent it starts after the switch may
+    // read that no one is there to approve.
+    let home = Home::new();
+    let model = Model::start(vec![
+        Reply::done("Planned."),
+        Reply::call(
+            "agents",
+            json!({"action":"spawn","task":"Check the build.","name":"scout"}),
+        ),
+        Reply::only_for("You are `scout`", Reply::done("It builds.")),
+    ]);
+    let mut agent = Client::with_args(&home, &model, &["--mode", "plan"]);
+    agent.initialize(1);
+    let (session, _) = create(&mut agent, &home);
+    agent.call(3, "session/prompt", prompt(&session, "Plan it.", "a"));
+    agent.response(3);
+    let set = json!({"sessionId":session,"modeId":"default"});
+    agent.call(4, "session/set_mode", set);
+    assert_eq!(agent.response(4)["result"], json!({}));
+    agent.call(5, "session/prompt", prompt(&session, "Do it.", "b"));
+    agent.response(5);
+    agent.close(&session);
+    agent.finish();
+    let asked: Vec<String> = (model.requests().iter()).map(Value::to_string).collect();
+    let told = |request: &String| {
+        let (_, note) = request.split_once(r"<mode_change>\n")?;
+        Some(note.split_once("</mode_change>")?.0.to_string())
+    };
+    let of = |child: bool| {
+        (asked.iter())
+            .filter(|request| request.contains("You are `scout`") == child)
+            .find_map(told)
+            .expect("told of the mode")
+    };
+    for note in [of(false), of(true)] {
+        assert!(note.contains("is asked of the person"), "{note}");
+        assert!(!note.contains("no one is at"), "{note}");
+    }
+}
+
+#[test]
+fn auto_after_a_fixed_level_thinks_as_a_session_that_never_had_one() {
+    let home = Home::new();
+    let model = Model::start(vec![]);
+    let mut agent = Client::start(&home, &model);
+    agent.initialize(1);
+    let (session, created) = create(&mut agent, &home);
+    let level = option(&created["configOptions"], "thought_level");
+    assert_eq!(level["currentValue"], "auto");
+    for (n, value) in ["auto", "high", "auto"].into_iter().enumerate() {
+        let id = 10 + 2 * n as u64;
+        let set = json!({"sessionId":session,"configId":"thought_level","value":value});
+        agent.call(id, "session/set_config_option", set);
+        let options = agent.response(id)["result"]["configOptions"].clone();
+        assert_eq!(option(&options, "thought_level")["currentValue"], value);
+        agent.call(id + 1, "session/prompt", prompt(&session, "Go.", value));
+        agent.response(id + 1);
+    }
+    agent.close(&session);
+    agent.finish();
+    let asked = model.requests();
+    let thought: Vec<&Value> = asked.iter().map(|request| &request["reasoning"]).collect();
+    assert_ne!(
+        thought[0], thought[1],
+        "high is not the default: {thought:?}"
+    );
+    assert_eq!(thought[0], thought[2], "{thought:?}");
+}
+
+#[test]
 fn a_host_the_settings_name_is_offered_with_the_models_it_runs() {
     // ACP's config options (acp-tck ACP-CONFIG-001, ACP-SCHEMA-001): a select's current value is
     // one of its options, and v2's schema wants a select to offer some. A host the settings name

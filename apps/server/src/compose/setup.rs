@@ -31,7 +31,7 @@ pub(crate) struct Setup {
     pub mode: Mode,
     /// Every mode a session can switch to, the command line's rules joined to each.
     pub modes: Modes,
-    /// Whether there is a terminal to ask the person on.
+    /// Whether someone can approve: at a terminal, or in the editor a lane's `ui` asks.
     pub terminal: bool,
     /// Whether `ask` is offered: in a session, not in `exec`, where one task runs unattended.
     pub asks: bool,

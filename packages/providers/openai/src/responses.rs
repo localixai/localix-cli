@@ -136,15 +136,15 @@ impl ChatModel {
         }
     }
 
-    /// What a refusal comes to: a key's as any host's ([`refused`]); with a sign-in a 429 is the
-    /// plan's usage limit, hours away, not worth a second try.
+    /// What a refusal comes to: a key's as any host's ([`refused`], and a 401 the key itself
+    /// refused); with a sign-in a 429 is the plan's usage limit, hours away, not worth a second try.
     fn refused(&self, reply: &Reply) -> Attempt<Completion, ChatError> {
         let (status, message) = (reply.status, rejected(&reply.body));
         let keyed = matches!(self.access, Access::Key(_));
-        let limit = !keyed && status == 429;
-        let worth = match limit {
-            true => Attempt::Done(Err(ApiError::Http(status, message))),
-            false => refused(status, message, after(reply.header("retry-after"))),
+        let worth = match (keyed, status) {
+            (true, 401) => Attempt::Done(Err(ApiError::Auth(message))),
+            (false, 429) => Attempt::Done(Err(ApiError::Http(status, message))),
+            _ => refused(status, message, after(reply.header("retry-after"))),
         };
         worth.map_err(|error| {
             if error.too_long() {

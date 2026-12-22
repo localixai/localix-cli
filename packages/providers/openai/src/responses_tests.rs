@@ -423,6 +423,28 @@ fn with_a_key_a_status_a_wait_may_mend_names_openai_once_the_tries_run_out() {
 }
 
 #[test]
+fn a_refused_key_says_what_to_do_as_on_any_host() {
+    let body = json!({"error": {"message": "Incorrect API key provided"}}).to_string();
+    let http = Arc::new(Scripted::new(vec![(401, body)]));
+    let model = ChatModel::keyed(
+        Box::new(Shared(Arc::clone(&http))),
+        APP,
+        "sk-key".into(),
+        "https://api.openai.com/v1/",
+        Selection::new(entry("gpt-6-sol")),
+        Texts::Functions,
+    );
+    let conversation = conversation();
+    let error = (model.complete(asking(&conversation, Calling::Any))).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "OpenAI refused the key: Incorrect API key provided; type /login, or check the key's \
+         variable"
+    );
+    assert_eq!(http.sent().len(), 1, "no second try mends a key");
+}
+
+#[test]
 fn an_empty_account_is_said_at_once_and_a_rate_limits_own_wait_is_kept() {
     let empty = json!({"error": {
         "message": "You exceeded your current quota, please check your plan and billing details.",

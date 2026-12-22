@@ -58,6 +58,9 @@
   another, and one longer than the terminal or its card goes on in the next row.
 - **A tab in what a command printed, in a patch or in `/diff` is drawn as air**, to the next fourth
   column, as in an answer's code. `make`, `go test` and code indented with tabs were full of `\t`.
+- **What a command printed keeps its spaces when it is opened.** With Ctrl+O, and in a background
+  command's view, its rows were wrapped as prose, so `ls -l` lost its columns and code its indents.
+  A row longer than the terminal goes on in the next one.
 
 ## 0.14.0
 

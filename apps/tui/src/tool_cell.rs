@@ -23,7 +23,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
 use super::style;
-use super::wrap::{cut, untabbed, wrap};
+use super::wrap::{cut, hard, untabbed, width as columns, wrap};
 use crate::printable::{printable, typed};
 
 mod edit_diff;
@@ -39,7 +39,7 @@ pub(crate) enum Fold {
     Cut,
     /// The same, with the key that opens the rest.
     Folded,
-    /// All of it, each row wrapped.
+    /// All of it, a row wider than the screen going on in the next.
     Open,
 }
 
@@ -164,28 +164,41 @@ pub(crate) fn body(name: &str, outcome: &Outcome, width: usize, fold: Fold) -> V
         Outcome::Done { shown, .. } if matches!(name, "agents" | "jobs") && !shown.is_empty() => {
             rows(shown.lines()).collect()
         }
+        // What a command printed is aligned by its columns, not its words: a row too wide is broken
+        // where it ends.
+        Outcome::Done { report, .. } if name == "bash" && fold == Fold::Open => {
+            let broken = |(text, look): (String, Style)| {
+                let rows = hard(&text, width.saturating_sub(4));
+                rows.into_iter().map(move |row| (row, look))
+            };
+            (output_rows(name, report).into_iter())
+                .flat_map(broken)
+                .collect()
+        }
         Outcome::Done { report, .. } => output_rows(name, report),
     };
     rows_block(rows, width, fold)
 }
 
-/// `rows` under the call's rule: shortened, each cut to `width`, or all of them, wrapped.
+/// `rows` under the call's rule: shortened, each cut to `width`, or all of them, one too wide
+/// wrapped by its words.
 fn rows_block(rows: Vec<(String, Style)>, width: usize, fold: Fold) -> Vec<Line<'static>> {
     let mut out = vec![];
+    let room = width.saturating_sub(4).max(1);
     let rows = match fold {
         Fold::Open => rows,
         Fold::Cut | Fold::Folded => shorten(rows, fold),
     };
     for (at, (text, style)) in rows.into_iter().enumerate() {
         let prefix = if at == 0 { "  └ " } else { "    " };
-        if fold == Fold::Open {
+        if fold == Fold::Open && columns(&text) > room {
             let first = Line::from(Span::styled(prefix, style::dim()));
             let text = Line::from(Span::styled(text, style));
             out.extend(wrap(&text, width, &first, &Line::from("    ")));
             continue;
         }
-        // An output row is cut, not wrapped: a long log line is noise past the first row.
-        let text = cut(&text, width.saturating_sub(4).max(1));
+        // A folded row is cut, not wrapped: a long log line is noise past the first row.
+        let text = cut(&text, room);
         out.push(Line::from(vec![
             Span::styled(prefix, style::dim()),
             Span::styled(text, style),

@@ -14,7 +14,7 @@ use super::event::Out;
 use super::printable::printable;
 use super::style;
 use super::time::now_ms;
-use super::wrap::{cut, untabbed, wrap};
+use super::wrap::{cut, hard, untabbed};
 
 /// How often what it printed is asked for while it is open.
 const EVERY: Duration = Duration::from_secs(1);
@@ -157,20 +157,13 @@ pub(crate) fn render(app: &App, width: usize) -> Vec<Line<'static>> {
         Line::default(),
     ];
     // The end of it, as a terminal shows a command running: the window's height less the rest. A
-    // line takes a row at least, so no more lines than rows are worth wrapping.
+    // line takes a row at least, so no more lines than rows are worth breaking.
     let room = app.height.saturating_sub(10).max(3);
     let lines: Vec<&str> = watching.text.lines().collect();
     let last = lines.len().saturating_sub(room);
-    let indent = Line::default();
     let mut printed: Vec<Line<'static>> = (lines.get(last..).unwrap_or_default().iter())
-        .flat_map(|line| {
-            wrap(
-                &Line::from(printable(&untabbed(line))),
-                width,
-                &indent,
-                &indent,
-            )
-        })
+        .flat_map(|line| hard(&printable(&untabbed(line.trim_end())), width))
+        .map(Line::from)
         .collect();
     if printed.is_empty() {
         let none = if watching.asked.is_some() {

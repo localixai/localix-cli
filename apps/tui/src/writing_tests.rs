@@ -304,6 +304,40 @@ fn ctrl_o_opens_what_the_commands_printed_and_folds_it_again() {
 }
 
 #[test]
+fn what_a_command_printed_opens_with_its_spaces_and_columns() {
+    // The bug: opened, each row was wrapped by words, so it lost its indent and its columns.
+    let (mut app, now) = (app(), Instant::now());
+    let mut term = Term::new(&app);
+    let wide = format!("    let total = {};", "amount + ".repeat(8));
+    let report = format!(
+        "Exit code: 0\nWall time: 0.4 seconds\nOutput:\n\
+         drwxr-xr-x   3 me  staff    96 src\n-rw-r--r--   1 me  staff  1204 a.rs\n{wide}"
+    );
+    let ran = ran("ls -l");
+    app.event(Event::TaskStarted("look".into()), now);
+    app.event(call("c1", "bash", &ran), now);
+    app.event(result("c1", "bash", &ran, done(&report)), now);
+    app.input(ctrl('o'), now);
+    let screen = term.draw(&mut app, now);
+    // A row longer than the terminal is broken where it ends.
+    let rows: Vec<&str> = (screen.lines())
+        .skip_while(|row| !row.starts_with("  └ "))
+        .take(4)
+        .collect();
+    let (first, second) = wide.split_at(56);
+    assert_eq!(
+        rows,
+        [
+            "  └ drwxr-xr-x   3 me  staff    96 src",
+            "    -rw-r--r--   1 me  staff  1204 a.rs",
+            &format!("    {first}"),
+            &format!("    {second}"),
+        ],
+        "{screen}"
+    );
+}
+
+#[test]
 fn a_request_that_waits_to_be_asked_again_says_why_and_for_how_long() {
     let mut app = app();
     let mut term = Term::new(&app);

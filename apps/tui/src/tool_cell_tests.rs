@@ -439,3 +439,25 @@ fn a_tab_in_what_a_call_printed_or_changed_is_air_to_its_next_column() {
               1 +     return 1    // one
     ");
 }
+
+#[test]
+fn what_an_agent_said_opens_with_its_indents_and_wraps_by_words() {
+    let said_back = done(
+        "<agent_result agent=\"a1\">\n- src\n  - a.rs   the parser\n\
+         It reads the whole file before it says anything\n</agent_result>",
+    );
+    let lines = lines(
+        "agents",
+        &said("Asking", "Asked", "helper"),
+        &State::Done(&said_back),
+        32,
+        Fold::Open,
+    );
+    insta::assert_snapshot!(lines.iter().map(style::plain).collect::<Vec<_>>().join("\n"), @r"
+    • Asked helper
+      └ - src
+          - a.rs   the parser
+        It reads the whole file
+        before it says anything
+    ");
+}

@@ -59,7 +59,7 @@ fn enter_on_a_commands_row_shows_what_it_prints_as_it_prints() {
     let screen = term.draw(&mut app, now);
     assert!(screen.contains("$ nap · running · "), "{screen}");
     assert!(screen.contains("while :; do echo tick"), "{screen}");
-    assert!(screen.contains("tick\ntick\ncc a.c"), "{screen}");
+    assert!(screen.contains("tick\ntick\n    cc  a.c"), "{screen}");
     assert!(screen.ends_with("x stop · esc back"), "{screen}");
     assert!(!screen.contains("Type a task"), "{screen}");
     app.poll(now + std::time::Duration::from_secs(1));
@@ -70,6 +70,26 @@ fn enter_on_a_commands_row_shows_what_it_prints_as_it_prints() {
     press(&mut app, KeyCode::Esc, now);
     let screen = term.draw(&mut app, now);
     assert!(screen.contains("Type a task"), "{screen}");
+}
+
+#[test]
+fn what_a_command_prints_keeps_its_spaces_and_is_broken_where_the_row_ends() {
+    // The bug: each row was wrapped by words, so it lost its indent and its columns.
+    let now = Instant::now();
+    let mut app = with(shell(None), now);
+    let mut term = Term::new(&app);
+    press(&mut app, KeyCode::Down, now);
+    press(&mut app, KeyCode::Enter, now);
+    let wide = format!("    let total = {};", "amounts + ".repeat(8));
+    let (first, second) = wide.split_at(70);
+    let output = Event::JobOutput {
+        job: "job-1".into(),
+        text: format!("drwxr-xr-x   3 me  staff    96 src\n{wide}"),
+    };
+    app.frame(in_session("watch-lane", output), now);
+    let screen = term.draw(&mut app, now);
+    let printed = format!("drwxr-xr-x   3 me  staff    96 src\n{first}\n{second}\n");
+    assert!(screen.contains(&printed), "{screen}");
 }
 
 #[test]

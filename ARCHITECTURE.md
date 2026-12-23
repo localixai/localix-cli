@@ -416,7 +416,7 @@ cases cite the specification's sections.
 - **S4** _checked_: every crate takes the workspace's lints (`[lints] workspace = true`), and
   they are hard: denied, never turned off in `Cargo.toml`. An exception is an `expect` on the
   smallest item, with its `reason`, never an `allow`: an exception that no longer applies fails
-  the build. In working code they forbid:
+  the build. Their number only falls (S13). In working code they forbid:
   - a panic: `unwrap`, `expect`, `panic!`, `unreachable!`, `todo!`, `unimplemented!`, a string
     sliced inside a character, a number cut by `as` (R4);
   - output and exits outside their place: `print!`/`eprint!`, `dbg!`, `process::exit` (K6);
@@ -459,6 +459,12 @@ cases cite the specification's sections.
   `#[non_exhaustive]` enums, and says so in its `expect`.
 - **S11**: an `unsafe` block says why it is sound (`// SAFETY:`), one unsafe operation each
   (_checked_).
+- **S13** _checked_: inside a crate no new dependency closes a cycle between modules, a type has at
+  most 40 methods over all its `impl`s (past that it is split by what each part owns, not over more
+  files), and no lint is set aside anew. What the code does not meet yet is counted in
+  `apps/cli/tests/suite/repo/structure/baseline.toml`, which only shrinks: mend the code, then write
+  it anew with `cargo test -p localix-cli --test all repo::structure::record -- --ignored`. The files
+  under `structure/` are the lab's, the same in each of its Rust repositories.
 
 ## Adding things
 

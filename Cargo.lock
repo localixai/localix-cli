@@ -915,9 +915,12 @@ dependencies = [
  "flowschema",
  "insta",
  "libc",
+ "proc-macro2",
  "protocol",
+ "quote",
  "serde_json",
  "server",
+ "syn 3.0.10",
  "tui",
  "vt100",
 ]

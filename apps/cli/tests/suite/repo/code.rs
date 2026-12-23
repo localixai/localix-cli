@@ -169,61 +169,6 @@ fn every_build_unwinds_a_panic() {
     );
 }
 
-/// The lints allowed in working code (S4's exceptions), at most, and at least: a ratchet. Each
-/// `expect` is a rule set aside in one place for a reason; one more raises this number in the
-/// commit that adds it, where a review sees it, and one fewer lowers it, so the room a fix made
-/// is not taken again unseen.
-// 27: the MCP types flowapi prints for the whole schema, included in
-// `tools/src/mcp/spec.rs` under one `expect`, as llx builds a few of them and cannot reword the
-// generator's output.
-// 28 (CLI-027): the ACP types flowapi prints for the v1 and v2 schemas, included in
-// `packages/acp/src/lib.rs` under one `expect`, for the same reason.
-const ALLOWED: usize = 28;
-
-/// The lints `line` sets aside: an `allow` or `expect` attribute, or one inside a `cfg_attr`
-/// (after its condition, or on a line of its own), but not a method or a function of that name.
-fn set_aside(line: &str) -> usize {
-    (["allow(", "expect("].iter())
-        .map(|lint| {
-            (line.match_indices(lint))
-                .filter(|(at, _)| {
-                    let before = line[..*at].trim_end();
-                    before.is_empty() || before.ends_with(['[', ','])
-                })
-                .count()
-        })
-        .sum()
-}
-
-/// S4: the exceptions only fall. (Lines that are comments do not count; tests may allow freely.)
-#[test]
-fn the_lints_allowed_in_working_code_only_fall() {
-    let mut found = 0;
-    let mut by_file = vec![];
-    for path in working_sources() {
-        let text = std::fs::read_to_string(&path).unwrap();
-        let here: usize = (text.lines().map(str::trim_start))
-            .filter(|line| !line.starts_with("//"))
-            .map(set_aside)
-            .sum();
-        if here > 0 {
-            by_file.push(format!("  {here:>3}  {}", shown(&path)));
-        }
-        found += here;
-    }
-    assert!(
-        found <= ALLOWED,
-        "{found} lints allowed in working code, {ALLOWED} before: handle the case instead (S4), \
-         or raise ALLOWED in code.rs in this commit, with its reason\n{}",
-        by_file.join("\n")
-    );
-    assert!(
-        found >= ALLOWED,
-        "{found} lints allowed in working code, {ALLOWED} before: lower ALLOWED in code.rs to \
-         {found}, so the ratchet keeps what was paid"
-    );
-}
-
 /// S6: a file says what it is: every working file opens with its `//!`.
 #[test]
 fn every_working_file_says_what_it_is() {

@@ -42,7 +42,7 @@ export function Film({ src, label }: { src: string; label: string }) {
       term.open(node);
       const fit = () => {
         const size = (node.clientWidth - PADDING) / (cast.cols * CELL);
-        term.options.fontSize = Math.max(6, Math.min(24, Math.floor(size * 2) / 2));
+        term.options.fontSize = Math.max(9, Math.min(24, Math.floor(size * 2) / 2));
       };
       fit();
       const resized = new ResizeObserver(fit);
@@ -81,7 +81,9 @@ export function Film({ src, label }: { src: string; label: string }) {
 
   return (
     <>
-      <div ref={host} className="film" role="region" aria-label={label} />
+      <div className="film-room">
+        <div ref={host} className="film" role="region" aria-label={label} />
+      </div>
       <div className="demo-caption">
         <span className="film-chapters">
           {chapters.map((chapter, index) => (

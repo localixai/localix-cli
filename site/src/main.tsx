@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { startConsent } from './analytics/card';
 import { App } from './App';
+import { keepPageOpen } from './leave';
 import './styles/global.css';
 import './analytics/Consent.css';
 
@@ -20,3 +21,4 @@ if (container.hasChildNodes()) hydrateRoot(container, app);
 else createRoot(container).render(app);
 
 startConsent();
+keepPageOpen();

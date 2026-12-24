@@ -1,0 +1,86 @@
+/* The rest: a name and what it is for, a row each. */
+.more {
+  padding-top: clamp(5rem, 9vw, 8.5rem);
+}
+.more h2 {
+  margin: 0 0 1.25rem;
+  color: var(--muted);
+  font: 400 1rem / 1.5 var(--text);
+}
+.more ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.more li {
+  position: relative;
+  display: grid;
+  gap: 0.15rem 2rem;
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+}
+.more h3 {
+  margin: 0;
+  font: 500 1.0625rem / 1.5 var(--text);
+  transition: color 160ms ease;
+}
+.more p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+  text-wrap: pretty;
+  transition: color 160ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .more ul:hover h3 {
+    color: var(--muted);
+  }
+  .more li:hover h3,
+  .more li:hover p {
+    color: var(--white);
+  }
+}
+/* A narrow page: the window keeps its width and the phone stands over its foot, large enough to
+   be read as one. */
+@media (max-width: 47.99rem) {
+  .work-two .work-shot {
+    padding-bottom: 12%;
+  }
+  .work-two .work-shot > img:first-child {
+    width: 100%;
+    animation: none;
+  }
+  .work-shot > .work-beside {
+    top: auto;
+    right: 4%;
+    bottom: 0;
+    width: 32%;
+    transform: none;
+    animation-name: work-over;
+  }
+}
+@keyframes work-over {
+  from {
+    opacity: 0;
+    transform: translateY(3rem);
+  }
+}
+.more a::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+.more a:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+.more a:focus-visible::after {
+  outline: 2px solid var(--white);
+  outline-offset: 2px;
+}
+@media (min-width: 48rem) {
+  .more li {
+    grid-template-columns: minmax(12rem, 1fr) 3fr;
+    align-items: baseline;
+  }
+}

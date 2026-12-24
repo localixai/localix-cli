@@ -16,7 +16,7 @@ export function Footer() {
           <a className="foot-maker" href={MAKER.href}>
             {MAKER.label}
           </a>
-          llx is MIT-licensed and open source.
+          MIT-licensed
         </span>
         <nav aria-label="Footer">
           <a href={onSite(DOCS)}>Docs</a>
@@ -35,7 +35,6 @@ export function Footer() {
         </nav>
       </div>
       <div className="foot-eco">
-        <span className="foot-eco-label">Localix Lab</span>
         <nav aria-label="Localix Lab">
           {ECOSYSTEM.map((link) => (
             <a key={link.href} href={link.href} aria-current={clean(link.href) === here ? 'page' : undefined}>

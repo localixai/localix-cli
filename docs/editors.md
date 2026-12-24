@@ -1,7 +1,7 @@
 # Use llx in your editor
 
-Run the same Localix CLI agent in Zed, VS Code or any client that can start an Agent Client
-Protocol (ACP) agent. Zed and other ACP clients launch `llx acp` directly, with no daemon, port
+Run the same Localix CLI agent in Zed, VS Code, Neovim, Emacs or any client that can start an Agent
+Client Protocol (ACP) agent. Zed and other ACP clients launch `llx acp` directly, with no daemon, port
 or relay to set up; in VS Code, Localix Code starts it through localixd, which it installs
 itself.
 
@@ -66,6 +66,72 @@ chat for VS Code, Cursor and Windsurf. It runs agents through
    ![Localix CLI in the list of agents on this machine, with a button to remove it](assets/vscode-agent-added.png)
 
 The agent is kept in `~/.localixd/harnesses.toml`, and the trash button takes it out again.
+
+## Neovim
+
+Two plugins start llx from a few lines of your own config; neither needs a change in the plugin.
+Both were tried with llx 0.14.1 and Neovim 0.13.0.
+
+With [agentic.nvim](https://github.com/carlos-algms/agentic.nvim), add llx to `acp_providers`:
+
+```lua
+require("agentic").setup({
+  provider = "llx",
+  acp_providers = {
+    ["llx"] = { name = "Localix CLI", command = "llx", args = { "acp" } },
+  },
+})
+```
+
+With [CodeCompanion](https://github.com/olimorris/codecompanion.nvim), take a built-in ACP adapter
+that leaves sign-in to the agent (`goose` does) and give it llx's command:
+
+```lua
+require("codecompanion").setup({
+  adapters = {
+    acp = {
+      llx = function()
+        return require("codecompanion.adapters").extend("goose", {
+          name = "llx",
+          formatted_name = "Localix CLI",
+          commands = { default = { "llx", "acp" } },
+        })
+      end,
+    },
+  },
+  interactions = { chat = { adapter = "llx" } },
+})
+```
+
+Sign in with `llx` and `/login` in a terminal beforehand. A command that must leave the sandbox asks
+in the chat, with the plugin's own keys to allow or reject it.
+
+## Emacs
+
+[agent-shell](https://github.com/xenodium/agent-shell) takes an agent from your init file. Tried with
+llx 0.14.1 and Emacs 31.1:
+
+```elisp
+(require 'agent-shell)
+
+(defun my-llx-agent-config ()
+  (agent-shell-make-agent-config
+   :identifier 'llx
+   :mode-line-name "Localix CLI"
+   :buffer-name "Localix CLI"
+   :shell-prompt "llx> "
+   :shell-prompt-regexp "llx> "
+   :client-maker (lambda (buffer)
+                   (acp-make-client :command "llx"
+                                    :command-params '("acp")
+                                    :context-buffer buffer))))
+
+(add-to-list 'agent-shell-agent-configs #'my-llx-agent-config)
+```
+
+Sign in with `llx` and `/login` in a terminal beforehand, then run `M-x agent-shell` and pick
+**Localix CLI**. If Emacs was started from the Dock and does not find `llx`, put its absolute path in
+`:command`.
 
 ## Check the connection without an editor
 

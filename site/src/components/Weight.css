@@ -1,0 +1,109 @@
+/* The agents on one scale. */
+.weight {
+  padding-top: clamp(5rem, 9vw, 8.5rem);
+}
+.weight header {
+  display: grid;
+  gap: 1rem;
+}
+.weight h2 {
+  margin: 0;
+  font: 600 clamp(2rem, 1.3rem + 2.6vw, 3.5rem) / 1.04 var(--display);
+  letter-spacing: -0.04em;
+}
+.weight header p {
+  max-width: 28em;
+  margin: 0;
+  color: var(--soft);
+  font-size: var(--step-1);
+  line-height: 1.5;
+}
+.weight table {
+  width: 100%;
+  margin-top: clamp(1.75rem, 3.5vw, 3rem);
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.weight th,
+.weight td {
+  padding: 0.6rem 0;
+  color: var(--soft);
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+.weight thead th {
+  padding-bottom: 0.9rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.weight th:first-child {
+  width: 8.5rem;
+  text-align: left;
+}
+.weight td:nth-child(3),
+.weight td:nth-child(4),
+.weight thead th:nth-child(n + 3) {
+  width: 7rem;
+}
+.weight td:nth-child(2) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.5rem;
+  align-items: center;
+}
+.weight-bar {
+  width: max(2px, calc(var(--share) * 100%));
+  height: 0.5rem;
+  border-radius: 2px;
+  background: var(--faint);
+  transform-origin: left;
+}
+.weight tbody tr:first-child :is(th, td) {
+  color: var(--white);
+  font-weight: 500;
+}
+.weight tbody tr:first-child .weight-bar {
+  background: var(--white);
+}
+[data-race='wait'] .weight-bar {
+  transform: scaleX(0);
+}
+[data-race='run'] .weight-bar {
+  animation: weight-grow var(--ms) linear 500ms backwards;
+}
+@keyframes weight-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+.weight-note {
+  max-width: 62em;
+  margin: 1.5rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.weight-note a {
+  color: var(--soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* A phone: the start alone, as the bars are what is told. */
+@media (max-width: 47.99rem) {
+  .weight th:nth-child(n + 3),
+  .weight td:nth-child(n + 3) {
+    display: none;
+  }
+  .weight th:first-child {
+    width: 6.5rem;
+  }
+  .weight td:nth-child(2) {
+    grid-template-columns: minmax(0, 1fr) 4.75rem;
+  }
+}
+@media (min-width: 60rem) {
+  .weight header {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 3rem;
+  }
+}

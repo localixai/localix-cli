@@ -26,15 +26,15 @@
 
 :root {
   color-scheme: dark;
-  --black: #050505;
+  --black: #0b0b0b;
   --card: #0c0c0c;
   --raised: #121212;
   --white: #f4f4f2;
   --soft: #b0b0ad;
   --muted: #8b8b87;
   --faint: #4a4a47;
-  --line: #1d1d1c;
-  --line-strong: #2a2a28;
+  --line: #222221;
+  --line-strong: #2e2e2c;
   --radius: 12px;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --display: 'Display', ui-sans-serif, system-ui, sans-serif;

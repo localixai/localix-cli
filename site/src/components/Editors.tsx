@@ -1,34 +1,59 @@
 import { EDITOR_DOCS, onSite } from '../links';
 import './Editors.css';
 
-const CLIENTS = [
-  ['Zed', 'Add a custom external agent.', 'zed'],
-  ['VS Code', 'Add it in Localix Code for VS Code.', 'vs-code'],
-  ['Any ACP client', 'Configure a stdio agent, or try it with acpx.', 'check-the-connection-without-an-editor'],
-] as const;
+/** Where llx was run by us, with the steps written down (docs/editors.md). */
+const TRIED = [
+  { name: 'Zed', href: `${EDITOR_DOCS}#zed` },
+  { name: 'VS Code', href: `${EDITOR_DOCS}#vs-code` },
+  { name: 'Neovim', href: `${EDITOR_DOCS}#neovim` },
+  { name: 'Emacs', href: `${EDITOR_DOCS}#emacs` },
+];
+/** What starts an ACP agent by its command, to its own page on that. One we come to run moves up. */
+const TAKES = [
+  { name: 'JetBrains', href: 'https://www.jetbrains.com/help/ai-assistant/acp.html' },
+  { name: 'T3 Code', href: 'https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-acp.md' },
+  { name: 'Sublime Text', href: 'https://github.com/debjan/sublime-acp' },
+  { name: 'Qt Creator', href: 'https://doc.qt.io/qtcreator/creator-how-to-use-acp-client.html' },
+  { name: 'Obsidian', href: 'https://github.com/localixai/localix-code/tree/main/apps/obsidian' },
+];
 
+const GAINS = [
+  { name: 'Your own window', text: 'The chat, the changes and the questions are your editor’s. There is no new app to learn.' },
+  { name: 'One setup', text: 'Sign in once. The model, the modes and the rules are the ones you have in the terminal.' },
+  { name: 'Room to move', text: 'ACP is an open protocol: change the editor and keep the agent, or the other way round.' },
+];
+
+/** The editors that run llx over the Agent Client Protocol, and what that gives. */
 export function Editors() {
   return (
-    <section className="editor-setup wrap" aria-labelledby="editor-title">
-      <div className="editor-intro">
-        <p className="editor-kicker">Agent Client Protocol · v1 + v2</p>
-        <h2 id="editor-title">The same agent in your editor</h2>
+    <section className="editors wrap" aria-labelledby="editors-title">
+      <header>
+        <h2 id="editors-title">Stay in your editor</h2>
         <p>
-          Your editor starts <code>llx acp</code> in the project it has open and signs you in from
-          the thread. Switch mode, model and reasoning there, and watch the agents llx starts as
-          their own sessions. No background service to install.
+          llx speaks the <a href="https://agentclientprotocol.com">Agent Client Protocol</a>. An editor that does too
+          runs it as its own agent: the command is <code>llx</code>, the argument <code>acp</code>.
         </p>
-      </div>
-      <ul className="editor-clients">
-        {CLIENTS.map(([name, detail, section]) => (
-          <li key={section}>
-            <a href={onSite(`${EDITOR_DOCS}#${section}`)}>
-              <span><strong>{name}</strong><small>{detail}</small></span>
-              <span aria-hidden="true">↗</span>
-            </a>
-          </li>
+      </header>
+      <ul className="editors-names">
+        {TRIED.map(({ name, href }) => (
+          <li key={name}><a href={onSite(href)}>{name}</a></li>
+        ))}
+        {TAKES.map(({ name, href }) => (
+          <li key={name} className="editors-takes"><a href={href}>{name}</a></li>
         ))}
       </ul>
+      <p className="editors-key">
+        In the first four we have run it, and the steps are written down. Obsidian has our own plugin, Localix Code.
+        The others start an agent by its command; we have not tried llx there yet. <a href="https://agentclientprotocol.com/get-started/clients">Every ACP client</a>
+      </p>
+      <dl>
+        {GAINS.map(({ name, text }) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
     </section>
   );
 }

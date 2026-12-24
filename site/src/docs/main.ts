@@ -4,8 +4,10 @@
 // it a page reads the same.
 import { track } from '../analytics';
 import { startConsent } from '../analytics/card';
+import { keepPageOpen } from '../leave';
 
 startConsent();
+keepPageOpen();
 
 for (const button of document.querySelectorAll<HTMLButtonElement>('.code-copy')) {
   const code = button.closest('.code')?.querySelector('pre');

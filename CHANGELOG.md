@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **[Editor setup](docs/editors.md) covers Neovim and Emacs**: agentic.nvim, CodeCompanion and
+  agent-shell, each with the config that starts `llx acp`.
+
 ## 0.14.1
 
 0.14.0 was tagged and never published, so this release brings its changes too: Windows in beta among

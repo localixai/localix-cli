@@ -1,10 +1,10 @@
-import { Closing } from './components/Closing';
 import { Editors } from './components/Editors';
 import { Footer } from './components/Footer';
 import { Hero } from './components/Hero';
-import { Loop } from './components/Loop';
+import { More } from './components/More';
 import { Nav } from './components/Nav';
-import { Related } from './components/Related';
+import { Ways } from './components/Ways';
+import { Weight } from './components/Weight';
 
 export function App() {
   return (
@@ -12,10 +12,10 @@ export function App() {
       <Nav />
       <main id="main">
         <Hero />
+        <Ways />
         <Editors />
-        <Loop />
-        <Related />
-        <Closing />
+        <Weight />
+        <More />
       </main>
       <Footer />
     </>

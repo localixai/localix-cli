@@ -12,15 +12,13 @@ export const GITHUB = 'https://github.com/localixai/localix-cli';
 export const SUPPORT = { label: 'Buy us a coffee', href: 'https://buymeacoffee.com/localix' } as const;
 /** Standard sibling links shown in the footer ecosystem strip on every Localix site. */
 export const ECOSYSTEM = [
-  { label: 'All projects', href: 'https://localix.ai' },
   { label: 'Code', href: 'https://localix.ai/code' },
-  { label: 'CLI', href: 'https://localix.ai/cli' },
   { label: 'Twin', href: 'https://localix.ai/twin' },
-  { label: 'Plugins', href: 'https://localix.ai/plugins' },
+  { label: 'Plugins', href: 'https://github.com/localixai/plugins' },
   { label: 'flowdown', href: 'https://localix.ai/flowdown' },
-  { label: 'flowschema', href: 'https://localix.ai/flowschema' },
-  { label: 'flowapi', href: 'https://localix.ai/flowapi' },
-  { label: 'Grammar', href: 'https://localix.ai/grammar' },
+  { label: 'flowschema', href: 'https://github.com/localixai/flowschema' },
+  { label: 'flowapi', href: 'https://github.com/localixai/flowapi' },
+  { label: 'Grammar', href: 'https://github.com/localixai/localix-grammar' },
   { label: 'Privacy', href: 'https://localix.ai/privacy' },
   { label: 'X', href: 'https://x.com/localixai' },
 ] as const;

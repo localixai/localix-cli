@@ -126,7 +126,7 @@ Every key, command, session, and `agents` detail: [Using llx](docs/usage.md#in-a
 
 ## In your editor
 
-Point any ACP v1/v2 client (Zed, Localix Code for VS Code, or `acpx`) at **`llx acp`**, with no daemon or editor-specific build needed. Supports sign-in from the editor, child agent sessions, and local/remote MCP servers. [Editor setup](docs/editors.md) · [ACP reference](docs/reference.md#llx-acp).
+Point any ACP v1/v2 client (Zed, Localix Code for VS Code, Neovim, Emacs, or `acpx`) at **`llx acp`**, with no daemon or editor-specific build needed. Supports sign-in from the editor, child agent sessions, and local/remote MCP servers. [Editor setup](docs/editors.md) · [ACP reference](docs/reference.md#llx-acp).
 
 ## Plugins llx loads
 
@@ -173,7 +173,7 @@ All of it is also on [cli.localix.ai/docs](https://cli.localix.ai/docs).
 | [Using llx](docs/usage.md) | The command line, a session key by key, models and local hosts, sessions, project instructions |
 | [Modes and trust](docs/modes.md) | Modes, rules, approvals, the sandbox and its boundaries |
 | [Tools](docs/tools.md) | The five tools: `bash`, `apply_patch`, `ask`, `agents`, `jobs` |
-| [Editor setup](docs/editors.md) | Connect Zed, VS Code or another ACP client directly to `llx` |
+| [Editor setup](docs/editors.md) | Connect Zed, VS Code, Neovim, Emacs or another ACP client directly to `llx` |
 | [CI](docs/ci.md) · [Recipes](docs/recipes.md) · [Examples](examples/README.md) | The GitHub Action, the two-job pattern, shell recipes, ready-made workflows |
 | [In other agents](docs/agents.md) | Helpers on any model, `llx decide`, the skill |
 | [Reference](docs/reference.md) · [Compared](docs/compare.md) | Exit codes, `--json` events, `llx decide`, `llx acp`; the action beside other agents' actions |

@@ -31,7 +31,8 @@
   <a href="#in-your-editor">In your editor</a> ·
   <a href="#in-other-agents">Other agents</a> ·
   <a href="#documentation">Docs</a> ·
-  <a href="https://cli.localix.ai">cli.localix.ai</a>
+  <a href="https://cli.localix.ai">cli.localix.ai</a> ·
+  <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 ## Measured

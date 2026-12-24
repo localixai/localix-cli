@@ -13,7 +13,7 @@ llx extends the agent you already use (Claude Code, another agent, a script of y
 `llx exec` runs one task to its end and prints the answer alone on stdout. It thinks with compatible models from the `models.dev` catalog or a local server, so your agent can hand bulk work to another model and reduce context usage:
 
 ```bash
-llx exec --provider openrouter -m deepseek/deepseek-chat "List the public functions in src/ that have no test"
+llx exec --provider deepseek -m deepseek-flash "List the public functions in src/ that have no test"
 llx exec --schema @schema.json "Summarize the failing CI log in ci.log"
 llx exec --allow 'bash(cargo test *)' "Run the tests and say which fail and why"
 ```

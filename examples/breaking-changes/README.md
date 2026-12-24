@@ -28,7 +28,7 @@ working tree. Run it on a checkout you can throw away, as CI's is.
 | [prompt.md](prompt.md) | The prompt, with `{SPEC}` and `{BASE}` filled in by `check.sh`. Add what your API's clients rely on. |
 | [schema.json](schema.json) | The answer's shape. |
 | [gitlab-ci.yml](gitlab-ci.yml) | A GitLab CI job for a branch with an open merge request. |
-| [demo/](demo) | A small orders API (`spec/`, `src/`), a change with 13 breaking and 3 safe edits (`change.patch`), `run.sh` to check it (its answer replaces `result.json`), and a recorded run: [output.txt](demo/output.txt) and [result.json](demo/result.json). |
+| [demo/](demo) | A small orders API (`spec/`, `src/`), a change with 12 breaking and 3 safe edits (`change.patch`), `run.sh` to check it (its answer replaces `result.json`), and a recorded run: [output.txt](demo/output.txt) and [result.json](demo/result.json). |
 
 ## Run it
 

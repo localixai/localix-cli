@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.16.0
+
 - **A new session starts from the cache of the one before it.** A provider reads the start of a
   prompt it has seen from its cache, up to the first thing that changed. In llx that came early:
   each session gave OpenRouter and OpenAI a cache name of its own, and the date and the repository's

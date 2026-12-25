@@ -310,7 +310,8 @@ cat >"$tmp/linux/getent" <<'GETENT'
 GETENT
 # sudo as a runner's: it resets the environment to its own, PATH, HOME and its SUDO_ variables, and
 # takes no -E, as sudo-rs (Ubuntu 26.04's sudo) ignores it; unless no_new_privs (STUB_DROPPED, set by
-# setpriv) keeps it from becoming root.
+# setpriv) keeps it from becoming root. The user it says it was called by is nobody here: a hosted
+# runner's is 1001, and a socket this test makes there would pass for the dropped user's own.
 cat >"$tmp/linux/sudo" <<'SUDO'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_DIR/sudo"
@@ -318,7 +319,7 @@ if [ -n "${STUB_DROPPED:-}" ] && [ -z "${STUB_SUDO_SURVIVES:-}" ]; then exit 1; 
 [ -z "${STUB_NO_SUDO:-}" ] || exit 1
 while [ $# -gt 0 ]; do case "$1" in -n | -E | --preserve-env) shift ;; --) shift; break ;; *) break ;; esac; done
 [ "$1" != true ] || exit 0
-exec env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root SUDO_UID=1001 SUDO_GID=118 SUDO_USER=runner SUDO_COMMAND=x "$@"
+exec env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root SUDO_UID=4242 SUDO_GID=118 SUDO_USER=runner SUDO_COMMAND=x "$@"
 SUDO
 cat >"$tmp/linux/setpriv" <<'SETPRIV'
 #!/usr/bin/env bash
@@ -333,7 +334,7 @@ run_action "${linux[@]}" OPENROUTER_API_KEY="$key" LD_LIBRARY_PATH=/opt/py/lib H
 eq "drop: the run" "0 done" "$rc $(output status)"
 has "drop: sudo starts the lockdown" "$(cat "$tmp/run/sudo")" "-n -- "
 has "drop: no groups, no new privileges, the runner's uid, nogroup" "$(tr '\n' ' ' <"$tmp/run/setpriv")" \
-  "--reuid=1001 --regid=65534 --clear-groups --no-new-privs --inh-caps=-all --ambient-caps=-all --bounding-set=-all -- "
+  "--reuid=4242 --regid=65534 --clear-groups --no-new-privs --inh-caps=-all --ambient-caps=-all --bounding-set=-all -- "
 has "drop: sudo is checked to be gone first" "$(cat "$tmp/run/sudo")" "-n true"
 has "drop: llx keeps the key" "$(cat "$tmp/run/fullenv")" "OPENROUTER_API_KEY=$key"
 has "drop: llx keeps what sudo drops" "$(cat "$tmp/run/fullenv")" "LD_LIBRARY_PATH=/opt/py/lib"
@@ -376,7 +377,7 @@ eq "drop asked, no namespace to guard with: not ready" "3 not-ready" "$rc $(outp
 has "drop asked, no namespace: why in the summary" "$(summary)" "mount namespace"
 # A job that runs as root (a container's default) with sudo: there is no unprivileged user of the
 # runner's own to become, so the default keeps privileges instead of failing, and an explicit drop
-# is refused. (The sudo stub forces SUDO_UID=1001, so the discriminator is the chosen privileges.)
+# is refused. (The sudo stub forces SUDO_UID=4242, so the discriminator is the chosen privileges.)
 cat >"$tmp/linux/id" <<'ID'
 #!/usr/bin/env bash
 [ "${1:-}" = -u ] && { echo 0; exit 0; }
@@ -435,8 +436,10 @@ if [ "$(uname -s)" = Linux ] && command -v setpriv >/dev/null && sudo -n true 2>
   # A cancelled job interrupts the step's process: llx hears of it.
   for signal in INT TERM; do
     rm -f "$tmp/run/ready"
+    set -m # a script's background job ignores an interrupt, as a runner's step does not
     run_action "${real[@]}" STUB_SLEEP=1 STUB_NO_EVENTS=1 &
     running=$!
+    set +m
     for _ in $(seq 100); do [ ! -e "$tmp/run/ready" ] || break; sleep 0.1; done
     kill -"$signal" "$(cat "$tmp/run/shell")"
     SECONDS=0

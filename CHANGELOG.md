@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.15.0
+
 - **Independent pieces of a job are done at the same time.** A model writes one word after another,
   so six modules written in one reply took as long as all six together. Now the model names the
   pieces in one call, and llx has each done by a copy of the conversation, all at once. A copy

@@ -236,53 +236,50 @@ fn a_command_inherits_only_its_standard_streams() {
 /// as held by a background process it never started), and the pipe a start reads to learn whether
 /// exec succeeded keeps that start waiting until the background process ends. No command gets a
 /// descriptor it was not given. Only the commands that leave nothing behind are asked whether their
-/// output was held: a process one did leave holds it itself until it has closed it, which on a busy
-/// Windows machine is longer than the shell's end is waited past.
+/// output was held: a process one did leave holds it itself until it has closed it.
 #[test]
 fn commands_started_at_once_never_hold_each_other_s_pipes() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     // A quarter of the threads leave a process behind each time: enough forks landing in another
     // thread's moment to fail every run without the fix, and processes far below the system's
-    // limit (240). They live long: a start on a busy machine takes seconds, and must not pass for one
-    // that waited for them. Not on Windows, where so many of Git's shells alive keep a machine from
-    // seeing a pipe close in time.
-    const LIVES: (&str, Duration) = match cfg!(windows) {
-        true => (
-            "sleep 3 </dev/null >/dev/null 2>&1 &",
-            Duration::from_secs(2),
-        ),
-        false => (
-            "sleep 15 </dev/null >/dev/null 2>&1 &",
-            Duration::from_secs(10),
-        ),
-    };
+    // limit (240). What waits for one of them waits as long as they live. A busy machine is late
+    // too, by seconds, to start a command or to see its pipe close, but not by as many.
+    const LEAVES: &str = "sleep 15 </dev/null >/dev/null 2>&1 &";
+    const LATE: Duration = Duration::from_secs(10);
     const THREADS: usize = 24;
     const EACH: usize = 40;
     let dir = Scratch::new();
     let (slow, held) = (AtomicUsize::new(0), AtomicUsize::new(0));
-    let start = |command: &str| {
+    let begin = |command: &str| {
         for _ in 0..EACH {
             let started = Instant::now();
-            let finished = run(&job(command, dir.path(), LONG)).unwrap();
+            let mut running = start(&job(command, dir.path(), LONG)).unwrap();
+            let mut end = || running.run_out(started + LONG, &never).unwrap();
+            let mut finished = end();
             assert_eq!(finished.ending, Ending::Exit(0));
-            // A start that waited on a background process waits as long as it lives.
-            if started.elapsed() > LIVES.1 {
+            if started.elapsed() > LATE {
                 slow.fetch_add(1, Ordering::Relaxed);
             }
-            if finished.open && command == ":" {
+            if command == LEAVES {
+                continue;
+            }
+            while finished.open && started.elapsed() < LATE {
+                finished = end();
+            }
+            if finished.open {
                 held.fetch_add(1, Ordering::Relaxed);
             }
         }
     };
-    let start = &start;
+    let begin = &begin;
     thread::scope(|scope| {
         for each in 0..THREADS {
             let command = match each % 4 {
-                0 => LIVES.0,
+                0 => LEAVES,
                 _ => ":",
             };
             let named = thread::Builder::new().name("llx-test-start".into());
-            named.spawn_scoped(scope, move || start(command)).unwrap();
+            named.spawn_scoped(scope, move || begin(command)).unwrap();
         }
     });
     let (slow, held) = (slow.into_inner(), held.into_inner());

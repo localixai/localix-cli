@@ -19,7 +19,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::style;
-use super::wrap::{fit, line_width, untabbed, width, wrap};
+use super::wrap::{fit, is_blank, line_width, untabbed, width, wrap};
 use crate::printable::printable;
 
 /// `text` as rows of at most `width` columns.
@@ -34,7 +34,7 @@ pub(crate) struct Start {
     pub parted: bool,
 }
 
-pub(crate) use components::{Drawn, drawn, inlines, part};
+pub(crate) use components::{Drawn, drawn, inlines, latest, part};
 
 struct Renderer<'w> {
     width: usize,
@@ -223,7 +223,7 @@ impl Renderer<'_> {
 
     /// `line` wrapped into rows behind their prefixes. A line with nothing to read draws nothing.
     fn put(&mut self, line: &Line<'static>) {
-        if line.spans.iter().all(|span| span.content.trim().is_empty()) {
+        if is_blank(line) {
             return;
         }
         let (first, rest) = self.edges();

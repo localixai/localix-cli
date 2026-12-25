@@ -74,7 +74,7 @@ pub(crate) fn render(app: &App, now: Instant) -> (Vec<Line<'static>>, Option<Cur
         out.push(Line::default());
     }
     if let Some(asked) = app.questions.front() {
-        let (rows, cursor) = asked.select.render(width);
+        let (rows, cursor) = asked.select.within(width, app.question_room());
         let top = out.len();
         out.extend(rows);
         let more = app.questions.len() - 1;

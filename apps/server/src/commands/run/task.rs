@@ -1,5 +1,6 @@
 //! One task of a session, on its [`Rig`]: run, reported, recorded.
 
+use std::path::Path;
 use std::time::Instant;
 
 use contracts::history::Turn;
@@ -14,6 +15,22 @@ use crate::exit;
 use crate::output::{Start, Summary};
 use crate::plugins::{Opening, Taken};
 use crate::sync::lock;
+
+/// Whether an answer can be kept at `path` (`-o`), as far as is known without touching it, since
+/// it may be a pipe or a device: a folder that is there, and no folder itself. `Err` says why not.
+pub(super) fn keepable(path: &Path) -> Result<(), &'static str> {
+    // A bare name's folder is the empty path: the current one.
+    let inside = path.parent().filter(|dir| !dir.as_os_str().is_empty());
+    // `out/` names a folder, whether it is there or not.
+    let folder = path.to_string_lossy().ends_with(std::path::is_separator);
+    if folder || path.is_dir() {
+        return Err("it is a folder");
+    }
+    match inside.is_none_or(Path::is_dir) {
+        true => Ok(()),
+        false => Err("its folder does not exist"),
+    }
+}
 
 impl Rig<'_> {
     /// Run one task in the session: report it, record it, and return its exit code.
@@ -37,7 +54,11 @@ impl Rig<'_> {
         let plugins = self.shared.plugins;
         let interrupt = self.interrupt;
         let stop = || interrupt.stopped();
-        let asked = match plugins.taken(&self.session.id, &workspace, goal, opening, &stop) {
+        let taken = plugins.taken(&self.session.id, &workspace, goal, opening, &stop);
+        if let Some(said) = plugins.unstarted(&self.session.id) {
+            self.output.note(&said);
+        }
+        let asked = match taken {
             Taken::Prompt(prompt) => prompt,
             Taken::Refused { reason, started } => {
                 self.opening = Opening::Waiting(started);

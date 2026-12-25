@@ -2,6 +2,7 @@
 //! tests and git. The model reads the exit code and both streams; a failing command is an answer,
 //! not an error.
 
+use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use contracts::gate::{Effect, Gate, Needs, Subject};
@@ -13,7 +14,7 @@ use super::SHELL;
 use super::background::{self, Background, Hand, Handed};
 use super::output;
 use super::process::{self, Ending, Finished, Job};
-use super::sandbox::{self, Scope};
+use super::sandbox;
 use crate::workspace::{Workspace, written};
 
 mod spec;
@@ -134,10 +135,14 @@ impl Tool for BashTool<'_> {
         }
         .map_err(failed("the command could not be waited for"))?;
         let refused = matches!(finished.ending, Ending::Exit(code)
-            if scope == Scope::Workspace && sandbox::refused(code, &finished.output));
+            if sandbox::refused(code, &finished.output));
+        let limits = sandbox::limits(scope).filter(|_| refused);
         let mut report = report(finished, place.as_deref());
-        if refused {
-            report.push_str(REFUSED);
+        if let Some(limits) = limits {
+            let _ = write!(
+                report,
+                "\n(This looks like the sandbox's refusal: {limits})"
+            );
         }
         Ok(report.into())
     }
@@ -162,23 +167,23 @@ impl BashTool<'_> {
                 self.workspace.shown(&dir)
             )));
         }
-        let place = workdir.map(|_| self.place(&dir));
+        let place = workdir.map(|_| self.place(&dir)).transpose()?;
         Ok((dir, place))
     }
 
     /// `dir` as the gate and the report show it: relative inside the workspace, else absolute and
     /// said to be outside, once symlinks are followed (a `docs -> ~` link leads outside).
-    fn place(&self, dir: &std::path::Path) -> String {
+    fn place(&self, dir: &std::path::Path) -> Result<String, ToolError> {
         let shown = self.workspace.shown(dir);
-        let real = crate::workspace::real(dir);
-        match real.starts_with(self.workspace.root()) {
+        let real = crate::workspace::followed(dir)?;
+        Ok(match real.starts_with(self.workspace.root()) {
             true => shown,
             false if real == dir => format!("{shown}, outside the workspace"),
             false => format!(
                 "{shown}, which leads to {}, outside the workspace",
                 written(&real)
             ),
-        }
+        })
     }
 }
 
@@ -191,12 +196,6 @@ fn failed(what: &'static str) -> impl Fn(std::io::Error) -> ToolError {
 const NO_JOBS: &str = "this session keeps no jobs: run the command to its end (`timeout_ms`, at \
 most 600000)";
 
-/// What a command the sandbox seems to have refused is told.
-const REFUSED: &str = "\n(This looks like the sandbox's refusal: commands here write only inside \
-the workspace, never its .git (they only read it where it holds the home directory, and on Linux), \
-and open no network. If the command needs more, run it again with \
-`escalate`: the person is asked.)";
-
 /// An empty command, as models send one now and then for a pause: answered, not failed, so the
 /// turn's later calls still run.
 const EMPTY: &str = "Exit code: 0\nOutput:\n(the command was empty: nothing ran)";
@@ -208,6 +207,13 @@ fn summary(command: &str) -> String {
         .trim_end_matches(['\n', '\r'])
         .replace("\r\n", "\n")
         .replace('\n', " \u{23ce} ")
+}
+
+/// The exit code `report` says a command ended with; `None` for one killed, or one that went on in
+/// the background.
+pub fn exit_code(report: &str) -> Option<i64> {
+    let code = report.lines().next()?.strip_prefix("Exit code: ")?;
+    code.trim().parse().ok()
 }
 
 /// The report: how the command ended, its wall time, its directory when it was given one, how many

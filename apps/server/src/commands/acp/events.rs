@@ -1,13 +1,13 @@
 //! Translate lane events to the ACP foreground lifecycle, retained messages and tool updates.
 
-use protocol::{Approval, Asked, Event, Outcome, Reply, ToClient};
+use protocol::{Approval, Asked, Event, Reply, ToClient};
 use serde_json::{Value, json};
 
 use super::interaction::{self, Pending};
 use super::rpc;
 use super::session::Call;
 use super::turn::Stop;
-use super::{Connection, Served, prompt};
+use super::{Connection, Served, calls, prompt};
 use crate::error::Failure;
 
 impl Connection {
@@ -33,15 +33,26 @@ impl Connection {
                 let update = prompt::message("agent_message", &id, &[prompt::text(&text)]);
                 self.retain(session, &update)
             }
-            Event::Call { call, name, label } => {
-                let id = lane.journal.id("tool");
-                let title = format!("{} {}", label.doing, label.subject);
-                let update = json!({"sessionUpdate":"tool_call_update","toolCallId":id,
-                    "name":name,"kind":kind(&name),"title":title.trim(),"status":"in_progress"});
-                lane.calls.insert(call, Call { id, name });
+            Event::Call {
+                call,
+                name,
+                label,
+                on,
+            } => {
+                let begun = Call {
+                    id: lane.journal.id("tool"),
+                    name,
+                };
+                let update = calls::began(&begun, &label, &on, &lane.cwd);
+                lane.calls.insert(call, begun);
                 self.retain(session, &update)
             }
-            Event::Result { call, outcome, .. } => {
+            Event::Result {
+                call,
+                label,
+                outcome,
+                ..
+            } => {
                 let Some(call) = lane.calls.remove(&call) else {
                     return Ok(());
                 };
@@ -49,7 +60,7 @@ impl Connection {
                     .active
                     .as_ref()
                     .is_some_and(super::session::Active::cancelled);
-                self.retain(session, &tool_result(&call.id, outcome, cancelled))
+                self.retain(session, &calls::ended(&call, &label, outcome, cancelled))
             }
             Event::Error(error) => {
                 if let Some(active) = &mut lane.active {
@@ -77,7 +88,7 @@ impl Connection {
             | Event::Earlier(_)
             | Event::LaneStarted { .. }
             | Event::LaneEnded
-            | Event::Saved(_)
+            | Event::Saved(..)
             | Event::Show(_)
             | Event::Closed
             | Event::Spent(_)
@@ -171,7 +182,7 @@ impl Connection {
         let child = self.asking_child(&session, &asked);
         let session = child.clone().unwrap_or(session);
         let call = match &asked {
-            Asked::Approve { tool, summary } if !summary.starts_with("[agent ") => {
+            Asked::Approve { tool, summary, .. } if !summary.starts_with("[agent ") => {
                 lane.call_for(tool)
             }
             Asked::Question { .. } => lane.call_for("ask"),
@@ -297,23 +308,4 @@ impl Connection {
         }
         Ok(())
     }
-}
-
-pub(super) fn kind(tool: &str) -> &'static str {
-    match tool {
-        "bash" => "execute",
-        "apply_patch" => "edit",
-        _ => "other",
-    }
-}
-
-pub(super) fn tool_result(id: &str, outcome: Outcome, cancelled: bool) -> Value {
-    let (status, text) = match outcome {
-        Outcome::Done { report, shown } => {
-            ("completed", if shown.is_empty() { report } else { shown })
-        }
-        Outcome::Failed { why, .. } => (if cancelled { "cancelled" } else { "failed" }, why),
-    };
-    json!({"sessionUpdate":"tool_call_update","toolCallId":id,"status":status,
-        "content":[{"type":"content","content":prompt::text(&text)}]})
 }

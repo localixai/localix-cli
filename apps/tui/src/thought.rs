@@ -13,13 +13,14 @@ use std::time::{Duration, Instant};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use super::cells::{self, clock};
+use super::cells::clock;
+use super::markdown;
 use super::motion::Motion;
 use super::pace::Pace;
 use super::screen::Block;
 use super::style;
 use super::tool_cell::Fold;
-use super::wrap::cut;
+use super::wrap::{cut, is_blank};
 
 /// How the thoughts show, and what the calls printed: folded or open, shared with the blocks the
 /// transcript keeps.
@@ -58,6 +59,10 @@ pub(crate) struct Thought {
     /// The part of the text shown, and the frame it was last moved on in.
     shown: usize,
     stepped: Option<u128>,
+    /// The last rows of that part drawn, and for which width and room: kept, as the interface looks
+    /// far more often than it moves on.
+    words: Vec<Line<'static>>,
+    size: (usize, usize),
 }
 
 impl Thought {
@@ -68,6 +73,8 @@ impl Thought {
             pace: Pace::default(),
             shown: 0,
             stepped: None,
+            words: vec![],
+            size: (0, 0),
         }
     }
 
@@ -76,21 +83,27 @@ impl Thought {
         self.text.push_str(text);
     }
 
-    /// Its words shown a frame further, once a frame at most.
-    pub(crate) fn frame(&mut self, now: Instant) {
+    /// Its words shown a frame further, once a frame at most, drawn at `width`: the last `room`
+    /// rows of them or a little more, so a long thought is not wrapped whole to show its end.
+    pub(crate) fn frame(&mut self, now: Instant, width: usize, room: usize) {
+        let was = (self.shown, self.size);
         let frame = now.saturating_duration_since(self.began).as_millis()
             / super::drawing::FRAME.as_millis();
         if self.stepped.is_none_or(|at| frame > at) {
             self.stepped = Some(frame);
             self.shown = self.pace.step(&self.text);
         }
+        self.size = (width, room);
+        if was != (self.shown, self.size) {
+            let shown = self.text.get(..self.shown).unwrap_or_default();
+            self.words = said(shown, width, room);
+        }
     }
 
-    /// The rows the live area draws of it, at most `room`.
+    /// The rows the live area draws of it, at most `room`: its words as the last frame left them.
     pub(crate) fn live(
         &self,
         open: &Open,
-        width: usize,
         room: usize,
         now: Instant,
         motion: Motion,
@@ -103,8 +116,7 @@ impl Thought {
             format!(" ({took} · ctrl+o to {toggle})"),
             style::dim(),
         ));
-        let shown = self.text.get(..self.shown).unwrap_or_default();
-        let words = said(shown, width);
+        let words = &self.words;
         let mut rows = vec![Line::from(head)];
         if open.is_open() {
             let keep = room.saturating_sub(1);
@@ -112,9 +124,7 @@ impl Thought {
             return rows;
         }
         // Folded: its latest rows of words, the blank ones between paragraphs left out.
-        let worded = words
-            .iter()
-            .filter(|row| !row.to_string().trim().is_empty());
+        let worded = words.iter().filter(|row| !is_blank(row));
         let mut latest: Vec<Line<'static>> = worded.rev().take(FOLDED).cloned().collect();
         latest.reverse();
         rows.extend(latest);
@@ -141,7 +151,7 @@ fn kept(text: &str, took: &str, width: usize, open: &Open) -> Vec<Line<'static>>
     let heading = format!("✻ Thought for {took}");
     if open.is_open() {
         let mut rows = vec![Line::from(Span::styled(heading, style::dim()))];
-        rows.extend(said(text, width));
+        rows.extend(said(text, width, usize::MAX));
         return rows;
     }
     let first = text
@@ -154,10 +164,11 @@ fn kept(text: &str, took: &str, width: usize, open: &Open) -> Vec<Line<'static>>
     vec![Line::from(Span::styled(line, style::dim()))]
 }
 
-/// Its words drawn as an answer's are, dim and slanted, set in under the heading.
-fn said(text: &str, width: usize) -> Vec<Line<'static>> {
+/// Its words drawn as an answer's are, dim and slanted, set in under the heading: `least` rows of
+/// them from the end, or more.
+fn said(text: &str, width: usize, least: usize) -> Vec<Line<'static>> {
     let quiet = Style::new().add_modifier(Modifier::DIM | Modifier::ITALIC);
-    let rows = cells::agent(text, width.saturating_sub(INDENT).max(8));
+    let rows = markdown::latest(text.trim(), width.saturating_sub(INDENT).max(8), least);
     rows.into_iter()
         .map(|row| {
             let mut spans = vec![Span::raw(" ".repeat(INDENT))];

@@ -1,6 +1,7 @@
 use super::*;
 use crate::Kind;
 use std::collections::HashMap;
+use std::sync::PoisonError;
 
 /// A host that answers each address with a body, and keeps what it was asked with.
 #[derive(Default)]
@@ -21,10 +22,10 @@ impl Fake {
 }
 
 impl Get for Fake {
-    fn get(&self, address: &str, key: &str) -> Option<String> {
-        let mut asked = self.asked.lock().unwrap();
+    fn get(&self, address: &str, key: &str) -> Result<String, Unsaid> {
+        let mut asked = (self.asked.lock()).unwrap_or_else(PoisonError::into_inner);
         asked.push((address.to_string(), key.to_string()));
-        self.answers.get(address).cloned()
+        self.answers.get(address).cloned().ok_or(Unsaid::Silent)
     }
 }
 
@@ -43,9 +44,11 @@ fn contexts(models: &[ModelEntry]) -> Vec<(&str, u64)> {
 
 #[test]
 fn a_host_that_does_not_answer_runs_nothing() {
-    assert_eq!(models(&host("http://h/v1"), &Fake::default()), None);
+    let silent = models(&host("http://h/v1"), &Fake::default());
+    assert_eq!(silent, Err(Unsaid::Silent));
     let not_a_list = Fake::answering(&[("http://h/v1/models", "<html>")]);
-    assert_eq!(models(&host("http://h/v1"), &not_a_list), None);
+    let said = models(&host("http://h/v1"), &not_a_list);
+    assert_eq!(said, Err(Unsaid::NoList));
 }
 
 #[test]

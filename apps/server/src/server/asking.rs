@@ -21,9 +21,9 @@ pub(crate) struct UiGate<'a> {
 }
 
 impl Asker for UiGate<'_> {
-    fn approve(&self, effect: &Effect) -> Option<Approval> {
+    fn approve(&self, effect: &Effect, again: &str) -> Option<Approval> {
         let _asking = crate::gate::one_question(self.asking);
-        Some(self.ui.approve(effect.tool, effect.summary, self.stopped))
+        Some((self.ui).approve(effect.tool, effect.summary, again, self.stopped))
     }
 }
 

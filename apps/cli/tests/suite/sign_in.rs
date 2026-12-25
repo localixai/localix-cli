@@ -81,3 +81,52 @@ fn signed_out_says_how_to_sign_in_to_the_provider_in_use() {
         );
     }
 }
+
+#[test]
+fn logout_names_a_host_whose_key_stays_in_the_settings() {
+    // The bug: it said that nothing was saved, and the next run still called the host with its key.
+    let home = Home::new();
+    let settings = serde_json::json!({
+        "hosts": [{"name": "work", "url": "https://llm.example/v1", "key": "sk-of-the-host"}],
+        "local": [{"name": "box", "url": "http://localhost:8080"}],
+    });
+    home.with_settings(&settings);
+    let out = home.run(&["logout"]);
+    let (stdout, stderr) = (text(&out.stdout), text(&out.stderr));
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert!(!stdout.contains("No saved sign-in."), "{stdout}");
+    assert!(
+        stderr.contains("work's key is still in") && stderr.contains("llx/settings.json"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("box") && !stderr.contains("sk-of-the-host"));
+    // The person's file is left as it is.
+    let kept = std::fs::read_to_string(home.path().join("config/llx/settings.json")).unwrap();
+    assert_eq!(kept, settings.to_string());
+}
+
+#[test]
+fn logout_removes_the_keys_llx_saved_for_hosts_and_names_the_ones_written_by_hand() {
+    let home = Home::new();
+    let settings = serde_json::json!({"hosts": [
+        {"name": "mine", "url": "https://mine.example/v1", "key": "sk-by-hand"},
+        {"name": "work", "url": "https://llm.example/v1", "saved_key": true},
+    ]});
+    home.with_settings(&settings);
+    let config = home.path().join("config/llx");
+    let (saved, own) = (config.join("host-key-work"), config.join("key-notes"));
+    std::fs::write(&saved, "sk-of-login\n").unwrap();
+    // A file the person put there is no key llx saved.
+    std::fs::write(&own, "mine").unwrap();
+    let out = home.run(&["logout"]);
+    let (stdout, stderr) = (text(&out.stdout), text(&out.stderr));
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert!(!saved.exists(), "{stderr}");
+    assert!(own.exists(), "{stdout}");
+    assert_eq!(stdout, "work: signed out\n");
+    let kept = std::fs::read_to_string(config.join("settings.json")).unwrap();
+    assert_eq!(kept, settings.to_string());
+    assert!(stderr.contains("mine's key is still in"), "{stderr}");
+    assert!(!stderr.contains("work's key"), "{stderr}");
+    assert!(!stdout.contains("sk-") && !stderr.contains("sk-"));
+}

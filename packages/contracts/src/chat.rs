@@ -71,6 +71,9 @@ pub struct Completion {
     /// The model's reasoning as readable text, when the host gives it so; a host reads `carried`,
     /// and may drop it once a user message follows.
     pub thought: Option<String>,
+    /// Why the model would not answer, in its own words, where the host says it apart from the
+    /// text.
+    pub refusal: Option<String>,
     pub usage: Usage,
     pub ending: Ending,
 }

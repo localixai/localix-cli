@@ -115,7 +115,7 @@ fn a_reply_reaches_the_question_waiting_under_its_id() {
     let ui = Ui::new(Arc::clone(&served.peer)).for_lane("s1");
     let asking = std::thread::Builder::new().name("asking".into());
     let asking = asking
-        .spawn(move || ui.approve("bash", "ls", &|| false))
+        .spawn(move || ui.approve("bash", "ls", "this command", &|| false))
         .unwrap();
     let id = loop {
         if let ToClient::Ask { id, session, asked } = served.out.recv_timeout(WAIT).unwrap() {
@@ -136,7 +136,10 @@ fn a_reply_reaches_the_question_waiting_under_its_id() {
 fn a_question_whose_task_stopped_is_withdrawn() {
     let served = served();
     let ui = Ui::new(Arc::clone(&served.peer)).for_lane("s1");
-    assert_eq!(ui.approve("bash", "ls", &|| true), Approval::No(None));
+    assert_eq!(
+        ui.approve("bash", "ls", "this command", &|| true),
+        Approval::No(None)
+    );
     let asked = served.out.recv_timeout(WAIT).unwrap();
     let ToClient::Ask { id, .. } = asked else {
         panic!("{asked:?}");

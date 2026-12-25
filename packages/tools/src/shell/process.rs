@@ -217,8 +217,8 @@ pub(super) fn wait(
 /// can still read from its parent's environment: see `BashTool::hidden`), made `quiet` where
 /// `quieted` says so, and a confined command's `TMPDIR` its scratch directory, set last so the
 /// environment's own does not replace it (the sandbox lets it write there alone, so nothing set
-/// after may clear the environment); and what it holds until it ends: an open command holds
-/// nothing.
+/// after may clear the environment), and the git it names guarded ([`super::git::guarded`]); and what
+/// it holds until it ends: an open command holds nothing.
 pub fn scoped(
     command: &str,
     scope: Scope,
@@ -226,10 +226,13 @@ pub fn scoped(
     hidden: &[String],
     quieted: Quiet,
 ) -> io::Result<(Command, Held)> {
-    scoped_writing(command, scope, workspace, hidden, quieted, &[])
+    let (mut shell, held) = scoped_writing(command, scope, workspace, hidden, quieted, &[])?;
+    super::git::guarded(&mut shell, command, workspace);
+    Ok((shell, held))
 }
 
-/// [`scoped`], a confined command also writing the folders `also` (a plugin's data folder, §9.1).
+/// [`scoped`] for an MCP server, which is given an environment of its own after: a confined one also
+/// writes the folders `also` (a plugin's data folder, §9.1).
 pub(crate) fn scoped_writing(
     command: &str,
     scope: Scope,
@@ -263,14 +266,6 @@ pub(crate) fn scoped_writing(
         shell.env("TMPDIR", scratch);
     }
     Ok((shell, held))
-}
-
-/// `program` run with no shell between, as the leader of a session of its own, so [`kill`] and a
-/// [`super::fed`] deadline reach everything it starts: a plugin's handler (G6).
-pub fn led(program: impl AsRef<std::ffi::OsStr>) -> Command {
-    let mut command = Command::new(program);
-    os::lead(&mut command);
-    command
 }
 
 /// Kill the command and everything it started (on macOS and Linux its process group, then every

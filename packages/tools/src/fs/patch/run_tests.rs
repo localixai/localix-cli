@@ -354,6 +354,80 @@ fn a_file_changed_while_the_gate_waited_is_not_overwritten() {
     assert_eq!(read(&dir, "a.txt"), "someone else\n");
 }
 
+/// A gate that takes a while to answer, as a command in the background puts at `from` a link to
+/// `to`, what was there moved aside.
+#[cfg(unix)]
+struct Swapping {
+    from: PathBuf,
+    to: PathBuf,
+}
+
+#[cfg(unix)]
+impl Gate for Swapping {
+    fn check(&self, _effect: Effect) -> Verdict {
+        if self.from.exists() {
+            fs::rename(&self.from, self.from.with_extension("aside")).unwrap();
+        }
+        std::os::unix::fs::symlink(&self.to, &self.from).unwrap();
+        Verdict::Allow
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_swapped_for_a_link_while_the_gate_waited_leads_no_write_outside() {
+    // One that was there, one the patch would make, and a file whose content is the same there.
+    for (swapped, body) in [
+        ("d", "*** Add File: d/agent.plist\n+run\n"),
+        ("new", "*** Add File: new/deep/agent.plist\n+run\n"),
+        ("d", "*** Delete File: d/a.txt\n"),
+        ("d/a.txt", "*** Update File: d/a.txt\n@@\n-x\n+X\n"),
+    ] {
+        let (dir, outside) = (Scratch::new(), Scratch::new());
+        dir.file("d/a.txt", "x\n");
+        let theirs = outside.file("a.txt", "x\n");
+        let to = match swapped {
+            "d/a.txt" => theirs.clone(),
+            _ => outside.path().to_path_buf(),
+        };
+        let from = dir.path().join(swapped);
+        let message = failed(patch(&dir, &Swapping { from, to }, body));
+        assert!(message.contains("leads elsewhere"), "{body}: {message}");
+        assert_eq!(fs::read_to_string(&theirs).unwrap(), "x\n", "{body}");
+        let left = fs::read_dir(outside.path()).unwrap().count();
+        assert_eq!(left, 1, "{body}: something was written outside");
+    }
+}
+
+/// As above, by a link whose way is longer than a path may be: the system follows it, so it is
+/// refused, there before the patch or put there while the gate was asked.
+#[cfg(unix)]
+#[test]
+fn a_link_by_a_way_too_long_to_name_leads_no_write_outside() {
+    for before in [false, true] {
+        let (dir, outside) = (Scratch::new(), Scratch::new());
+        dir.long_way("ready", outside.path());
+        let swap = Swapping {
+            from: dir.path().join("d"),
+            to: dir.path().join("ready"),
+        };
+        let gate: &dyn Gate = match before {
+            true => {
+                std::os::unix::fs::symlink(&swap.to, &swap.from).unwrap();
+                &Open
+            }
+            false => {
+                dir.file("d/a.txt", "x\n");
+                &swap
+            }
+        };
+        let answer = patch(&dir, gate, "*** Add File: d/agent.plist\n+run\n");
+        let left = fs::read_dir(outside.path()).unwrap().count();
+        assert_eq!(left, 0, "written outside, there before: {before}");
+        failed(answer);
+    }
+}
+
 #[cfg(unix)]
 #[expect(
     clippy::disallowed_methods,

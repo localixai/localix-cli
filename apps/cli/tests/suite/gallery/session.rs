@@ -75,6 +75,21 @@ fn session() {
 
 #[test]
 #[ignore = "the gallery: scripts/gallery"]
+fn many_sessions() {
+    let mut scene = Scene::new("many-sessions");
+    let mut term = Term::after(&Model::start(vec![]), 32);
+    term.press(key::LEFT);
+    term.wait_for("Earlier", LONG);
+    scene.shot(&term, "sessions");
+    for _ in 0..20 {
+        term.press(key::DOWN);
+    }
+    term.wait_for("… 12 older sessions", LONG);
+    scene.shot(&term, "sessions-end");
+}
+
+#[test]
+#[ignore = "the gallery: scripts/gallery"]
 fn narrow() {
     let mut scene = Scene::new("narrow");
     for (cols, name) in [(80, "80"), (60, "60"), (40, "40")] {

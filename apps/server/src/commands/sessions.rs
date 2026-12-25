@@ -31,18 +31,27 @@ pub(crate) fn store() -> Sessions {
 }
 
 pub(crate) fn list() -> Result<i32, Failure> {
-    let all = store().list();
-    let (agents, all): (Vec<Session>, Vec<Session>) = all.into_iter().partition(Session::is_agent);
+    let store = store();
+    let (agents, all): (Vec<Session>, Vec<Session>) = store.begun().partition(Session::is_agent);
+    let mut begun = all.into_iter();
+    let all = store.whole(begun.by_ref(), LISTED);
     if all.is_empty() {
         error::print("No saved sessions.\n")?;
         return Ok(exit::OK);
     }
     let rows: String = all
         .iter()
-        .take(LISTED)
         .map(|session| row(session, children(session, &agents)))
         .collect();
     error::print(&rows)?;
+    // Those `whole` did not come to, told by their first lines alone. On stderr: stdout stays rows,
+    // for a script.
+    let older = begun.len();
+    if older > 0 {
+        let older = crate::output::count(older, "older session");
+        let dir = home_relative(&store.dir);
+        error::note(&format!("… {older} in {dir}\n"));
+    }
     Ok(exit::OK)
 }
 
@@ -57,7 +66,7 @@ fn children(session: &Session, agents: &[Session]) -> usize {
 /// One session as `llx sessions` lists it: its id, when, how many tasks, where, the first one,
 /// and how many agents it started.
 fn row(session: &Session, agents: usize) -> String {
-    let shown = first_task(session);
+    let shown = titled(session);
     let place = match session.workspace.as_str() {
         "" => "?".to_string(),
         dir => printable(&home_relative(Path::new(dir))),
@@ -79,7 +88,7 @@ fn row(session: &Session, agents: usize) -> String {
 pub(crate) fn brief(session: &Session) -> (String, String) {
     let ago = ago(session.updated);
     let tasks = crate::output::count(session.turns.len(), "task");
-    (first_task(session), format!("{ago} · {tasks}"))
+    (titled(session), format!("{ago} · {tasks}"))
 }
 
 /// `3 min ago`, `2 h ago`, `5 d ago`.
@@ -101,20 +110,24 @@ fn tasks(session: &Session) -> String {
     }
 }
 
-/// The session's title, else its first task on one line, cut.
-fn first_task(session: &Session) -> String {
-    if !session.title.is_empty() {
-        return printable(&session.title);
-    }
+/// What a list calls `session`.
+fn titled(session: &Session) -> String {
     let first = session.turns.first().map_or("", |turn| turn.goal.as_str());
+    called(&session.title, first)
+}
+
+/// What a list calls a session: its title, else its first task on one line, cut.
+pub(crate) fn called(title: &str, first: &str) -> String {
+    if !title.is_empty() {
+        return printable(title);
+    }
     clipped(&printable(&one_line(first)), TASK_CHARS)
 }
 
-/// The sessions of `list` that ran in `dir`, in its order (the store's: newest first), without
-/// the agents'.
-pub(crate) fn here(mut list: Vec<Session>, dir: &str) -> Vec<Session> {
-    list.retain(|session| session.workspace == dir && !session.is_agent());
-    list
+/// Whether the person's `session` ran in `dir`: an agent's is reached only through its parent's
+/// (it goes on there, its turns are counted there).
+pub(crate) fn ran_in(session: &Session, dir: &str) -> bool {
+    session.workspace == dir && !session.is_agent()
 }
 
 /// `dir` with the home directory written `~`, as a person recognizes it.
@@ -171,14 +184,10 @@ fn chosen(id: Option<&str>, here: &str) -> Result<Session, Failure> {
     let session = match id {
         Some(id) => store.load(id),
         None => {
-            // Read once, newest first: the newest here, else the newest of all; an agent's
-            // session is reached only through its parent's (it goes on there, its turns are
-            // counted there).
-            let mut all = store.list();
-            let ran_here = |s: &Session| s.workspace == here && !s.is_agent();
-            let at =
-                (all.iter().position(ran_here)).or_else(|| all.iter().position(|s| !s.is_agent()));
-            at.map(|at| all.swap_remove(at)).ok_or(HistoryError::Empty)
+            let newest = |wanted: &dyn Fn(&Session) -> bool| store.newest(1, wanted).pop();
+            newest(&|session| ran_in(session, here))
+                .or_else(|| newest(&|session| !session.is_agent()))
+                .ok_or(HistoryError::Empty)
         }
     };
     session.map_err(|why| Failure::Usage(format!("{why}: `llx sessions` lists the saved ones")))

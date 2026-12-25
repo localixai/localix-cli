@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use clap::builder::RangedU64ValueParser;
-use clap::{ArgGroup, Args, Parser, Subcommand};
+use clap::{ArgGroup, Args, CommandFactory, Parser, Subcommand};
 
 const USAGE: &str = "llx [OPTIONS] [PROMPT]\n       \
     llx exec [OPTIONS] [PROMPT | -]\n       \
@@ -29,8 +29,9 @@ monitors (a check run again and again until it passes) and schedules (a prompt a
 With no command, llx opens a session at the terminal: PROMPT, when given, is its first message (a \
 /command in it is carried out), and each line you type goes on from the last. `llx exec` (or -p) \
 runs one task without a session and exits, with the answer alone on stdout: for scripts, CI and \
-pipes. A task ends with the agent's final message; with `--schema`, the data is then asked for as \
-a `result` call, forced. The exit code says how it ended. `llx acp` serves ACP v1 and v2 clients over \
+pipes. A task ends with the agent's final message; with `--schema`, it ends with the \
+data, as a `result` call, asked for when the model answers in words. The exit code says how it \
+ended. `llx acp` serves ACP v1 and v2 clients over \
 stdin and stdout instead of opening the terminal interface.
 
 To sign in, type /login in a session: choose a provider of the catalog, found by typing (OpenAI \
@@ -87,8 +88,9 @@ LLX_REASONING, LLX_DECISION_MODEL (decide, doctor), LLX_MODELS_REFRESH (0: no ba
 catalog refresh), LLX_UPDATE_CHECK (0: no release notices in a session),
 LLX_LOCAL (0: no look for Ollama, LM Studio or llama.cpp on this
 machine; what settings.json names under `local` and `hosts` stays), OLLAMA_HOST, LLX_SESSIONS (where sessions are kept, default ~/.llx/sessions), LLX_RECORD
-(a directory: each session's run kept whole there, every output as the model read it). Sign-ins
-and the /login choice are kept in ~/.config/llx/ (0600).
+(a directory: each session's run kept whole there, every output as the model read it),
+RUST_LOG (the log ~/.config/llx/logs/llx.log, on by default: off keeps none, llx=debug adds
+the model's words). Sign-ins and the /login choice are kept in ~/.config/llx/ (0600).
 
 llx is free and made by a small lab without investors. If it saves you time, you can buy us a
 coffee: https://buymeacoffee.com/localix";
@@ -121,6 +123,39 @@ pub(crate) struct Cli {
     pub run: RunOptions,
     #[command(subcommand)]
     pub command: Option<Command>,
+}
+
+impl Cli {
+    /// The command written after an option, which made it the first word of a prompt: why it is
+    /// refused, with the right order. Only what is clearly a command: `exec` (`e`) or `acp`, or
+    /// any command's name alone or before a session's id (`resume 1700000000-ab12 …`); other words
+    /// are a prompt, as is whatever follows `--` in `typed`, the command line as it was written.
+    pub(crate) fn misplaced(&self, typed: &[String]) -> Option<String> {
+        let (parent, words) = match &self.command {
+            None => ("llx", &self.prompt),
+            Some(Command::Exec(exec)) if exec.command.is_none() => ("llx exec", &exec.prompt),
+            Some(_) => return None,
+        };
+        let name = words.first()?;
+        let mut before = typed.iter().take_while(|word| *word != "--");
+        if !before.any(|word| word == name) {
+            return None;
+        }
+        let called = words.get(1).is_none_or(|next| session::is_id(next));
+        let known = match parent {
+            "llx" => {
+                let one_task = ["exec", "e", "acp"].contains(&name.as_str());
+                one_task || (called && Self::command().find_subcommand(name).is_some())
+            }
+            _ => called && name == "resume",
+        };
+        known.then(|| {
+            format!(
+                "`{name}` is a command, and comes before its options: `{parent} {name} …`; to \
+                 send it as a prompt, put `--` before it"
+            )
+        })
+    }
 }
 
 #[derive(Subcommand, Debug)]
@@ -191,8 +226,9 @@ pub(crate) enum Command {
         #[arg(value_name = "ID")]
         id: Option<String>,
     },
-    /// Forget every saved sign-in: the ChatGPT tokens and each provider's saved key. A key still
-    /// set in the environment is named, to unset.
+    /// Forget every saved sign-in: the ChatGPT tokens, each provider's saved key and each key
+    /// saved by /login for a host. A key still set in the environment is named, to unset, and so
+    /// is a host whose key is written in settings.json, which stays as it is.
     Logout,
     /// Check the sign-ins, both models and the shell.
     Doctor(DoctorArgs),
@@ -396,7 +432,7 @@ pub(crate) struct RunOptions {
     #[arg(long, help_heading = "Output")]
     pub json: bool,
     /// Also write the final answer to FILE (the data, with --schema; empty when none matched).
-    /// With `exec` or -p.
+    /// With `exec` or -p. A FILE in no folder that exists is refused before any model is called.
     #[arg(short = 'o', long, value_name = "FILE", help_heading = "Output")]
     pub output_last_message: Option<PathBuf>,
     /// Write an ATIF-v1.6 trajectory to FILE, updated atomically after every step. With `exec` or

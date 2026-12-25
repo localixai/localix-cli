@@ -3,6 +3,8 @@
 
 use std::time::Instant;
 
+use protocol::Label;
+
 use super::screen::Block;
 
 /// Every session the interface knows, and which one it shows.
@@ -122,6 +124,19 @@ impl SessionView {
         self.named_by(goal);
     }
 
+    /// Call `call` of `name` began: what its lane's agents did before is said no more.
+    pub(crate) fn calls(&mut self, call: String, name: String, label: Label, now: Instant) {
+        self.running.push(Running {
+            call,
+            name,
+            label,
+            since: now,
+        });
+        if let Some(lane) = &mut self.lane {
+            lane.steps.clear();
+        }
+    }
+
     /// A lane with no name is named by the first line of its first task.
     fn named_by(&mut self, goal: &str) {
         if self.lane.is_none() || !self.name.is_empty() {
@@ -165,7 +180,7 @@ pub(crate) struct LaneState {
 pub(crate) struct Running {
     pub call: String,
     pub name: String,
-    pub label: protocol::Label,
+    pub label: Label,
     pub since: Instant,
 }
 

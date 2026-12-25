@@ -37,7 +37,7 @@ impl Pipe {
         let Transport::Stdio { command, args, env } = &server.transport else {
             return Err(Failure::Broken("not a stdio MCP server"));
         };
-        let script = format!("exec {}", argv(command, args));
+        let script = format!("exec {}", shell::argv(command, args));
         let data: Vec<_> = server
             .plugin
             .iter()
@@ -143,25 +143,6 @@ fn closed(receive: &Receiver<In>, deadline: Instant) -> bool {
             Err(RecvTimeoutError::Disconnected) => return true,
         }
     }
-}
-
-/// Shell is only a launcher here; each client-supplied word is one literal argument.
-pub(super) fn argv(command: &str, args: &[String]) -> String {
-    let words = std::iter::once(command).chain(args.iter().map(String::as_str));
-    words
-        .map(|word| {
-            if !word.is_empty()
-                && word
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"/-._@:".contains(&b))
-            {
-                word.to_owned()
-            } else {
-                format!("'{}'", word.replace('\'', "'\\''"))
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 #[cfg(test)]

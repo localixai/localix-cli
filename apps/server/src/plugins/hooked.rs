@@ -69,11 +69,22 @@ pub(crate) struct Hooked<'a> {
     pub cwd: PathBuf,
     pub who: Who,
     pub interrupt: &'a crate::interrupt::Interrupt,
+    /// Tells the person of a hook that did not start.
+    pub say: Box<dyn Fn(&str) + Send + Sync + 'a>,
 }
 
 impl Hooked<'_> {
     fn stop(&self) -> impl Fn() -> bool + Sync + '_ {
         || self.interrupt.stopped()
+    }
+
+    /// The handlers' answers to `event`, the person told of one that did not start.
+    fn answers(&self, event: Event, input: &Value) -> Vec<Answer> {
+        let answers = (self.plugins).run(&self.session, event, input, &self.stop());
+        if let Some(said) = self.plugins.unstarted(&self.session) {
+            (self.say)(&said);
+        }
+        answers
     }
 
     fn common(&self) -> (String, &str) {
@@ -97,7 +108,7 @@ impl Hooks for Hooked<'_> {
         let pre = common.pre_tool(&call, profile.as_ref());
         let mut allowed = false;
         if self.plugins.hooks(before) {
-            let answers = self.plugins.run(before, &pre, &self.stop());
+            let answers = self.answers(before, &pre);
             let refused = denials(&answers);
             if !refused.is_empty() {
                 return Err(ToolError::Failed(format!(
@@ -129,7 +140,7 @@ impl Hooks for Hooked<'_> {
         let projected =
             (profile.as_ref()).and_then(|profile| Some((profile, projected(profile, &outcome)?)));
         let input = common.post_tool(&pre, result, projected);
-        let added = tagged(&contexts(self.plugins.run(after, &input, &self.stop())));
+        let added = tagged(&contexts(self.answers(after, &input)));
         match (outcome, added.is_empty()) {
             (outcome, true) => outcome,
             (Ok(mut output), false) => {
@@ -149,7 +160,7 @@ impl Hooks for Hooked<'_> {
         }
         let (cwd, session) = self.common();
         let common = Common { session, cwd: &cwd };
-        let answers = (self.plugins).run(Event::Stop, &common.stop(continuing), &self.stop());
+        let answers = self.answers(Event::Stop, &common.stop(continuing));
         let reason = |answer| match answer {
             Answer::Continue(reason) => Some(reason),
             Answer::Nothing
@@ -211,11 +222,11 @@ fn projected(profile: &Profile, outcome: &Outcome) -> Option<Value> {
         ("mcp", Err(ToolError::Failed(why))) => returned(why),
         ("shell", Ok(output)) => {
             let report = &output.report;
-            let code = report.lines().next()?.strip_prefix("Exit code: ")?;
+            let code = tools::shell::exit_code(report)?;
             let output = report
                 .split_once("Output:\n")
                 .map_or("", |(_, output)| output);
-            Some(json!({"output": output, "exit_code": code.trim().parse::<i64>().ok()?}))
+            Some(json!({"output": output, "exit_code": code}))
         }
         ("file.modify", Ok(_)) => Some(json!({})),
         ("file.modify", Err(error)) => Some(json!({ "error": error.to_string() })),

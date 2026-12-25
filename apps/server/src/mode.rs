@@ -13,6 +13,9 @@ use std::time::{Duration, Instant};
 
 use contracts::gate::{Effect, Gate, Needs, Verdict};
 
+mod grant;
+
+use self::grant::Grant;
 use crate::gate::{Asker, declined};
 use crate::rules::{Rules, Ruling};
 use crate::sync::lock;
@@ -219,8 +222,8 @@ pub(crate) struct ModeGate<'a> {
     mode: &'a ModeCell,
     /// `None`: nobody to ask.
     asker: Option<Box<dyn Asker + 'a>>,
-    /// The tools the person said not to ask about again, by mode.
-    always: Mutex<HashMap<String, HashSet<String>>>,
+    /// What the person said not to ask about again, by mode.
+    always: Mutex<HashMap<String, HashSet<Grant>>>,
     /// Told how long the person took to answer, so it does not count toward the time limit.
     waited: &'a (dyn Fn(Duration) + Sync),
 }
@@ -270,19 +273,20 @@ impl Gate for ModeGate<'_> {
             return Verdict::Deny(NO_ONE.into());
         };
         // The guard goes with the condition, before the person is asked (R6).
-        if (lock(&self.always).get(mode.name())).is_some_and(|tools| tools.contains(effect.tool)) {
+        let grant = Grant::of(&effect);
+        if (lock(&self.always).get(mode.name())).is_some_and(|granted| granted.contains(&grant)) {
             return Verdict::Allow;
         }
         // The asker holds its person for the question (`gate::one_question`).
         let asked = Instant::now();
-        let approval = asker.approve(&effect);
+        let approval = asker.approve(&effect, &grant.words());
         (self.waited)(asked.elapsed());
         match approval {
             Some(Approval::Yes) => Verdict::Allow,
             Some(Approval::Always) => {
                 let mut always = lock(&self.always);
-                let tools = always.entry(mode.name().to_string()).or_default();
-                tools.insert(effect.tool.to_string());
+                let granted = always.entry(mode.name().to_string()).or_default();
+                granted.insert(grant);
                 Verdict::Allow
             }
             Some(Approval::No(why)) => Verdict::Deny(declined(why)),

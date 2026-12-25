@@ -1,5 +1,3 @@
-use std::process::Command;
-
 use super::*;
 use crate::testing::Scratch;
 
@@ -107,8 +105,11 @@ fn a_repository_names_no_program_that_runs_as_a_session_begins() {
     git(dir, &["init", "-q"]);
     std::fs::write(dir.join("a"), "a\n").unwrap();
     git(dir, &["add", "."]);
+    // The person's own config may sign another way, which would pass both programs by.
+    git(dir, &["config", "gpg.format", "openpgp"]);
     let with = format!("gpg.program={signer}");
     git(dir, &["-c", &with, "commit", "-qS", "-m", "signed"]);
+    std::fs::remove_file(aside.path().join("ran-signer")).unwrap();
     let watcher = marking(aside.path(), "watcher", "false");
     let checker = marking(aside.path(), "checker", "exit 0");
     git(dir, &["config", "core.fsmonitor", &watcher]);
@@ -120,9 +121,182 @@ fn a_repository_names_no_program_that_runs_as_a_session_begins() {
     git(dir, &["config", "filter.theirs.clean", &filter]);
     let said = said(dir);
     assert!(said.contains("signed"), "{said}");
-    for ran in ["ran-watcher", "ran-checker", "ran-filter"] {
-        assert!(!aside.path().join(ran).exists(), "{ran}");
+    assert_eq!(ran(aside.path()), [""; 0]);
+}
+
+/// The marks [`marking`]'s programs left in `dir`.
+#[cfg(unix)]
+fn ran(dir: &Path) -> Vec<String> {
+    let names = std::fs::read_dir(dir).unwrap();
+    let names = names.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    let mut ran: Vec<String> = names.filter(|name| name.starts_with("ran-")).collect();
+    ran.sort();
+    ran
+}
+
+/// What a session's start and `/diff` ask, which a system without a sandbox runs as it is.
+#[cfg(unix)]
+const UNCONFINED: [&str; 2] = [
+    "status --short --branch --untracked-files=normal",
+    "diff HEAD --no-color --no-ext-diff --no-textconv",
+];
+
+/// A repository at `dir` with one file committed, `a`, then changed to text of the same length, so
+/// git reads it through its filter to tell.
+#[cfg(unix)]
+fn changed(dir: &Path) {
+    git(dir, &["init", "-q"]);
+    std::fs::write(dir.join("a"), "a\n").unwrap();
+    git(dir, &["add", "."]);
+    git(dir, &["commit", "-qm", "first"]);
+    std::fs::write(dir.join("a"), "b\n").unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn with_no_sandbox_no_filter_a_repository_names_is_run() {
+    let scratch = Scratch::new();
+    let aside = Scratch::new();
+    let dir = scratch.path();
+    changed(dir);
+    let filter = marking(aside.path(), "filter", "cat");
+    // Its name is the repository's to choose: one that would break a command line, or a pair of
+    // `-c`, and one with a dot.
+    let odd = "x=1.y'; $(z) #";
+    std::fs::write(
+        dir.join(".git/info/attributes"),
+        "a filter=theirs\nb filter=shared\nc filter=x=1.y\n",
+    )
+    .unwrap();
+    for name in ["b", "c"] {
+        std::fs::write(dir.join(name), "a\n").unwrap();
+        git(dir, &["add", name]);
     }
+    git(dir, &["commit", "-qm", "more"]);
+    for name in ["b", "c"] {
+        std::fs::write(dir.join(name), "b\n").unwrap();
+    }
+    git(dir, &["config", "filter.theirs.clean", &filter]);
+    git(dir, &["config", "filter.theirs.required", "true"]);
+    git(dir, &["config", "filter.x=1.y.process", &filter]);
+    git(dir, &["config", &format!("filter.{odd}.clean"), &filter]);
+    // One in a file its config brings in, and one in the worktree's own.
+    let included = format!("[filter \"shared\"]\n\tclean = \"{filter}\"\n");
+    std::fs::write(dir.join(".git/more"), included).unwrap();
+    git(dir, &["config", "include.path", "more"]);
+    git(dir, &["config", "extensions.worktreeConfig", "true"]);
+    git(
+        dir,
+        &["config", "--worktree", "filter.theirs.process", &filter],
+    );
+    let workspace = Workspace::new(dir).unwrap();
+    for command in UNCONFINED {
+        let said = asked_in(Scope::Open, &workspace, command, Duration::from_secs(10)).unwrap();
+        assert!(said.contains('a') && said.contains('c'), "{said}");
+        assert_eq!(ran(aside.path()), [""; 0], "{command}");
+    }
+}
+
+/// A listing cut short, or a name Git's bash could rewrite on its way to git (a `/` in it reads as
+/// a path), would leave a filter on: neither gets an answer.
+#[cfg(unix)]
+#[test]
+fn with_no_sandbox_a_filter_that_cannot_be_turned_off_for_sure_is_no_answer() {
+    let long = "x".repeat(1 << 20);
+    let long = format!("[junk \"{long}\"]\n{}", " a\n".repeat(70));
+    for (before, name) in [(long.as_str(), "theirs"), ("", "x=/c/y"), ("", r"x=\\c\\y")] {
+        let scratch = Scratch::new();
+        let aside = Scratch::new();
+        let dir = scratch.path();
+        changed(dir);
+        let filter = marking(aside.path(), "filter", "cat");
+        let attributes = format!("a filter={}\n", name.replace(r"\\", r"\"));
+        std::fs::write(dir.join(".git/info/attributes"), attributes).unwrap();
+        let mut config = std::fs::read_to_string(dir.join(".git/config")).unwrap();
+        write!(
+            config,
+            "{before}[filter \"{name}\"]\n\tclean = \"{filter}\"\n"
+        )
+        .unwrap();
+        std::fs::write(dir.join(".git/config"), config).unwrap();
+        let workspace = Workspace::new(dir).unwrap();
+        for command in UNCONFINED {
+            let said = asked_in(Scope::Open, &workspace, command, Duration::from_secs(20));
+            assert!(said.is_err(), "{name}: {said:?}");
+            assert_eq!(ran(aside.path()), [""; 0], "{name}: {command}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn with_no_sandbox_a_submodule_runs_no_filter_of_its_own() {
+    let scratch = Scratch::new();
+    let aside = Scratch::new();
+    let dir = scratch.path();
+    changed(dir);
+    let sub = dir.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    changed(&sub);
+    git(dir, &["add", "sub"]);
+    std::fs::write(
+        dir.join(".gitmodules"),
+        "[submodule \"sub\"]\n\tpath = sub\n\turl = ./sub\n\tignore = none\n",
+    )
+    .unwrap();
+    git(dir, &["commit", "-qm", "sub"]);
+    // Its commit moved on too, and the outer config asks for its changes written out.
+    git(&sub, &["commit", "-q", "--allow-empty", "-m", "second"]);
+    git(dir, &["config", "diff.submodule", "diff"]);
+    git(dir, &["config", "submodule.sub.ignore", "none"]);
+    let filter = marking(aside.path(), "filter", "cat");
+    std::fs::write(sub.join(".git/info/attributes"), "* filter=theirs\n").unwrap();
+    git(&sub, &["config", "filter.theirs.clean", &filter]);
+    let workspace = Workspace::new(dir).unwrap();
+    for command in UNCONFINED {
+        let said = asked_in(Scope::Open, &workspace, command, Duration::from_secs(10)).unwrap();
+        assert!(said.contains("sub"), "{said}");
+        assert_eq!(ran(aside.path()), [""; 0], "{command}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn with_no_sandbox_neither_a_hook_nor_a_way_to_a_remote_is_run() {
+    let scratch = Scratch::new();
+    let aside = Scratch::new();
+    let dir = scratch.path();
+    changed(dir);
+    // The index is written anew by a `diff` once a file's time alone changed.
+    std::fs::write(dir.join("a"), "a\n").unwrap();
+    let file = std::fs::File::options().write(true).open(dir.join("a"));
+    file.unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+    let hook = marking(aside.path(), "hook", "exit 0");
+    std::fs::create_dir_all(dir.join(".git/hooks")).unwrap();
+    std::fs::rename(hook, dir.join(".git/hooks/post-index-change")).unwrap();
+    let workspace = Workspace::new(dir).unwrap();
+    let ask = |command: &str| asked_in(Scope::Open, &workspace, command, Duration::from_secs(10));
+    for command in UNCONFINED {
+        ask(command).unwrap();
+        assert_eq!(ran(aside.path()), [""; 0], "{command}");
+    }
+    // A partial clone fetches what it lacks, by the program its config names.
+    std::fs::write(dir.join("a"), "b\n").unwrap();
+    let way = marking(aside.path(), "way", "exit 1");
+    for (key, value) in [
+        ("core.repositoryFormatVersion", "1"),
+        ("extensions.partialClone", "theirs"),
+        ("remote.theirs.promisor", "true"),
+        ("remote.theirs.url", "ssh://llx.invalid/x"),
+        ("protocol.ssh.allow", "always"),
+        ("core.sshCommand", way.as_str()),
+    ] {
+        git(dir, &["config", key, value]);
+    }
+    let objects = dir.join(".git/objects");
+    std::fs::remove_dir_all(objects.join("78")).unwrap(); // "a\n"
+    assert!(ask(UNCONFINED[1]).is_err());
+    assert_eq!(ran(aside.path()), [""; 0]);
 }
 
 #[test]
@@ -135,4 +309,53 @@ fn a_changed_files_name_is_said_as_it_is_whatever_letters_are_in_it() {
     std::fs::write(dir.join("αναφορα.md"), "").unwrap();
     let said = said(dir);
     assert!(said.contains("?? αναφορα.md\n"), "{said}");
+}
+
+/// The workspace at `dir` for an older git: today's behind a script in `aside` that starts with `lacks`.
+#[cfg(unix)]
+fn with_older_git(dir: &Path, aside: &Path, lacks: &str) -> Workspace {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::env::var("PATH").unwrap();
+    let git = aside.join("git");
+    std::fs::write(
+        &git,
+        format!("#!/bin/sh\n{lacks}\nPATH='{path}' exec git \"$@\"\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let vars = [
+        ("PATH", format!("{}:{path}", aside.display())),
+        ("HOME", aside.display().to_string()),
+    ];
+    let vars = vars.map(|(name, value)| (name.to_string(), value));
+    Workspace::new(dir).unwrap().with_env(vars.to_vec())
+}
+
+/// Git heeds config in its environment since 2.31, and tells whose each name is since 2.26.
+#[cfg(unix)]
+#[test]
+fn with_no_sandbox_an_older_git_is_asked_only_where_no_filter_could_run() {
+    let unheeding = "unset GIT_CONFIG_COUNT";
+    let scopeless = "unset GIT_CONFIG_COUNT; case \"$*\" in *--show-scope*) exit 129;; esac";
+    for lacks in [unheeding, scopeless] {
+        let scratch = Scratch::new();
+        let aside = Scratch::new();
+        let dir = scratch.path();
+        changed(dir);
+        let workspace = with_older_git(dir, aside.path(), lacks);
+        let ask = |command| asked_in(Scope::Open, &workspace, command, Duration::from_secs(10));
+        for command in UNCONFINED {
+            let said = ask(command).unwrap();
+            assert!(said.contains('a'), "{lacks}: {said}");
+        }
+        let filter = marking(aside.path(), "filter", "cat");
+        std::fs::write(dir.join(".git/info/attributes"), "a filter=theirs\n").unwrap();
+        git(dir, &["config", "filter.theirs.clean", &filter]);
+        for command in UNCONFINED {
+            let said = ask(command);
+            assert_eq!(ran(aside.path()), [""; 0], "{lacks}: {command}");
+            let why = said.unwrap_err().to_string();
+            assert!(why.contains("2.31"), "{lacks}: {why}");
+        }
+    }
 }

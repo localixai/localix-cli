@@ -56,6 +56,51 @@ fn replies_with_nothing_in_them_end_the_task_with_an_error_in_the_end() {
 }
 
 #[test]
+fn a_model_that_declines_is_asked_again_and_ends_the_task_in_its_own_words() {
+    let declined = Completion {
+        refusal: Some("I can't help with that.".into()),
+        ..Completion::default()
+    };
+    let recorder = Recorder::default();
+    // A refusal is often one reply's alone.
+    let chat = Scripted::new(vec![declined.clone(), done("Fixed.")]);
+    let run = agent(&chat, &[], &recorder, 9).run(None, "Fix it", &[]);
+    assert_eq!((run.status, run.answer.as_str()), (Status::Done, "Fixed."));
+    let chat = Scripted::new(vec![declined; 20]);
+    let run = agent(&chat, &[], &recorder, 20).run(None, "Fix it", &[]);
+    assert_eq!(
+        run.status,
+        Status::Error("the model declined to answer: I can't help with that.".into())
+    );
+    assert_eq!(run.spend.calls, 4);
+}
+
+#[test]
+fn words_that_end_in_a_refusal_are_no_answer() {
+    // The bug: taken for one, the task ended well with half a sentence, and nobody read why.
+    let declined = Completion {
+        refusal: Some("I can't help with that.".into()),
+        ..done("First, open the")
+    };
+    let recorder = Recorder::default();
+    let chat = Scripted::new(vec![declined.clone(), done("Fixed.")]);
+    let run = agent(&chat, &[], &recorder, 9).run(None, "Fix it", &[]);
+    assert_eq!((run.status, run.answer.as_str()), (Status::Done, "Fixed."));
+    assert_eq!(
+        users(run.conversation.messages()),
+        ["Goal: Fix it", DECLINED]
+    );
+    let said = "said First, open the".to_string();
+    assert!(recorder.events().contains(&said));
+    let chat = Scripted::new(vec![declined; 20]);
+    let run = agent(&chat, &[], &recorder, 20).run(None, "Fix it", &[]);
+    assert_eq!(
+        run.status,
+        Status::Error("the model declined to answer: I can't help with that.".into())
+    );
+}
+
+#[test]
 fn the_same_call_with_the_same_result_is_said_to_be_so_and_ends_the_task_when_it_goes_on() {
     let same = || calls("echo", json!({"command": "ls"}));
     let chat = Scripted::new((0..50).map(|_| same()).collect());

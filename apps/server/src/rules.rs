@@ -8,6 +8,7 @@
 mod command;
 mod git;
 mod glob;
+mod nested;
 mod path;
 mod script;
 mod split;
@@ -17,6 +18,17 @@ mod wrappers;
 use contracts::gate::Subject;
 
 use self::glob::Wild;
+
+/// Whether `line` is one command as written, a program and names alone: nothing before, around or
+/// after it that runs something of its own, no file read or written by a redirect, and no option,
+/// nor a glob the shell could make one of.
+pub(crate) fn bare_command(line: &str) -> bool {
+    let one = command::sure(line).is_some_and(|parts| parts == [line]);
+    let option = |word: &String| word.starts_with('-');
+    one && !line.contains(['\n', '<'])
+        && !words::words(line).iter().any(option)
+        && !words::spilled(line).contains(&true)
+}
 
 /// The tools a rule can name, and whether a pattern can narrow it: a command's text for `bash`,
 /// a path for `apply_patch`. The others are named whole.

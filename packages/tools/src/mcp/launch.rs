@@ -10,7 +10,6 @@ use serde_json::{Map, Value};
 use super::config::{Transport, shown};
 use super::failure::Failure;
 use super::peer::{Peer, STOPPED};
-use super::process::argv;
 use super::reply::{Secrets, redact};
 use super::{Bash, Lent, STARTUP};
 use crate::shell::{self, Scope};
@@ -66,7 +65,7 @@ impl Bash<'_> {
         }
         let scope = match &lent.server.transport {
             Transport::Stdio { command, args, env } => {
-                self.permit_stdio(lent, &argv(command, args), env, using)?
+                self.permit_stdio(lent, &shell::argv(command, args), env, using)?
             }
             Transport::Http { address, .. } => {
                 self.permit_http(lent, address, using.unwrap_or(Use::List))?
@@ -110,9 +109,12 @@ impl Bash<'_> {
         using: Option<Use<'_>>,
     ) -> Result<Scope, Failure> {
         let server = &lent.server;
-        let action = match using {
-            None | Some(Use::List) => "connect to MCP".to_owned(),
-            Some(Use::Call(tool, _)) => format!("call MCP tool {tool} via"),
+        let (action, given) = match using {
+            None | Some(Use::List) => ("connect to MCP".to_owned(), String::new()),
+            Some(Use::Call(tool, arguments)) => (
+                format!("call MCP tool {tool} via"),
+                format!(": {}", given(lent, arguments)),
+            ),
         };
         let vars = (env.iter())
             .map(|var| var.name.as_str())
@@ -125,7 +127,7 @@ impl Bash<'_> {
         };
         let place = (server.plugin.as_ref()).map_or_else(|| self.workspace.root(), |p| &p.cwd);
         let summary = format!(
-            "{action} {}: {command}{environment} (in {})",
+            "{action} {}: {command}{environment} (in {}){given}",
             server.name,
             written(place)
         );
@@ -164,18 +166,14 @@ impl Bash<'_> {
                 format!("{address} tools/list"),
                 format!("list the MCP tools of {} at {place}", server.name),
             ),
-            Use::Call(tool, arguments) => {
-                let mut given = Value::Object(arguments.clone());
-                let peer = lent.peer.as_ref().map(|(_, peer)| peer);
-                redact(&mut given, &Secrets::of(server, peer));
-                (
-                    format!("{address} tools/call {tool}"),
-                    format!(
-                        "call MCP tool {tool} of {} at {place}: {given}",
-                        server.name
-                    ),
-                )
-            }
+            Use::Call(tool, arguments) => (
+                format!("{address} tools/call {tool}"),
+                format!(
+                    "call MCP tool {tool} of {} at {place}: {}",
+                    server.name,
+                    given(lent, arguments)
+                ),
+            ),
         };
         let effect = Effect {
             tool: "bash",
@@ -191,4 +189,12 @@ impl Bash<'_> {
             )),
         }
     }
+}
+
+/// A call's `arguments` as the person is shown them: whole, but for the secrets of `lent`'s server.
+fn given(lent: &Lent<'_>, arguments: &Map<String, Value>) -> Value {
+    let mut given = Value::Object(arguments.clone());
+    let peer = lent.peer.as_ref().map(|(_, peer)| peer);
+    redact(&mut given, &Secrets::of(&lent.server, peer));
+    given
 }

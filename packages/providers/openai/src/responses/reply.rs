@@ -75,14 +75,14 @@ pub(super) fn read(body: &str, model: &str, host: &str) -> Result<Completion, Ch
                 let mut item = event["item"].take();
                 match item["type"].as_str() {
                     Some("message") => {
-                        said.extend(
-                            item["content"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .filter(|part| part["type"] == "output_text")
-                                .filter_map(|part| part["text"].as_str().map(str::to_string)),
-                        );
+                        for part in item["content"].as_array().into_iter().flatten() {
+                            let words = |field: &str| part[field].as_str().map(str::to_string);
+                            match part["type"].as_str() {
+                                Some("output_text") => said.extend(words("text")),
+                                Some("refusal") => completion.refusal = words("refusal"),
+                                _ => {}
+                            }
+                        }
                         // Its phase goes back with it: a note beside calls is not an answer.
                         // Without its id: nothing is stored at the backend to name.
                         if item["phase"].is_string() {

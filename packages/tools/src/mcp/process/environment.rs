@@ -62,13 +62,7 @@ pub(super) fn give(
     if let Some(scratch) = scratch {
         command.env("TMPDIR", scratch);
     }
-    // The shell only launches: Git's bash would rewrite an argument that reads as a path of its own
-    // (`cmd /c npx` as `cmd C:/ npx`).
-    if cfg!(windows) {
-        command
-            .env("MSYS_NO_PATHCONV", "1")
-            .env("MSYS2_ARG_CONV_EXCL", "*");
-    }
+    crate::shell::literal(command);
     // A plugin's `env` is the person's installed configuration and overlays the base whole
     // (§9.1); an editor's may not reach the launcher or the model's credentials.
     for var in env {

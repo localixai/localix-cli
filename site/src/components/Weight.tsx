@@ -66,8 +66,9 @@ export function Weight() {
         </tbody>
       </table>
       <p className="weight-note">
-        llx 0.12.0 and the others as released on 2026-12-21, on an Apple M5: the median of ten launches, no model called.
-        * Its own server beside it is not counted. A smaller agent, not shown, starts faster still.{' '}
+        llx 0.12.0 and the others as released on 2026-12-21, on an Apple M5: the median of ten launches, no model called.{' '}
+        <span className="weight-star">* Its own server beside it is not counted. </span>
+        A smaller agent, not shown, starts faster still.{' '}
         <a href={`${GITHUB}/tree/main/benchmark/weight`}>Versions and script</a>
       </p>
     </section>

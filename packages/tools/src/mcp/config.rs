@@ -265,7 +265,7 @@ fn read(text: &str, form: bool) -> Option<String> {
 
 /// `address` as the person is shown it: its query, which may carry a key, folded to `?…`. A rule is
 /// matched against the whole address.
-pub(super) fn shown(address: &str) -> String {
+pub fn shown(address: &str) -> String {
     match address.split_once('?') {
         Some((before, _)) => format!("{before}?…"),
         None => address.to_owned(),

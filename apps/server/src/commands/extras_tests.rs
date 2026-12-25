@@ -96,6 +96,18 @@ fn diff_before_the_first_commit_has_no_colours() {
     assert!(!shown.contains('\u{1b}'), "{shown:?}");
 }
 
+/// A repository git gives no answer about is still one: /diff says what git did.
+#[test]
+fn diff_in_a_repository_git_cannot_read_does_not_say_there_is_none() {
+    let Some(scratch) = Scratch::outside_repository() else {
+        return;
+    };
+    git(scratch.path(), &["init", "-q"]);
+    scratch.file(".git/config", "[core\n");
+    let shown = diff(&at(&scratch));
+    assert_eq!(shown, "git exited 128: run git diff instead.\n");
+}
+
 /// A git that does not end (here a filter of its hangs, as a credential helper or a lock may) is
 /// killed at the wait, and /diff says so instead of waiting with the person.
 #[test]

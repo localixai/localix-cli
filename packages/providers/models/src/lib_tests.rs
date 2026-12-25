@@ -195,7 +195,7 @@ fn large(providers: usize, models: usize) -> String {
 fn a_catalog_decodes_only_the_models_asked_for() {
     let catalog = Catalog::parse(&large(40, 25)).unwrap();
     let decoded = || {
-        let read = (catalog.providers.values()).filter_map(|p| p.get(&catalog.text));
+        let read = (catalog.providers.values()).filter_map(|p| p.get(catalog.kept.as_ref()));
         read.map(Provider::decoded).sum::<usize>()
     };
     assert_eq!(decoded(), 0, "read, and nothing decoded");
@@ -220,7 +220,7 @@ fn a_catalog_decodes_only_the_models_asked_for() {
 fn a_provider_found_by_its_address_leaves_those_after_it_undecoded() {
     let catalog = Catalog::parse(&large(40, 25)).unwrap();
     assert_eq!(catalog.at("https://api.p0.dev/v1"), Some("p0"));
-    let read = (catalog.providers.values()).filter_map(|p| p.get(&catalog.text));
+    let read = (catalog.providers.values()).filter_map(|p| p.get(catalog.kept.as_ref()));
     assert_eq!(read.map(Provider::decoded).sum::<usize>(), 1);
 }
 
@@ -547,13 +547,23 @@ fn a_hosts_own_toggle_turns_thinking_off_where_it_names_no_off() {
     assert_eq!(switch("zai", "no-such-model"), Switch::Named);
 }
 
+/// The catalog a refresh that kept `text` leaves, read from a file of its own for the test `name`.
+fn kept_as(name: &str, text: &str) -> Option<Catalog> {
+    let dir = std::env::temp_dir().join(format!("llx-kept-{}-{name}", std::process::id()));
+    let path = dir.join("models.json");
+    store::save(&path, text).unwrap();
+    let catalog = Catalog::open(&path);
+    let _ = std::fs::remove_dir_all(&dir);
+    catalog
+}
+
 #[test]
 fn a_kept_catalog_reads_only_the_provider_asked_for() {
     // A refresh keeps thousands of models of hundreds of providers and a start asks for one:
     // the kept document is found line by line, and no other provider is read (a start of 26 ms
     // against 9 with nothing kept, when all 330 were).
     let kept = Catalog::cut_down(&large(40, 25)).unwrap();
-    let catalog = Catalog::read(kept).unwrap();
+    let catalog = kept_as("one", &kept).unwrap();
     let read = || catalog.providers.values().filter(|p| p.is_read()).count();
     assert_eq!(read(), 0, "indexed, and no provider read");
     assert_eq!(catalog.entry("p7", "m3").unwrap().name, "M3");
@@ -565,23 +575,17 @@ fn a_kept_catalog_reads_only_the_provider_asked_for() {
 #[test]
 fn a_kept_catalog_cut_short_is_no_catalog() {
     let kept = Catalog::cut_down(&large(3, 2)).unwrap();
-    assert!(Catalog::read(kept.clone()).is_ok());
+    assert!(kept_as("whole", &kept).is_some());
     let cut = kept.get(..kept.len() - 10).unwrap();
-    assert!(
-        Catalog::read(cut.into()).is_err(),
-        "its last line is missing"
-    );
+    assert!(kept_as("cut", cut).is_none(), "its last line is missing");
     let within = kept.get(..kept.len() / 2).unwrap();
-    assert!(
-        Catalog::read(within.into()).is_err(),
-        "cut inside a provider"
-    );
+    assert!(kept_as("within", within).is_none(), "cut inside a provider");
 }
 
 #[test]
 fn a_catalog_kept_as_one_document_still_reads() {
     // What an earlier llx kept, and what models.dev answers: one JSON document, read whole.
-    let catalog = Catalog::read(large(3, 2)).unwrap();
+    let catalog = kept_as("document", &large(3, 2)).unwrap();
     assert_eq!(catalog.entry("p1", "m1").unwrap().name, "M1");
     let kept = Catalog::cut_down(DOC).unwrap();
     let whole: Value = serde_json::from_str(&kept).unwrap();
@@ -596,7 +600,7 @@ fn a_kept_provider_that_does_not_read_is_left_out_alone() {
     let kept = Catalog::cut_down(&large(3, 2)).unwrap();
     let broken = kept.replacen(r#""p1":{"name":"P1""#, r#""p1":{"name":7"#, 1);
     assert_ne!(broken, kept);
-    let catalog = Catalog::read(broken).unwrap();
+    let catalog = kept_as("broken", &broken).unwrap();
     assert!(catalog.provider("p1").is_none());
     assert_eq!(catalog.entry("p2", "m0").unwrap().name, "M0");
 }

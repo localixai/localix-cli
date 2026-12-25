@@ -10,7 +10,7 @@ pick by what your workflow needs.
 
 | | llx | claude-code-action | codex-action |
 | --- | --- | --- | --- |
-| What runs | `llx exec`: one binary under 4 MB | Claude Code through its Agent SDK, on Bun | `codex exec`, from npm, on Node |
+| What runs | `llx exec`: one binary of about 5 MB | Claude Code through its Agent SDK, on Bun | `codex exec`, from npm, on Node |
 | Install | The release archive, checked against `SHA256SUMS` and attested | `curl … install.sh \| bash` of a version pinned in the action | `npm install -g @openai/codex` (the latest, unless `codex-version`) |
 | Models | Compatible models from the [`models.dev` catalog](../MODELS.md) (OpenRouter, OpenAI, Anthropic, DeepSeek and others) or a local server | Claude: the Anthropic API, Bedrock, Vertex, Foundry, with OIDC | OpenAI's, or an Azure endpoint |
 | How it reaches GitHub | `gh` and `git` in its shell, with the job's token | MCP servers for comments, inline reviews, commits and CI logs, and wrappers around `git push` and `gh` | Its shell; the workflow posts |
@@ -27,7 +27,7 @@ seriously, in different ways:
 - **llx** removes the key from every command's variables and is non-dumpable on Linux, so a
   process of the same user cannot read its memory or `/proc/<pid>/environ`. On a hosted Linux
   runner the action also drops `sudo` and the runner's groups (Docker's) for llx and everything
-  it runs (`privileges`), so nothing can become root to read it.
+  it runs (`privileges`), so none of them can become root to read it.
 - **codex-action** keeps the key out of Codex: a local proxy holds it and forwards Codex's
   requests, and its `drop-sudo` strategy removes the runner's `sudo` (for the rest of the job)
   and denies it the root services' sockets.

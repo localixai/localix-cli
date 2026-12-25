@@ -306,14 +306,19 @@ fn a_schedule_stopped_by_its_key_leaves_the_list_at_once() {
     });
 }
 
-/// A gate that keeps the summary of each effect it is asked about, and allows it.
-#[derive(Default)]
-struct Recording(Mutex<Vec<String>>);
+/// A gate that keeps the summary of each effect it is asked about, and gives each its answer.
+struct Recording(Mutex<Vec<String>>, contracts::gate::Verdict);
+
+impl Recording {
+    fn answering(answer: contracts::gate::Verdict) -> Self {
+        Self(Mutex::default(), answer)
+    }
+}
 
 impl Gate for Recording {
     fn check(&self, effect: contracts::gate::Effect) -> contracts::gate::Verdict {
         self.0.lock().unwrap().push(effect.summary.to_string());
-        contracts::gate::Verdict::Allow
+        self.1.clone()
     }
 }
 
@@ -326,7 +331,8 @@ fn past_the_most(
     call: &serde_json::Value,
 ) -> (Result<String, String>, Vec<String>) {
     use contracts::tool::Tool;
-    let (output, queue, gate) = (quiet(), queue::Queue::new(16), Recording::default());
+    let gate = Recording::answering(contracts::gate::Verdict::Allow);
+    let (output, queue) = (quiet(), queue::Queue::new(16));
     let said = with_jobs(owner, &gate, &output, &queue, true, |jobs, _| {
         for at in 0..n {
             let (id, stop) = (format!("job-{at}"), Arc::new(Stop::default()));
@@ -411,4 +417,67 @@ fn a_monitor_the_person_stops_opens_no_task_and_comes_with_their_next_one() {
             "{came:?}"
         );
     });
+}
+
+/// A schedule runs no command: where there is no sandbox (Windows) it is asked about once all the
+/// same, never as something that "would run as it is".
+#[test]
+fn a_schedule_is_asked_about_once_whatever_the_system_confines() {
+    use contracts::tool::Tool;
+    let gate = Recording::answering(contracts::gate::Verdict::Workspace);
+    let (output, queue) = (quiet(), queue::Queue::new(16));
+    with_jobs("jobs-once-lane", &gate, &output, &queue, true, |jobs, _| {
+        std::thread::scope(|scope| {
+            let tool = JobsTool { jobs, scope };
+            let call = json!({"action": "schedule", "prompt": "stretch", "in": "20m"});
+            let said = tool.call(&call).unwrap().report;
+            assert!(said.starts_with("Scheduled"), "{said}");
+        });
+    });
+    assert_eq!(
+        gate.0.into_inner().unwrap(),
+        ["schedule in 20 min: stretch"]
+    );
+}
+
+/// What a monitor of `command`, given up after a second, tells the model where its gate answers
+/// `verdict`.
+#[cfg(target_os = "macos")]
+fn given_up(owner: &str, command: &str, verdict: contracts::gate::Verdict) -> String {
+    use contracts::tool::Tool;
+    let gate = Recording::answering(verdict);
+    let (output, queue) = (quiet(), queue::Queue::new(16));
+    with_jobs(owner, &gate, &output, &queue, false, |jobs, _| {
+        std::thread::scope(|scope| {
+            let tool = JobsTool { jobs, scope };
+            let call = json!({"action": "monitor", "command": command, "timeout_ms": 1000});
+            tool.call(&call).unwrap();
+        });
+    });
+    queue.begin();
+    let came: Vec<String> = (queue.take_joining().iter())
+        .map(queue::Entry::render)
+        .collect();
+    assert_eq!(came.len(), 1, "{came:?}");
+    came.concat()
+}
+
+/// A check for a local port prints nothing when its sandbox keeps it from it (`curl -sf`): a
+/// confined monitor that never passed says that may be why, whatever the check printed.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_confined_monitor_that_never_passed_says_its_sandbox_may_be_why() {
+    use contracts::gate::Verdict;
+    let told = given_up("jobs-kept-in", "exit 7", Verdict::Workspace);
+    assert!(told.contains("may be why"), "{told}");
+    assert!(told.contains("`escalate`"), "{told}");
+    // A read-only mode runs nothing outside its sandbox.
+    let told = given_up("jobs-plan", "exit 7", Verdict::ReadOnly);
+    assert!(told.contains("may be why"), "{told}");
+    assert!(!told.contains("escalate"), "{told}");
+    // One that met its condition, or ran in no sandbox, says nothing of it.
+    let told = given_up("jobs-met", "exit 0", Verdict::Workspace);
+    assert!(!told.contains("sandbox"), "{told}");
+    let told = given_up("jobs-open", "exit 7", Verdict::Allow);
+    assert!(!told.contains("sandbox"), "{told}");
 }

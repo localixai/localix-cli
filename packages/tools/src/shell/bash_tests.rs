@@ -138,6 +138,25 @@ fn the_gate_is_told_a_symlinked_workdir_leads_outside() {
     );
 }
 
+/// A folder whose real place cannot be told is not shown to the person as one of the workspace.
+#[cfg(unix)]
+#[test]
+fn a_workdir_by_a_way_too_long_to_name_is_refused() {
+    let (dir, outside) = (Scratch::new(), Scratch::new());
+    dir.long_way("docs", outside.path());
+    let gate = Recorder::default();
+    let answer = bash(&dir, &gate, json!({"command": "ls", "workdir": "docs"}));
+    // A system that can name the place says where it is.
+    let asked = gate.asked.lock().unwrap();
+    assert!(
+        asked
+            .iter()
+            .all(|one| one.contains("outside the workspace")),
+        "{asked:?}"
+    );
+    assert_eq!(answer.is_err(), asked.is_empty());
+}
+
 #[test]
 fn a_command_past_its_timeout_is_killed_fast() {
     let dir = Scratch::new();
@@ -345,4 +364,25 @@ fn a_command_the_workspace_sandbox_refused_is_told_how_to_ask_for_more() {
     let report = bash(&dir, &gate, json!({ "command": command })).unwrap();
     assert!(!outside.exists());
     assert!(report.contains("`escalate`"), "{report}");
+}
+
+/// A server of this computer's own that a confined command cannot reach reads to it as one that
+/// is not running: curl says only that it could not connect.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_command_kept_from_a_port_of_this_computer_is_told_of_the_sandbox() {
+    let dir = Scratch::new();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let ask = json!({ "command": format!("curl -sS http://127.0.0.1:{port}") });
+    let gate = Recorder::answering(contracts::gate::Verdict::Workspace);
+    let report = bash(&dir, &gate, ask.clone()).unwrap();
+    assert!(report.starts_with("Exit code: 7"), "{report}");
+    assert!(report.contains("looks like the sandbox's"), "{report}");
+    assert!(report.contains("`escalate`"), "{report}");
+    // A read-only mode runs nothing outside its sandbox: the note offers no such thing.
+    let gate = Recorder::answering(contracts::gate::Verdict::ReadOnly);
+    let report = bash(&dir, &gate, ask).unwrap();
+    assert!(report.contains("looks like the sandbox's"), "{report}");
+    assert!(!report.contains("escalate"), "{report}");
 }

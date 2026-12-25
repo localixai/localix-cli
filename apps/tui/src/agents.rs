@@ -12,7 +12,7 @@ use super::app::{Action, App};
 use super::cells;
 use super::screen::Block;
 use super::style;
-use super::views::{AgentState, Running, SessionView};
+use super::views::{AgentState, SessionView};
 use crate::printable::printable;
 
 mod ends;
@@ -38,16 +38,10 @@ impl App {
                 view.started(&goal, now);
                 Block::text(width, goal, cells::user)
             }
-            Event::Call { call, name, label } => {
-                view.running.push(Running {
-                    call,
-                    name,
-                    label,
-                    since: now,
-                });
-                if let Some(lane) = &mut view.lane {
-                    lane.steps.clear();
-                }
+            Event::Call {
+                call, name, label, ..
+            } => {
+                view.calls(call, name, label, now);
                 return None;
             }
             Event::Result {
@@ -107,7 +101,7 @@ impl App {
             event @ (Event::Mode(_)
             | Event::Step(_)
             | Event::LaneStarted { .. }
-            | Event::Saved(_)
+            | Event::Saved(..)
             | Event::Show(_)
             | Event::Total(_)
             | Event::Prefill(_)
@@ -226,6 +220,10 @@ impl App {
         }
         blocks.extend(view.blocks.iter().map(|block| block.at(width)));
         self.pending = blocks;
+        // The question's own rows above it went with the screen.
+        for asked in &mut self.questions {
+            asked.printed = false;
+        }
     }
 
     /// Whether the screen must be cleared before the next frame: the view changed.

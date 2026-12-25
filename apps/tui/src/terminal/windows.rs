@@ -134,10 +134,13 @@ pub(super) fn read() -> io::Result<Vec<Input>> {
 
 /// `event`, a new size the window's: the record holds the buffer's, which is longer.
 fn sized(event: Event) -> Event {
-    match (&event, crossterm::terminal::size()) {
-        (Event::Resize(..), Ok((width, height))) => Event::Resize(width, height),
-        _ => event,
+    // The size is asked of the console for a resize alone: a paste is an event for each key.
+    if matches!(event, Event::Resize(..))
+        && let Ok((width, height)) = crossterm::terminal::size()
+    {
+        return Event::Resize(width, height);
     }
+    event
 }
 
 /// Gets the reader out of its read: a record of the window's focus, which it passes over.
@@ -167,9 +170,12 @@ pub(super) fn wake_reader() {
 pub(super) fn stop() {}
 
 /// The person's editor `command`, as their own command prompt reads it (`code --wait`), on the
-/// file at `path`.
+/// file at `path`. The prompt looks for a bare name in the current directory before the `PATH`,
+/// and that is the project: told not to, it never runs a `notepad.cmd` that lies there.
 pub(super) fn editor(command: &str, path: &std::path::Path) -> std::process::Command {
     let mut editor = std::process::Command::new("cmd");
-    editor.raw_arg(format!("/d /s /c \"{command} \"{}\"\"", path.display()));
+    editor
+        .raw_arg(format!("/d /s /c \"{command} \"{}\"\"", path.display()))
+        .env("NoDefaultCurrentDirectoryInExePath", "1");
     editor
 }

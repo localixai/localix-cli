@@ -2,6 +2,7 @@
 //! terminal; the in-process protocol and `exec --json` are not part of the ACP wire.
 
 mod auth;
+mod calls;
 mod children;
 mod commands;
 mod config;

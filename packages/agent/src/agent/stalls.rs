@@ -1,15 +1,15 @@
-//! A task that does not move, and what becomes of it: from a reply cut off at the output limit, or
-//! one with nothing in it, the model is asked to go on, a few times in a row at most; the same
-//! calls with the same results are said to be so, and end the task when they go on; and what a
-//! reply the person stopped had said is kept.
+//! A task that does not move, and what becomes of it: from a reply cut off at the output limit, one
+//! with nothing in it, or one that declines to answer, the model is asked to go on, a few times in a
+//! row at most; the same calls with the same results are said to be so, and end the task when they
+//! go on; and what a reply the person stopped had said is kept.
 
 use contracts::chat::{ChatError, Completion, Ending, Message};
 use serde_json::Value;
 
 use super::{Agent, Run, Status, said};
 
-/// Replies in a row, cut off or empty, with nothing done, that a task goes on from; the next one
-/// ends it with an error.
+/// Replies in a row, cut off, empty or declined, with nothing done, that a task goes on from; the
+/// next one ends it with an error.
 const MAX_STALLS: usize = 3;
 /// What the model is told when its output limit cut a reply off before it ended.
 const GO_ON: &str = "Your last reply was cut off at your output limit before it ended. Go on \
@@ -25,6 +25,9 @@ if it is done, say what came of it.";
 const EMPTY_THINKING: &str = "Your last reply ended with your thinking, which is above: no words \
 and no call reached anyone. Go on from it: make the call, or, if the task is done, say what came \
 of it.";
+/// The same, when it declined to go on from what it had said, which is kept before this.
+const DECLINED: &str = "Your last reply broke off after the words above: you declined to go on. Go \
+on with the task, or, if you will not, say so and why.";
 
 /// What it is told, with the person's next words, of a reply they stopped.
 const STOPPED_THERE: &str = "Your reply above was stopped before its end.";
@@ -37,29 +40,34 @@ const MAX_SAME: usize = 8 * SAME;
 /// What starts the words added to such a result.
 const REPEATED: &str = "\n\n[The same call with the same result, ";
 
-/// Whether a reply says nothing and calls nothing: it is no answer.
-pub(super) fn empty(completion: &Completion) -> bool {
-    completion.calls.is_empty() && said(completion).is_empty()
+/// Whether a reply that calls nothing is no answer: it says nothing, or the model declined to give
+/// one, even midway through its words.
+pub(super) fn unanswered(completion: &Completion) -> bool {
+    completion.calls.is_empty() && (said(completion).is_empty() || completion.refusal.is_some())
 }
 
-/// One more reply, ended as `ending` says, with nothing done; whether that is one too many in a
-/// row, the run ended with the error.
-pub(super) fn stalled(stalls: &mut usize, ending: Ending, run: &mut Run) -> bool {
+/// `reply` is one more with nothing done; whether that is one too many in a row, the run ended with
+/// the error: the model's own words where it declined to answer.
+pub(super) fn stalled(stalls: &mut usize, reply: &Completion, run: &mut Run) -> bool {
     *stalls += 1;
     if *stalls <= MAX_STALLS {
         return false;
     }
-    let how = match ending {
-        Ending::Cut => "were cut off at its output limit",
-        Ending::Whole => "had nothing in them",
+    let how = match (reply.ending, reply.refusal.as_deref()) {
+        (Ending::Whole, Some(why)) => {
+            run.status = Status::Error(format!("the model declined to answer: {why}"));
+            return true;
+        }
+        (Ending::Cut, _) => "were cut off at its output limit",
+        (Ending::Whole, None) => "had nothing in them",
     };
     run.status = Status::Error(format!("the model's replies {how} {stalls} times in a row"));
     true
 }
 
 impl Agent<'_> {
-    /// A reply cut off with no call, or an empty one, goes on: what it said is already kept, and
-    /// when it said nothing, what it thought is kept as its words. A host drops a reasoning that a
+    /// A reply cut off with no call, or one that is no answer, goes on: what it said is already kept,
+    /// and when it said nothing, what it thought is kept as its words. A host drops a reasoning that a
     /// user message follows, so the model would think it all through again, to be cut off again.
     /// Words alone: the reasoning's own parts, cut midway, may be refused when they go back.
     /// The note to go on with reaches the model as the loop's own words (`Agent::note`).
@@ -78,7 +86,8 @@ impl Agent<'_> {
             (Ending::Cut, Some(_)) => GO_ON_THINKING,
             (Ending::Cut, None) => GO_ON,
             (Ending::Whole, Some(_)) => EMPTY_THINKING,
-            (Ending::Whole, None) => EMPTY,
+            (Ending::Whole, None) if said(completion).is_empty() => EMPTY,
+            (Ending::Whole, None) => DECLINED,
         };
         self.note(run, note.into());
     }

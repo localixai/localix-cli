@@ -94,7 +94,7 @@ fn each_word_reaches_the_command_as_one_literal_argument() {
     let Transport::Stdio { command, args, .. } = &configured.unwrap()[0].transport else {
         panic!("not a stdio server");
     };
-    let script = format!("exec {}", argv(command, args));
+    let script = format!("exec {}", shell::argv(command, args));
     let output = within(Duration::from_secs(10), move || {
         let child = std::process::Command::new("/bin/sh")
             .arg("-c")

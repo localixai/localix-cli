@@ -178,6 +178,11 @@ pub(crate) fn run(
         crate::output::atif::writable(path)
             .map_err(|why| Failure::Usage(format!("--atif {why}")))?;
     }
+    // And of an answer.
+    if let Some(path) = &options.output_last_message {
+        task::keepable(path)
+            .map_err(|why| Failure::Usage(format!("-o {}: {why}", path.display())))?;
+    }
     if kind == Kind::Session {
         session_allowed(prompt, &options, std::io::stdin().is_terminal())?;
     }

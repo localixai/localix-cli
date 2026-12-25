@@ -59,6 +59,8 @@ struct Whole {
     model: Option<Value>,
     provider: Option<Value>,
     content: String,
+    /// Why the model would not answer, where it said so in the field of its own.
+    refusal: String,
     /// Each reasoning field's text, by field, in the order they came.
     thought: Vec<(&'static str, String)>,
     /// The reasoning's parts, each whole again (`reasoning_details`).
@@ -83,6 +85,7 @@ impl Whole {
     /// Whether the model wrote anything yet: words, reasoning or a call.
     fn written(&self) -> bool {
         !self.content.is_empty()
+            || !self.refusal.is_empty()
             || self.thought.iter().any(|(_, text)| !text.is_empty())
             || !self.details.is_empty()
             || !self.calls.is_empty()
@@ -112,6 +115,8 @@ impl Whole {
         let delta = &choice["delta"];
         self.content
             .push_str(delta["content"].as_str().unwrap_or(""));
+        self.refusal
+            .push_str(delta["refusal"].as_str().unwrap_or(""));
         for field in THOUGHT {
             if let Some(text) = delta[field].as_str().filter(|text| !text.is_empty()) {
                 self.thought(field).push_str(text);
@@ -207,6 +212,9 @@ impl Whole {
         message.insert("role".into(), json!("assistant"));
         let content = Some(self.content).filter(|content| !content.is_empty());
         message.insert("content".into(), json!(content));
+        if !self.refusal.is_empty() {
+            message.insert("refusal".into(), json!(self.refusal));
+        }
         for (field, text) in self.thought {
             message.insert(field.into(), json!(text));
         }

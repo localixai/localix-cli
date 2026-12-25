@@ -4,6 +4,7 @@
 //! was written.
 
 use super::glob::{self, Wild};
+use super::nested;
 use super::script;
 use super::split::split;
 use super::words::{self, name};
@@ -22,15 +23,21 @@ pub(super) fn sure(line: &str) -> Option<Vec<String>> {
     if split.unsure || split.parts.iter().any(String::is_empty) {
         return None;
     }
-    let parts: Option<Vec<String>> = split.parts.iter().map(|part| plain(part)).collect();
-    parts.filter(|parts| parts.iter().all(|part| !runs_another(part)))
+    (split.parts.iter())
+        .map(|part| {
+            // What it runs is judged as the program gets it, without the redirects among its words.
+            let runs = plain(&words::undirected(part))?;
+            plain(part).filter(|_| !runs_another(&runs))
+        })
+        .collect()
 }
 
 /// Every command of `line` a deny rule looks at, past any assignment and wrapper (`sudo` too):
 /// each layer (as written, unwrapped, past each `sudo`) as written, with its words unquoted, and
-/// with its program by name (`/usr/bin/git` is `git`). The line is read as it is, and again with
-/// its comments and here-documents apart, each line of these a line of its own: what the one
-/// reading would miss, the other finds.
+/// with its program by name (`/usr/bin/git` is `git`), and a git command without git's own options
+/// (`git -C dir push` is `git push`). The line is read as it is, again with its comments and
+/// here-documents apart, each line of these a line of its own, and each of these again with its
+/// substitutions apart: what the one reading would miss, the other finds.
 pub(super) fn every(line: &str) -> Vec<String> {
     let script = script::read(line);
     let documents = script.documents.iter().map(|line| script::read(line));
@@ -39,15 +46,24 @@ pub(super) fn every(line: &str) -> Vec<String> {
     if script.commands != line {
         texts.push(script.commands);
     }
-    let parts = (texts.iter()).flat_map(|text| split(text).parts);
-    let parts = parts.flat_map(|part| words::undirected(&part).into_iter().chain([part]));
+    let nested: Vec<String> = (texts.iter())
+        .flat_map(|text| nested::readings(text))
+        .collect();
+    let parts = (texts.iter().chain(&nested)).flat_map(|text| split(text).parts);
+    let parts = parts.flat_map(|part| {
+        let undirected = Some(words::undirected(&part)).filter(|bare| *bare != part);
+        undirected.into_iter().chain([part])
+    });
     let spellings = |command: String| {
         let mut words = words::words(&command);
         let unquoted = words.join(" ");
         if let Some(program) = words.first_mut() {
             *program = name(program).to_string();
         }
-        [command, unquoted, words.join(" ")]
+        let named = words.join(" ");
+        let git = (words.first().is_some_and(|program| program == "git"))
+            .then(|| format!("git {}", super::git::command(&words).join(" ")));
+        [command, unquoted, named].into_iter().chain(git)
     };
     parts
         .filter(|part| !part.is_empty())

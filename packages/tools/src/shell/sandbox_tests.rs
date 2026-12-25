@@ -175,6 +175,28 @@ fn a_workspace_command_changes_the_workspace_alone_and_never_its_git() {
     assert!(!outside.exists());
 }
 
+/// A `.git` that is a link to a folder of the workspace is kept where that folder is: where that
+/// cannot be told, no command runs that might write its hooks.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_workspace_command_does_not_run_where_the_git_folder_cannot_be_placed() {
+    let dir = Scratch::new();
+    dir.file("store/config", "[core]\n");
+    dir.long_way(".git", &dir.path().join("store"));
+    let workspace = Workspace::new(dir.path()).unwrap();
+    let answer = run(&Job {
+        command: "echo hook > store/pre-commit",
+        dir: workspace.root(),
+        timeout: Duration::from_secs(60),
+        hidden: &[],
+        stop: &|| false,
+        scope: Scope::Workspace,
+        workspace: &workspace,
+    });
+    assert!(!dir.path().join("store/pre-commit").exists());
+    assert!(answer.is_err());
+}
+
 /// A nested repository's `.git` is kept as the workspace's own is, in any case and made anew: a
 /// hook written there would run unconfined at the person's next commit in it. Names that only
 /// start or end like it (`.gitignore`, `.github`) are the workspace's.

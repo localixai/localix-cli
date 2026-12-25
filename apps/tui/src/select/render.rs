@@ -1,5 +1,7 @@
-//! A choice drawn: its title wrapped, a window of its options with the marked one, the line being
-//! typed, and the hint for the keys.
+//! A choice drawn: its title wrapped (cut to the window, and whole to print above it), a window of
+//! its options with the marked one, the line being typed, and the hint for the keys.
+
+use std::ops::Range;
 
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -7,17 +9,14 @@ use ratatui::text::{Line, Span};
 use super::{Choice, Select, Tabs, WINDOW};
 use crate::list::{more, window_start};
 use crate::printable::printable;
+use crate::screen::Block;
 use crate::style;
 use crate::wrap::{line_width, width as text_width, wrap};
 
 impl Select {
     /// The rows at `width`, and the cursor's place among them while typing.
     pub(crate) fn render(&self, width: usize) -> (Vec<Line<'static>>, Option<(usize, usize)>) {
-        let mut out: Vec<Line<'static>> = self
-            .title
-            .iter()
-            .flat_map(|line| title_rows(line, width))
-            .collect();
+        let mut out = titled(&self.title, width);
         if !out.is_empty() {
             out.push(Line::default());
         }
@@ -62,6 +61,48 @@ impl Select {
         out.push(Line::default());
         out.push(Line::from(Span::styled(self.hint(), style::dim())));
         (out, cursor)
+    }
+
+    /// As [`Select::render`], in `room` rows: a title they have no place for keeps its first rows,
+    /// and says how many more are above, where [`Select::whole`] is printed.
+    pub(crate) fn within(
+        &self,
+        width: usize,
+        room: usize,
+    ) -> (Vec<Line<'static>>, Option<(usize, usize)>) {
+        let (mut rows, mut cursor) = self.render(width);
+        let spilled = self.spilled(width, room);
+        if !spilled.is_empty() {
+            let count = spilled.len();
+            let s = if count == 1 { "" } else { "s" };
+            let above = format!("  … {count} more row{s} above");
+            rows.splice(spilled, [Line::from(Span::styled(above, style::dim()))]);
+            if let Some((row, _)) = &mut cursor {
+                *row -= count - 1;
+            }
+        }
+        (rows, cursor)
+    }
+
+    /// The title whole, to be printed above the question; `None` when `room` rows hold it all.
+    pub(crate) fn whole(&self, width: usize, room: usize) -> Option<Block> {
+        if self.spilled(width, room).is_empty() {
+            return None;
+        }
+        let title = self.title.clone();
+        Some(Block::drawn(width, move |width| titled(&title, width)))
+    }
+
+    /// The title's rows `room` rows have no place for: never its first, the question itself.
+    fn spilled(&self, width: usize, room: usize) -> Range<usize> {
+        let title = titled(&self.title, width).len();
+        let over = self.render(width).0.len().saturating_sub(room);
+        let kept = match over {
+            0 => title,
+            // The row that says so takes the place of one more.
+            over => title.saturating_sub(over + 1).max(1).min(title),
+        };
+        kept..title
     }
 
     /// Option `at` drawn: its mark, number or check, label, detail and value, in `columns`. Where
@@ -232,6 +273,12 @@ fn padded(text: &str, columns: usize) -> String {
     let text = printable(text);
     let pad = columns.saturating_sub(text_width(&text));
     format!("{text}{}", " ".repeat(pad))
+}
+
+/// `title` as rows of at most `width` columns.
+fn titled(title: &[Line<'static>], width: usize) -> Vec<Line<'static>> {
+    let rows = title.iter().flat_map(|line| title_rows(line, width));
+    rows.collect()
 }
 
 /// A title row wrapped at words, its rows under its own indent: a long command stays readable.

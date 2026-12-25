@@ -94,6 +94,19 @@ impl Term {
         term
     }
 
+    /// A session in a workspace where `saved` sessions were saved before.
+    pub(crate) fn after(model: &Model, saved: u64) -> Self {
+        let home = place();
+        let ran_in = workspace(&home).canonicalize().unwrap();
+        let ran_in = ran_in.display().to_string();
+        for n in 0..saved {
+            home.save_session(&format!("17000000{n:02}-ab12"), &ran_in, 1_700_000_000 + n);
+        }
+        let term = Self::spawn_at(home, model, &[], &[]);
+        term.wait_for("❯", Duration::from_secs(10));
+        term
+    }
+
     /// The session's home: what it saved is read there.
     pub(crate) fn home(&self) -> &std::path::Path {
         self.home.path()

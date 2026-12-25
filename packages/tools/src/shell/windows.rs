@@ -38,7 +38,10 @@ pub fn shell(command: &str) -> io::Result<Command> {
 /// Git for Windows' bash, looked for at each command: one installed meanwhile is used at once.
 fn found() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
+    // One that is not absolute (`.`, `bin`) is a folder of the project llx was started in.
+    let dirs: Vec<PathBuf> = (std::env::split_paths(&path))
+        .filter(|dir| dir.is_absolute())
+        .collect();
     let under =
         |name: &str, rest: &str| std::env::var_os(name).map(|at| PathBuf::from(at).join(rest));
     let installed: Vec<PathBuf> = [

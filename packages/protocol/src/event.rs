@@ -17,6 +17,7 @@ pub enum Event {
         call: String,
         name: String,
         label: Label,
+        on: WorksOn,
     },
     /// The call `call` ended, and how.
     Result {
@@ -54,8 +55,8 @@ pub enum Event {
     /// The session, a lane, ended: the interface lets it go, with its agents, and nothing more
     /// is said in it.
     LaneEnded,
-    /// This directory's saved sessions, newest first.
-    Saved(Vec<Saved>),
+    /// This directory's saved sessions, newest first, and how many older ones are left out.
+    Saved(Vec<Saved>, usize),
     /// Show the session: it was opened, or asked for and open already.
     Show(String),
     /// The session started an agent.
@@ -129,6 +130,18 @@ pub struct Label {
     pub doing: String,
     pub done: String,
     pub subject: String,
+}
+
+/// What a call works on, as data and as the model wrote it: for a reader that runs or opens it,
+/// where a [`Label`] is only read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum WorksOn {
+    /// A shell command, and the directory it names to run in (empty for the workspace).
+    Command { command: String, directory: String },
+    /// The files a patch names.
+    Files(Vec<String>),
+    #[default]
+    Other,
 }
 
 /// Tokens and money, in all.

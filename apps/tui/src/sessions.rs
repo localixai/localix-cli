@@ -69,8 +69,9 @@ impl App {
     }
 
     /// The saved sessions came: the list open lists them, on the row it was on.
-    pub(super) fn saved(&mut self, saved: Vec<Saved>) {
+    pub(super) fn saved(&mut self, saved: Vec<Saved>, older: usize) {
         self.saved = saved;
+        self.older = older;
         let Some(list) = &self.listing else { return };
         let on = list.rows.get(list.at).cloned();
         let rows = self.session_rows();
@@ -195,6 +196,14 @@ impl App {
                 )),
             }
             out.push(Line::from(spans));
+        }
+        // Said under the last row, once the list is scrolled to it.
+        if self.older > 0 && start + WINDOW >= list.rows.len() {
+            let older = cells::count(self.older as u64, "older session");
+            out.push(Line::from(Span::styled(
+                format!("    … {older}"),
+                style::dim(),
+            )));
         }
         out.push(Line::default());
         let chosen = match list.rows.get(list.at) {

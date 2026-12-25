@@ -2,6 +2,7 @@
 //! stopped it: to the model as it ended, with the person's next task when the person stopped it,
 //! not at all when the model did or the session ended; then listed as ended for the person.
 
+use std::fmt::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -49,8 +50,21 @@ impl Watched {
         };
         let waited = monitor::wait(&watch, &|| self.stop.asked(), &seen);
         let end = how(&waited, self.stop.by(), started.elapsed());
+        // A check kept from what it looks at may say nothing (`curl -sf` of a local port), so a
+        // wait that ran out in the sandbox is told of it whatever was printed.
+        let limits = match waited.ended {
+            Ended::TimedOut => tools::shell::limits(self.scope),
+            Ended::Met | Ended::Unrunnable | Ended::Stopped => None,
+        };
         let last = waited.last.unwrap_or_default();
-        let entry = crate::arrivals::monitor(&self.name, &end.how, &said(&last));
+        let mut told = said(&last);
+        if let Some(limits) = limits {
+            let _ = write!(
+                told,
+                "\n(It ran in the sandbox, which may be why: {limits})"
+            );
+        }
+        let entry = crate::arrivals::monitor(&self.name, &end.how, &told);
         let of = Of {
             id: &self.id,
             name: &self.name,

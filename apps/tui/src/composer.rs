@@ -18,7 +18,8 @@ mod marks;
 mod render;
 mod undo;
 
-use marks::{cleaned, unpasted};
+pub(crate) use marks::cleaned;
+use marks::unpasted;
 
 #[derive(Default)]
 pub(crate) struct Composer {

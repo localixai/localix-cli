@@ -29,9 +29,7 @@ fn paths(app: App) -> Option<(PathBuf, PathBuf)> {
 /// The catalog: the built-in one, under the last fetched one when there is one (and read only
 /// for a provider that one lacks).
 pub fn load(app: App) -> Catalog {
-    let fetched = paths(app)
-        .and_then(|(cache, _)| store::read(&cache))
-        .and_then(|text| Catalog::read(text).ok());
+    let fetched = paths(app).and_then(|(cache, _)| Catalog::open(&cache));
     match fetched {
         Some(fetched) => fetched.over_built_in(),
         None => Catalog::built_in(),
@@ -78,7 +76,7 @@ fn settle(
     }
     // The ETag stands for the copy kept as lines: one that is not (cut short, or kept by an
     // earlier llx as one document, read whole at every start) is asked for whole.
-    let whole = store::read(cache).is_some_and(|text| Catalog::is_kept(&text));
+    let whole = Catalog::is_kept(cache);
     let etag = store::read(etag_path).filter(|_| whole);
     let reply = fetch(etag.as_deref())?;
     match reply.status {

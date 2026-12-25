@@ -272,3 +272,15 @@ fn a_prompt_that_comes_after_the_person_left_gets_nothing() {
         "a lane that first waits after the leave"
     );
 }
+
+#[test]
+fn a_message_that_begins_with_a_path_reaches_the_task_running() {
+    let (inputs, _) = inputs();
+    assert!(inputs.input(sent("/Users/me/notes.md summarise this"), true));
+    assert!(inputs.input(sent("/status"), true));
+    assert_eq!(
+        inputs.steered("s1"),
+        ["/Users/me/notes.md summarise this"],
+        "a command waits for the task to end"
+    );
+}

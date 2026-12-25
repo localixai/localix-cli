@@ -5,8 +5,9 @@
 #   . run.sh exec    sourced by the next step's shell, which llx then replaces (exec): while the
 #                    agent runs, no other process of the step holds the step's variables, the
 #                    provider's key among them, so llx's own guard is the only one that matters;
-#                    where privileges are dropped, through sudo and this script's lockdown, which
-#                    becomes llx with neither sudo nor the runner's groups (setpriv);
+#                    where privileges are dropped, through sudo and this script's lockdown, under
+#                    which llx has neither sudo nor the runner's groups (setpriv), and cannot
+#                    change what the next step runs from (guarded);
 #   run.sh finish    writes the outputs and the summary whatever happened, and ends with llx's code.
 # Inputs arrive as INPUT_* variables, so nothing from a workflow or from the model is ever part of
 # a command's text.
@@ -120,8 +121,10 @@ note() { printf '%s\n' "$*" >>"$dir/notes"; }
 # A hosted runner's user has passwordless sudo, and the docker group: either reads any process's
 # memory, llx's key among them. Dropped, llx and every command it starts run as the same user with
 # no supplementary group, nogroup as their group, and no_new_privs, which keeps sudo and every other
-# setuid program from raising them; llx is non-dumpable, so no command can read it either.
-can_drop() { command -v setpriv >/dev/null && sudo -n true >/dev/null 2>&1; }
+# setuid program from raising them; llx is non-dumpable, so no command can read it either. As root
+# (a job container's default) there is no unprivileged user of the runner's own to become, so the
+# drop does not apply.
+can_drop() { [ "$(id -u)" -ne 0 ] && command -v setpriv >/dev/null && sudo -n true >/dev/null 2>&1; }
 
 choose_privileges() {
   local linux=false how=keep
@@ -130,26 +133,34 @@ choose_privileges() {
     keep) ;;
     drop)
       $linux || die "privileges: drop is for Linux runners"
-      can_drop || die "privileges: drop needs passwordless sudo and setpriv; set privileges: keep"
+      can_drop || die "privileges: drop needs a non-root runner with passwordless sudo and setpriv; set privileges: keep"
       how=drop
       ;;
     *)
       if $linux && can_drop; then
         how=drop
       elif $linux; then
-        note "llx: privileges kept: no passwordless sudo or setpriv to drop them with."
+        note "llx: privileges kept: no non-root runner with passwordless sudo and setpriv to drop to."
       fi
       ;;
   esac
   echo "$how" >"$dir/privileges"
-  [ "$how" = keep ] || note "llx: sudo and the runner's groups dropped for llx and every command it runs."
+  # drop asked by name must be the full guarantee or refused (lockdown, where root gets no namespace),
+  # not silently degraded; the default degrades with a note where it must.
+  if [ "$how" = drop ] && [ "${INPUT_PRIVILEGES:-}" = drop ]; then : >"$dir/drop-required"; fi
 }
+
+# Where finish finds its programs: the step's own PATH begins with folders the runner's user may
+# write, and so an agent's command, and finish holds the step's variables again.
+system_path=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin
 
 # Root, started by sudo from exec with the run's directory: the step's variables sudo dropped or
 # changed put back, sudo checked to be gone under setpriv and no service socket left in reach, then
-# llx in its place. The directory comes as an argument: sudo-rs (Ubuntu 26.04's sudo) takes no -E.
+# llx, in namespaces of its own where the system lets root make them (guarded), else in this
+# shell's place. The directory comes as an argument: sudo-rs (Ubuntu 26.04's sudo) takes no -E.
 lockdown() {
-  local run=${1:?} uid=${SUDO_UID:-} group arg args=() var sock drop
+  local run=${1:?} uid=${SUDO_UID:-} group arg args=() var sock drop tool
+  local own=(unshare --mount --pid --fork --kill-child --mount-proc --propagation private --)
   dir=$run
   if [ -f "$run/kept" ]; then
     while IFS= read -r -d '' var; do export "${var?}"; done <"$run/kept"
@@ -162,13 +173,120 @@ lockdown() {
   drop=(setpriv --reuid="$uid" --regid="$group" --clear-groups --no-new-privs --inh-caps=-all --ambient-caps=-all --bounding-set=-all --)
   if "${drop[@]}" sudo -n true >/dev/null 2>&1; then die "privileges: sudo still works without privileges; set privileges: keep"; fi
   # A service's socket the runner reaches by a group or an ACL (docker, containerd) runs anything as
-  # root; one that is everyone's by its mode (D-Bus, the journal) does not.
+  # root; one that is everyone's by its mode (D-Bus, the journal) does not, so it is skipped — save a
+  # socket of a service known to run things as root (docker, containerd, podman, crio), which is
+  # refused whatever its mode, so a docker socket left world-writable (a copied `chmod 666` cure for
+  # its permission error) is caught too. A socket the dropped user owns is its own (a rootless
+  # service running as that user), no way to root, so it is left be.
   # shellcheck disable=SC2086 # the directories are words
   while IFS= read -r -d '' sock; do
     if "${drop[@]}" test -w "$sock"; then die "privileges: llx's commands could still reach $sock; set privileges: keep"; fi
-  done < <(find ${LLX_ACTION_SOCKET_DIRS:-/run} -maxdepth 3 -type s ! -user "$uid" ! -perm -o+w -print0 2>/dev/null)
+  done < <(find ${LLX_ACTION_SOCKET_DIRS:-/run} -maxdepth 3 -type s ! -user "$uid" \
+    \( ! -perm -o+w -o -name docker.sock -o -name containerd.sock -o -name podman.sock -o -name crio.sock \) -print0 2>/dev/null)
+  for tool in jq perl; do
+    PATH=$system_path command -v "$tool" >/dev/null || die "privileges: $tool is in no system folder ($system_path); set privileges: keep"
+  done
   while IFS= read -r -d '' arg; do args+=("$arg"); done <"$run/args"
-  exec "${drop[@]}" "${args[@]}"
+  # Said only now, past every check above: the drop is in effect and llx is about to run, so a run
+  # the lockdown refused never claims it in the summary.
+  note "llx: sudo and the runner's groups dropped for llx and every command it runs."
+  if ! "${own[@]}" true 2>/dev/null; then
+    # drop asked by name promises the last step cannot be changed; without a namespace that cannot be
+    # kept, so it is refused, not quietly degraded. The default drops what it can and says the rest.
+    if [ -f "$run/drop-required" ]; then
+      die "privileges: drop needs a mount namespace this runner denies root; set privileges: keep, or use a runner that allows namespaces"
+    fi
+    echo "llx: no namespaces here: what a command changes in the runner's own files, the next steps run" >&2
+    note "llx: this runner gives no namespaces, so a command could change what the job's next steps run."
+    exec "${drop[@]}" "${args[@]}"
+  fi
+  # unshare ignores the signals a cancelled job sends: they go to the process it started.
+  set -m # each in a group of its own, where an interrupt is not ignored
+  "${own[@]}" "$BASH" "${BASH_SOURCE[0]}" guarded "$run" "$uid" "$(runner_folder)" "${#drop[@]}" "${drop[@]}" "${args[@]}" <&0 &
+  relay "$!" "\$(cat /proc/$!/task/$!/children)"
+}
+
+# relay PID TO: waits for PID and ends as it did; a signal meanwhile goes to TO, as a SIGTERM.
+relay() {
+  local code
+  # shellcheck disable=SC2064 # both are known now
+  trap "kill -TERM $2 2>/dev/null" INT TERM HUP
+  while :; do
+    wait "$1"
+    code=$?
+    kill -0 "$1" 2>/dev/null || exit "$code" # else a signal ended the wait, not the process
+  done
+}
+
+# The folder of the runner's own programs (bin/Runner.Worker), found among this process's parents.
+runner_folder() {
+  local pid=$$ exe
+  while [ "${pid:-0}" -gt 1 ]; do
+    exe=$(readlink "/proc/$pid/exe")
+    if [[ $exe == */bin/Runner.Worker ]]; then printf '%s' "${exe%/bin/Runner.Worker}"; return; fi
+    pid=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$pid/status" 2>/dev/null)
+  done
+}
+
+# Root, the first process of a mount and a process namespace: what the job's next steps run from
+# and who may log in made read-only, then llx started and waited for. The processes a command left behind come to this
+# shell, which reaps them; it ends with llx, and the kernel kills the rest, so none of them waits
+# for the next step.
+# guarded RUN UID RUNNER N DROP... COMMAND...: DROP, N words, is the setpriv line COMMAND runs under.
+guarded() {
+  local uid=$2 worker=$3 drop=("${@:5:$4}") here=$PWD path at kept=() pins=() logins
+  dir=$1
+  shift 4
+  # This script, the actions of the job, the files the runner reads variables and PATH from, llx
+  # itself, and the runner's own programs.
+  for path in "$(dirname -- "${BASH_SOURCE[0]}")" "${RUNNER_WORKSPACE:+${RUNNER_WORKSPACE%/*}/_actions}" \
+    "${GITHUB_ENV:+${GITHUB_ENV%/*}}" "${RUNNER_TEMP:+$RUNNER_TEMP/llx-bin}" ${worker:+"$worker/bin" "$worker/externals"}; do
+    [ -n "$path" ] && [ -d "$path" ] || continue
+    kept+=("$(realpath -- "$path")")
+  done
+  # The event file a later llx step reads the base commit from (instructions-from: base): held so a
+  # command cannot point that step at a commit of its own.
+  if [ -n "${GITHUB_EVENT_PATH:-}" ] && [ -f "$GITHUB_EVENT_PATH" ]; then
+    kept+=("$(realpath -- "$GITHUB_EVENT_PATH")")
+  fi
+  # The user's own ssh folder: with a key added there, a command logs in to this machine's sshd, and
+  # that session is outside of all this, sudo and all. Made here when missing, so no command makes it.
+  logins=$(getent passwd "$uid" | cut -d : -f 6)
+  if [ -d "$logins" ]; then
+    logins=$logins/.ssh
+    [ ! -L "$logins" ] || die "privileges: $logins is a link, which a command could point elsewhere; set privileges: keep"
+    [ -d "$logins" ] || install -d -m 700 -o "$uid" -g "$(id -g "$uid")" -- "$logins" ||
+      die "privileges: could not make $logins; set privileges: keep"
+    kept+=("$(realpath -- "$logins")")
+  fi
+  # A folder above one of them that could be renamed, another put in its place, is held by a mount
+  # on itself: the kernel renames no mount point.
+  for path in "${kept[@]}"; do
+    at=$path
+    while [ "$at" != / ]; do
+      if "${drop[@]}" test -w "$(dirname -- "$at")"; then pins+=("$at"); fi
+      at=$(dirname -- "$at")
+    done
+  done
+  while IFS= read -r -d '' path; do
+    mount --rbind -- "$path" "$path" || die "privileges: could not hold $path in place; set privileges: keep"
+  done < <(printf '%s\0' ${pins[@]+"${pins[@]}"} | sort -zu)
+  for path in "${kept[@]}"; do
+    if ! { mount --bind -- "$path" "$path" && mount -o remount,bind,ro -- "$path"; }; then
+      die "privileges: could not make $path read-only; set privileges: keep"
+    fi
+  done
+  # The user's service manager starts programs outside of all this: its sockets (D-Bus, systemd's
+  # own) go under a fresh tmpfs. The user's own and writable (mode 700), so a program that keeps its
+  # runtime files in XDG_RUNTIME_DIR, which the hosted images point here, still runs.
+  if [ -d "/run/user/$uid" ]; then
+    mount -t tmpfs -o "nosuid,nodev,mode=700,uid=$uid,gid=$(id -g "$uid")" none "/run/user/$uid" ||
+      die "privileges: could not replace /run/user/$uid; set privileges: keep"
+  fi
+  cd -- "$here" || die "privileges: the working directory is gone" # by its path, through the mounts
+  set -m
+  "$@" <&0 &
+  relay "$!" "$!"
 }
 
 # The step's variables sudo drops or changes (it resets the environment: PATH, HOME, the key), for
@@ -200,7 +318,14 @@ trusted_instructions() {
   note "llx: instructions from ${rev:0:12} ($count files), not the checkout's."
 }
 
-is_instruction() { [[ $1 =~ (^|/)(AGENTS\.override\.md|AGENTS\.md|CLAUDE\.md)$ ]]; }
+# In any case, as the disk may take it (macOS's opens Agents.md as AGENTS.md, and a long s as an s).
+is_instruction() {
+  local yes=1
+  shopt -s nocasematch
+  if [[ $1 =~ (^|/)(AGENT(S|ſ)(\.override)?|CLAUDE)\.md$ ]]; then yes=0; fi
+  shopt -u nocasematch
+  return "$yes"
+}
 
 # A path inside the repository with . and .. resolved; fails when it leaves it.
 inside() {
@@ -219,45 +344,83 @@ inside() {
   [ -n "$out" ] && printf '%s' "$out"
 }
 
+# PATH in REV with symlinks followed inside the revision, to the file whose text to restore: for a
+# link git prints its target's path, not the file it names, so writing that out would lose the rules.
+# Fails (the whole restore is then not ready) where a link leaves the revision, names no file or loops.
+resolve_link() {
+  local rev=$1 path=$2 mode target depth=0
+  while [ "$depth" -lt 5 ]; do
+    mode=$(git ls-tree "$rev" -- "$path" | cut -c1-6)
+    [ "$mode" = 120000 ] || { printf '%s' "$path"; return 0; }
+    target=$(git show "$rev:$path") || return 1
+    case $target in /*) return 1 ;; esac # an absolute link is not the checkout's
+    [[ $path == */* ]] && target=${path%/*}/$target
+    path=$(inside "$target") || return 1
+    [ "$(git cat-file -t "$rev:$path" 2>/dev/null)" = blob ] || return 1 # nothing there, or a folder
+    depth=$((depth + 1))
+  done
+  return 1
+}
+
 # restore_instructions REV, in the repository's top: prints how many files it put back or removed.
+# Paths go from git with their end marked by a zero byte: written as lines, git quotes some.
 restore_instructions() {
-  local rev=$1 paths queue next path line target depth=0 exclude n=0
-  paths=$( { git ls-tree -r --name-only "$rev"; git ls-files --cached --others --exclude-standard; } |
-    while IFS= read -r path; do if is_instruction "$path"; then echo "$path"; fi; done | sort -u)
-  queue=$(git ls-tree -r --name-only "$rev" | while IFS= read -r path; do if is_instruction "$path"; then echo "$path"; fi; done)
+  local rev=$1 paths=() queue=() next path src target depth=0 exclude
+  while IFS= read -r -d '' path; do
+    if is_instruction "$path"; then paths+=("$path"); fi
+  done < <(git ls-tree -r -z --name-only "$rev")
+  queue=(${paths[@]+"${paths[@]}"})
+  while IFS= read -r -d '' path; do
+    if is_instruction "$path" && ! among "$path" ${paths[@]+"${paths[@]}"}; then paths+=("$path"); fi
+  done < <(git ls-files -z --cached --others --exclude-standard)
   # What the revision's files import, to the depth llx reads (3), as the revision has it.
-  while [ -n "$queue" ] && [ "$depth" -lt 3 ]; do
-    next=''
-    while IFS= read -r path; do
-      while IFS= read -r line; do
-        target=$(sed -n 's/^[[:space:]]*@\([^[:space:]]\{1,\}\)[[:space:]]*$/\1/p' <<<"$line")
-        case $target in '' | \~/* | /*) continue ;; esac # the home's and absolute paths are not the checkout's
+  while [ "${#queue[@]}" -gt 0 ] && [ "$depth" -lt 3 ]; do
+    next=()
+    for path in "${queue[@]}"; do
+      # llx reads a link's target but resolves its imports by the named file's own directory, so
+      # read the target's text here while keeping $path for the import's path. A link that cannot be
+      # followed is left to fail the write below.
+      src=$(resolve_link "$rev" "$path") || continue
+      while IFS= read -r target; do
+        case $target in \~/* | /*) continue ;; esac # the home's and absolute paths are not the checkout's
         [[ $path == */* ]] && target=${path%/*}/$target
         target=$(inside "$target") || continue
-        if ! grep -Fxq -- "$target" <<<"$paths"; then paths=$paths$'\n'$target next=$next$'\n'$target; fi
-      done < <(git show "$rev:$path" 2>/dev/null)
-    done <<<"$queue"
-    queue=$(sed '/^$/d' <<<"$next")
+        if ! among "$target" "${paths[@]}"; then paths+=("$target") next+=("$target"); fi
+      done < <(git show "$rev:$src" 2>/dev/null | sed -n 's/^[[:space:]]*@\([^[:space:]]\{1,\}\)[[:space:]]*$/\1/p')
+    done
+    queue=(${next[@]+"${next[@]}"})
     depth=$((depth + 1))
   done
   exclude=$(git rev-parse --git-path info/exclude)
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
+  # All removed before any is put back: two names may be one file of the disk.
+  for path in ${paths[@]+"${paths[@]}"}; do
     # Never through a link the checkout put on the way.
     target=$path
     while [[ $target == */* ]]; do target=${target%/*}; [ ! -L "$target" ] || return 1; done
     rm -f -- "$path" || return 1
+  done
+  for path in ${paths[@]+"${paths[@]}"}; do
     if git cat-file -e "$rev:$path" 2>/dev/null; then
-      mkdir -p -- "$(dirname -- "$path")" && git show "$rev:$path" >"$path" || return 1
+      # A symlinked instruction file (AGENTS.md -> CLAUDE.md) is restored by the text it points at,
+      # not the link's target path written out as a regular file.
+      target=$(resolve_link "$rev" "$path") || return 1
+      mkdir -p -- "$(dirname -- "$path")" && git show "$rev:$target" >"$path" || return 1
     fi
-    if git ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
+    if git --literal-pathspecs ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
       git update-index --skip-worktree -- "$path" || return 1
     elif [ -e "$path" ]; then
-      mkdir -p -- "$(dirname -- "$exclude")" && printf '/%s\n' "$path" >>"$exclude"
+      mkdir -p -- "$(dirname -- "$exclude")" && sed 's/[][*?\\ ]/\\&/g; s|^|/|' <<<"$path" >>"$exclude"
     fi
-    n=$((n + 1))
-  done <<<"$paths"
-  echo "$n"
+  done
+  echo "${#paths[@]}"
+}
+
+# among VALUE LIST...: whether the list has the value.
+among() {
+  local value=$1 item
+  shift
+  for item in "$@"; do [ "$item" != "$value" ] || return 0; done
+  return 1
 }
 
 prepare() {
@@ -368,6 +531,11 @@ calls() {
 finish() {
   local run=${LLX_RUN:-} code status delim fence answer='' last='{}' error='' redacted=0
   if install_only && [ "${PREPARED:-}" = success ]; then exit 0; fi
+  # This step holds the key again, and an agent's command could write in the home (jq reads ~/.jq),
+  # in folders of PATH, and in the run's directory: no program is taken from there, no link followed.
+  export PATH="$system_path:$PATH" HOME=/
+  if [ -L "$run" ]; then rm -f -- "$run"; fi
+  if [ -n "$run" ]; then find "$run" -mindepth 1 ! -type f -exec rm -rf -- {} + 2>/dev/null; fi
   code=$(ended)
   if [ -n "$run" ]; then redacted=$(redact "$run/result.txt" "$run/events.jsonl"); fi
   case "$code" in
@@ -425,6 +593,7 @@ case "${1:-}" in
   prepare) prepare ;;
   exec) start ;;
   lockdown) lockdown "${2:-}" ;;
+  guarded) shift && guarded "$@" ;;
   finish) finish ;;
   *) die "run.sh prepare, . run.sh exec, or run.sh finish" ;;
 esac

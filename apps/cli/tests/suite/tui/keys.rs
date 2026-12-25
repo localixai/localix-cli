@@ -2,7 +2,7 @@
 //! the person's editor while it runs.
 
 use super::LONG;
-use crate::common::model::Model;
+use crate::common::model::{Model, Reply, said};
 use crate::common::term::{Term, key};
 
 /// The key reader waits on the terminal, not on a clock (ARCHITECTURE.md R9): while nobody types,
@@ -60,4 +60,47 @@ fn the_editor_has_the_keys_while_it_runs() {
     term.type_text("from the editor").press(key::ENTER);
     term.wait_for("❯ from the editor", LONG);
     let _ = std::fs::remove_dir_all(place);
+}
+
+/// Notepad ends its lines with a carriage return and a line feed: the prompt takes them as lines.
+#[test]
+fn what_an_editor_saved_with_windows_line_endings_is_plain_lines_in_the_prompt() {
+    let model = Model::start(vec![Reply::done("Read.")]);
+    let place = std::env::temp_dir().join(format!("llx-editor-crlf-{}", std::process::id()));
+    std::fs::create_dir_all(&place).unwrap();
+    let editor = place.join("editor.sh");
+    std::fs::write(&editor, "#!/bin/sh\nprintf 'one\\r\\ntwo\\r\\n' > \"$1\"\n").unwrap();
+    let mode = <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755);
+    std::fs::set_permissions(&editor, mode).unwrap();
+    let mut term = Term::spawn(&model, &[], &[("VISUAL", editor.to_str().unwrap())]);
+    term.wait_for("❯", LONG);
+    term.press(key::CTRL_G);
+    term.wait_for("❯ one", LONG);
+    term.press(key::ENTER);
+    term.wait_for("Worked for", LONG);
+    let sent = model.requests()[0].to_string();
+    assert!(
+        sent.contains(r"one\ntwo") && !sent.contains(r"\r"),
+        "{sent}"
+    );
+    let _ = std::fs::remove_dir_all(place);
+}
+
+#[test]
+fn a_file_dropped_before_the_words_is_sent_as_its_path() {
+    // The bug: the path in the mark's place read as a command, and no task ran.
+    let model = Model::start(vec![Reply::done("Summed up.")]);
+    let mut term = Term::start(&model, &[]);
+    let file = term.file("notes.md");
+    std::fs::write(&file, "notes").unwrap();
+    // A terminal ends the path it writes with a space.
+    term.press(&format!("\x1b[200~{} \x1b[201~", file.display()));
+    term.wait_for("[file: notes.md]", LONG);
+    term.type_text("summarise this").press(key::ENTER);
+    term.wait_for("Summed up.", LONG);
+    let asked = said(&model, 0);
+    assert!(
+        asked.contains(&format!("{} summarise this", file.display())),
+        "{asked}"
+    );
 }

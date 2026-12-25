@@ -144,7 +144,7 @@ impl App {
         let beat = self.views.sessions[at].busy;
         let room = self.answer_room();
         if let Some(thought) = &mut self.views.sessions[at].thinking {
-            thought.frame(now);
+            thought.frame(now, width, room);
         }
         let piece = (self.views.sessions[at].writing.as_mut())
             .and_then(|answer| answer.frame(width, room, now, beat));
@@ -191,10 +191,10 @@ impl App {
     /// The rows the live area draws of the answer the session shown is writing, a blank row
     /// under them.
     pub(super) fn writing_rows(&self, now: Instant) -> Vec<Line<'static>> {
-        let (width, room, motion) = (self.width, self.answer_room(), self.motion);
+        let (room, motion) = (self.answer_room(), self.motion);
         let mut rows = vec![];
         if let Some(thought) = &self.shown().thinking {
-            rows.extend(thought.live(&self.thoughts, width, room, now, motion));
+            rows.extend(thought.live(&self.thoughts, room, now, motion));
         }
         let writing = self.shown().writing.as_ref();
         let words = writing
@@ -238,7 +238,7 @@ pub(super) fn closes(event: &Event) -> bool {
         | Event::Step(_)
         | Event::Updated(_)
         | Event::LaneStarted { .. }
-        | Event::Saved(_)
+        | Event::Saved(..)
         | Event::Show(_)
         | Event::Started { .. }
         | Event::Spent(_)

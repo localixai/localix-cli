@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::thread::Scope;
 use std::time::Duration;
 
-use contracts::history::History;
+use contracts::history::{History, Session};
 use protocol::{Event, Target};
 
 use self::ending::{AllLanes, Lanes, Leaving};
@@ -161,9 +161,14 @@ impl<'e> Desk<'e> {
     /// This directory's saved sessions for the list, newest first, without the agents'.
     fn list(&self) {
         let here = self.shared.workspace.root().display().to_string();
-        let saved = crate::commands::sessions::here(self.shared.history.list(), &here);
-        let rows = saved.iter().take(SAVED);
-        let rows = rows.map(|session| {
+        let wanted = |session: &Session| crate::commands::sessions::ran_in(session, &here);
+        let saved = self.shared.history.newest(SAVED, &wanted);
+        // Fewer than asked for are all there are: nothing to count.
+        let older = match saved.len() < SAVED {
+            true => 0,
+            false => self.shared.history.count(&wanted).saturating_sub(SAVED),
+        };
+        let rows = saved.iter().map(|session| {
             let (title, meta) = crate::commands::sessions::brief(session);
             protocol::Saved {
                 id: session.id.clone(),
@@ -171,7 +176,7 @@ impl<'e> Desk<'e> {
                 meta,
             }
         });
-        self.ui.send(Event::Saved(rows.collect()));
+        self.ui.send(Event::Saved(rows.collect(), older));
     }
 
     /// Start a lane on its own thread; one opened after the first is shown at once.

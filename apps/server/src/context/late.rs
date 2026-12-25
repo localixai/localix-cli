@@ -9,27 +9,37 @@ use std::sync::{Arc, LazyLock};
 
 use contracts::history::Session;
 
-type Gather = Box<dyn FnOnce() -> String + Send>;
+use super::Gathered;
+
+type Gather = Box<dyn FnOnce() -> Gathered + Send>;
 
 /// A context gathered the first time it is read.
 #[derive(Clone)]
-pub(crate) struct Late(Arc<LazyLock<String, Gather>>);
+pub(crate) struct Late(Arc<LazyLock<Gathered, Gather>>);
 
 impl Late {
     /// What `gather` returns, asked when the context is first read.
-    pub(crate) fn new(gather: impl FnOnce() -> String + Send + 'static) -> Self {
+    pub(crate) fn new(gather: impl FnOnce() -> Gathered + Send + 'static) -> Self {
         Self(Arc::new(LazyLock::new(Box::new(gather))))
     }
 
     /// A context already gathered, as a test gives one.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn said(text: String) -> Self {
-        Self::new(move || text)
+        Self::new(move || Gathered {
+            text,
+            left_out: None,
+        })
     }
 
     /// The context: gathered now if no one read it yet (another reader waits for the same one).
     pub(crate) fn get(&self) -> &str {
-        self.0.as_str()
+        &self.0.text
+    }
+
+    /// What was left out of it, as the person is told it: gathered as [`Late::get`] does.
+    pub(crate) fn left_out(&self) -> Option<&str> {
+        self.0.left_out.as_deref()
     }
 
     /// This context going on from `session` ([`super::resumed`]): itself for a session that has
@@ -39,7 +49,10 @@ impl Late {
             return self.clone();
         }
         let (fresh, session, root) = (self.clone(), session.clone(), root.to_path_buf());
-        Self::new(move || super::resumed(fresh.get(), &session, &root))
+        Self::new(move || Gathered {
+            text: super::resumed(fresh.get(), &session, &root),
+            left_out: fresh.left_out().map(str::to_string),
+        })
     }
 }
 

@@ -301,3 +301,21 @@ fn the_terminal_sign_in_without_a_terminal_says_how_to_sign_in() {
         "{said}"
     );
 }
+
+#[test]
+fn signing_out_names_a_host_whose_key_stays_in_the_settings_on_stderr() {
+    let home = Home::new();
+    let host = json!({"name": "work", "url": "https://llm.example/v1", "key": "sk-of-the-host"});
+    home.with_settings(&json!({"hosts": [host]}));
+    let said = home.path().join("said");
+    let mut command = home.llx(&["acp", "--no-advice"]);
+    command.stderr(std::fs::File::create(&said).unwrap());
+    let mut agent = Client::spawn(command);
+    agent.initialize(2);
+    agent.call(2, "auth/logout", json!({}));
+    assert_eq!(agent.response(2)["result"], json!({}));
+    agent.finish();
+    let said = std::fs::read_to_string(said).unwrap();
+    assert!(said.contains("work's key is still in"), "{said}");
+    assert!(!said.contains("sk-of-the-host"), "{said}");
+}

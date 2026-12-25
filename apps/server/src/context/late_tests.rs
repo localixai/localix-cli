@@ -7,7 +7,10 @@ fn a_context_is_gathered_when_first_read_and_once() {
     static GATHERED: AtomicUsize = AtomicUsize::new(0);
     let late = Late::new(|| {
         GATHERED.fetch_add(1, Ordering::SeqCst);
-        "the context".to_string()
+        Gathered {
+            text: "the context".into(),
+            left_out: None,
+        }
     });
     let shared = late.clone();
     assert_eq!(

@@ -66,8 +66,15 @@ pub(crate) enum Answer {
     Plain,
 }
 
+/// The context as it was gathered.
+pub(crate) struct Gathered {
+    pub text: String,
+    /// What the project's instructions asked for and did not get, as the person is told it.
+    pub left_out: Option<String>,
+}
+
 /// The whole context: the environment, the answer's forms and the project's instructions.
-pub(crate) fn gather(environment: &Environment) -> String {
+pub(crate) fn gather(environment: &Environment) -> Gathered {
     let mut parts = vec![describe(environment)];
     if !environment.repository.is_empty() {
         parts.push(environment.repository.to_string());
@@ -79,14 +86,17 @@ pub(crate) fn gather(environment: &Environment) -> String {
         )),
         Answer::Plain => {}
     }
-    let instructions = instructions(environment.root, environment.private);
+    let (instructions, left_out) = instructions(environment.root, environment.private);
     if !instructions.is_empty() {
         parts.push(instructions);
     }
     if !environment.skills.is_empty() {
         parts.push(environment.skills.to_string());
     }
-    parts.join("\n\n")
+    Gathered {
+        text: parts.join("\n\n"),
+        left_out,
+    }
 }
 
 /// The context `fresh` going on from `session`, with what it did before: a resumed run, or a
@@ -158,22 +168,23 @@ fn runnable(dir: &Path, name: &str) -> bool {
 }
 
 /// The person's own instructions, then the project's from the repository root down to `root`,
-/// each in its own block, capped, with nothing under `private`.
-fn instructions(root: &Path, private: &[PathBuf]) -> String {
+/// each in its own block, capped, with nothing under `private`; and what of the project's was left
+/// out.
+fn instructions(root: &Path, private: &[PathBuf]) -> (String, Option<String>) {
     let home = tools::home();
     let mut blocks = vec![];
     if let Some(own) = instructions::personal(home.as_deref()) {
         blocks.push(instructions::block("personal_instructions", &own));
     }
     let project = instructions::project(root, private);
-    if project.is_empty() {
+    if project.found.is_empty() {
         // Said, so the model does not walk the disk for a file that is not there.
         blocks.push(NONE_FOUND.to_string());
     }
-    for found in project {
-        blocks.push(instructions::block("project_instructions", &found));
+    for found in &project.found {
+        blocks.push(instructions::block("project_instructions", found));
     }
-    blocks.join("\n\n")
+    (blocks.join("\n\n"), project.left_out())
 }
 
 /// What the context says when no project instruction file applies.

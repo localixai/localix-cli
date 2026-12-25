@@ -22,7 +22,9 @@ mod kept;
 pub(crate) mod login;
 mod routes;
 
+pub(crate) use adding::{NotAdded, forget_added};
 pub(crate) use deciding::{adviser, decider};
+pub(crate) use hosts::hosts_keyed;
 pub(crate) use routes::{Api, Route, Routing};
 
 /// Where a key's variables are read: the environment the workspace gives (a test's), else, for
@@ -210,7 +212,7 @@ impl Provider {
         }
         // A host on the person's machine is signed in to when it answers.
         if let Some(host) = self.host(vars) {
-            return hosts::running(&host).map(|_| format!("its server at {}", host.base));
+            return (hosts::running(&host).ok()).map(|_| format!("its server at {}", host.base));
         }
         self.key_in(vars).map(|(_, from)| from)
     }
@@ -227,7 +229,9 @@ impl Provider {
         if let Some(host) = self.host(None) {
             let mend = match host.kind {
                 local::Kind::Local => "start it",
-                local::Kind::Any => "check its address and key in settings.json",
+                local::Kind::Any => {
+                    "check its address and key in settings.json, or add it again with /login"
+                }
             };
             return format!("{} does not answer at {}: {mend}", host.name, host.base);
         }

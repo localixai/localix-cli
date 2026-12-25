@@ -231,3 +231,16 @@ fn a_resumed_session_shows_what_it_spent_before() {
         "{screen}"
     );
 }
+
+#[test]
+fn the_list_ends_with_how_many_older_sessions_it_leaves_out() {
+    let model = Model::start(vec![]);
+    let mut term = Term::after(&model, 22);
+    term.press(key::LEFT);
+    term.wait_for("Sessions in this project", LONG);
+    term.wait_for("Earlier", LONG);
+    for _ in 0..20 {
+        term.press(key::DOWN);
+    }
+    term.wait_for("… 2 older sessions", LONG);
+}

@@ -1,6 +1,6 @@
 # Tools
 
-llx has five tools, and with `--schema` a sixth, `result`, offered from the first request and called once the work is done. The
+llx has five tools, and with `--schema` a sixth, `result`, offered with every request and called once the work is done. The
 set is deliberately minimal: a new capability goes into one of them (as an `action`), or is left
 to the shell. The model works as you do at a terminal: it reads with `cat`,
 `sed -n` and `rg` and runs the checks in the shell, and changes files with a patch, as free text with
@@ -15,7 +15,7 @@ working tree (`git status --short`, 20 rows at most) and its last five commits, 
 | [`ask`](#ask) | A question to you |
 | [`agents`](#agents) | Other agents, in parallel |
 | [`jobs`](#jobs) | Monitors, schedules, and the commands `bash` runs in the background |
-| [`result`](#result) | Only with `--schema`, after the work: the data in your shape |
+| [`result`](#result) | Only with `--schema`, once the work is done: the data in your shape |
 
 A turn's calls run in the order the model wrote them; those whose tool allows it run at once.
 Once a call fails, the turn's later calls are answered unrun: they were written expecting it to
@@ -72,4 +72,4 @@ Work that comes back later.
 
 ## result
 
-Not offered while the model works. With `--schema`, once the task has its answer, llx asks the same model once more for a `result` call carrying `data` that matches the JSON Schema, with the call forced; data that does not match goes back to be fixed, up to two times, then the run ends `no_data` (exit 1). How a task ends, and where the data goes, is in the [reference](reference.md#exit-codes).
+Offered only with `--schema`, and then with every request: a `result` call alone, its `data` matching the JSON Schema, ends the task. When the model answers in words instead, llx asks it for the call. OpenAI's APIs are told to force it; on other hosts the model may answer in words again, and is asked again. Data that does not match goes back to be fixed. When neither brings data that matches, after three requests at most, the run ends `no_data` (exit 1). How a task ends, and where the data goes, is in the [reference](reference.md#exit-codes).

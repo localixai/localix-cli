@@ -1,3 +1,7 @@
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
 use serde_json::json;
 
 use super::*;
@@ -44,4 +48,34 @@ fn the_agent_is_told_the_schema_and_every_way_data_breaks_it() {
         schema.mismatches(&json!({"n": 0})),
         ["data.n must be >= 1 (is 0)"]
     );
+}
+
+/// Each level names the next one twice: 30 of them ask the last 2^30 times when no answer is kept.
+#[test]
+fn a_small_schema_that_doubles_at_every_level_does_not_hold_the_run() {
+    let mut defs = serde_json::Map::new();
+    for level in 0..30 {
+        let next = json!({"$ref": format!("#/$defs/d{}", level + 1)});
+        defs.insert(format!("d{level}"), json!({"allOf": [next, next]}));
+    }
+    defs.insert("d30".into(), json!({"type": "string"}));
+    let schema = json!({"$defs": defs, "$ref": "#/$defs/d0"});
+    let (answer, answered) = mpsc::sync_channel(1);
+    let check = move || {
+        let checked = Checked::new(schema);
+        let (fits, breaks) = (
+            checked.mismatches(&json!("a")),
+            checked.mismatches(&json!(1)),
+        );
+        let _ = answer.send((fits, breaks));
+    };
+    thread::Builder::new()
+        .name("doubling schema".into())
+        .spawn(check)
+        .unwrap();
+    let (fits, breaks) = answered
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the check answers");
+    assert!(fits.is_empty(), "{fits:?}");
+    assert_eq!(breaks[0], "data must be string (is integer)");
 }

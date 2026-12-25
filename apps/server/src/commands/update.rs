@@ -1,6 +1,7 @@
 //! Checks for a new stable release in a terminal session, and installs it only on `--update`.
 
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::Duration;
 
 use protocol::Event;
@@ -88,16 +89,25 @@ pub(super) fn install() -> Result<i32, Failure> {
         return Ok(exit::OK);
     };
     error::note(&format!("Updating llx to {tag}…\n"));
-    let mut command = tools::shell::shell(SCRIPT)
+    let output = installed(SCRIPT, &tag, &dir, Stdio::inherit())?;
+    error::print(&String::from_utf8_lossy(&output))?;
+    Ok(exit::OK)
+}
+
+/// What the installer `script` printed as it put release `tag` in `dir`. Why it failed (a checksum
+/// that does not match, a full disk) it says on `stderr`, the person's.
+fn installed(script: &str, tag: &str, dir: &Path, stderr: Stdio) -> Result<Vec<u8>, Failure> {
+    let mut command = tools::shell::shell(script)
         .map_err(|why| Failure::Environment(format!("could not start the installer: {why}")))?;
-    command.env("LLX_VERSION", tag).env("LLX_INSTALL_DIR", dir);
-    let output = tools::shell::query(command, Duration::from_secs(120)).map_err(|why| {
+    command
+        .env("LLX_VERSION", tag)
+        .env("LLX_INSTALL_DIR", dir)
+        .stderr(stderr);
+    tools::shell::heard(command, Duration::from_secs(120)).map_err(|why| {
         Failure::Environment(format!(
             "installer {why}; see https://cli.localix.ai/docs/install"
         ))
-    })?;
-    error::print(&String::from_utf8_lossy(&output))?;
-    Ok(exit::OK)
+    })
 }
 
 fn background(

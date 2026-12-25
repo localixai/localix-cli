@@ -627,8 +627,8 @@ dependencies = [
 
 [[package]]
 name = "flowschema"
-version = "0.1.0"
-source = "git+https://github.com/localixai/flowschema?rev=fcd1601011f7383bf1e9822fe65ea95570e09702#fcd1601011f7383bf1e9822fe65ea95570e09702"
+version = "0.2.0"
+source = "git+https://github.com/localixai/flowschema?tag=v0.2.0#88c3eafe3e2bea9638cf7d9b531657180f0c6d5a"
 dependencies = [
  "regex-lite",
  "serde_json",

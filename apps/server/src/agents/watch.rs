@@ -9,7 +9,7 @@ use contracts::gate::{Effect, Gate, Verdict};
 use contracts::tool::{ToolError, ToolOutput, ToolSpec};
 
 use crate::output::{Output, Written, logged};
-use crate::server::label::label;
+use crate::server::label::{label, works_on};
 use protocol::Event;
 
 /// Watches one agent's run.
@@ -62,6 +62,7 @@ impl Observer for Watch<'_> {
             call: call.id.clone(),
             name: call.name.clone(),
             label: label(&call.name, &call.arguments),
+            on: works_on(&call.name, &call.arguments),
         });
     }
 

@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use contracts::catalog::ModelEntry;
-use local::{Asked, Host, Kind, Known};
+use local::{Asked, Host, Kind, Known, Unsaid};
 use serde_json::Value;
 
 use super::{Provider, Vars, var};
@@ -46,28 +46,44 @@ pub(crate) fn hosts(vars: Vars) -> Vec<Host> {
 /// The hosts `settings.json` names: servers on this machine under `local`, any other under
 /// `hosts`, each `{"name": "box", "url": "http://box:8080"}` with a `key` when it asks for one,
 /// and what it does not say itself: its `models`, their `context`, a reply's most (`output`).
-/// One with no name or no address is none.
+/// One `/login` added has `saved_key` instead: its key is in llx's own file. One with no name or
+/// no address is none.
 fn named(settings: &Settings) -> Vec<Host> {
     let under = |key: &str, kind: Kind| {
         let hosts = settings.get(key).and_then(Value::as_array);
         hosts.into_iter().flatten().filter_map(move |host| {
             let text = |field: &str| host[field].as_str().unwrap_or_default();
+            let mut named = Host::named(text("name"), text("url"))?;
+            named.key = text("key").to_string();
+            if named.key.is_empty() && host["saved_key"] == true {
+                // None once `llx logout` removed it.
+                let saved = super::adding::key_file(&named.id);
+                named.key =
+                    (saved.and_then(|file| provider_kit::store::read(&file))).unwrap_or_default();
+            }
             Some(Host {
                 kind,
-                key: text("key").to_string(),
                 models: (host["models"].as_array().into_iter().flatten())
                     .filter_map(|model| model.as_str().map(str::to_string))
                     .collect(),
                 context: host["context"].as_u64().unwrap_or(0),
                 output: host["output"].as_u64().unwrap_or(0),
                 reasoning: host["reasoning"].as_bool().unwrap_or(false),
-                ..Host::named(text("name"), text("url"))?
+                ..named
             })
         })
     };
     under("local", Kind::Local)
         .chain(under("hosts", Kind::Any))
         .collect()
+}
+
+/// The names of the hosts that still have a key once the ones llx saved are removed
+/// ([`super::forget_added`]): `settings.json` holds it; `Err` when it cannot be read.
+pub(crate) fn hosts_keyed() -> Result<Vec<String>, String> {
+    let hosts = named(&crate::settings::read()?).into_iter();
+    let keyed = hosts.filter(|host| !host.key.is_empty());
+    Ok(keyed.map(|host| host.name).collect())
 }
 
 /// The catalog's provider `host` is under another name: a host anywhere at the address of that
@@ -79,12 +95,15 @@ pub(super) fn stands_for(host: &Host) -> Option<Provider> {
     found.flatten().map(Provider)
 }
 
-/// What a host at an address said it runs, and when.
-type Said = (String, Instant, Option<Vec<ModelEntry>>);
+/// What a host runs, or why it did not say.
+type Runs = Result<Vec<ModelEntry>, Unsaid>;
 
-/// The models `host` runs, as it said within [`BELIEVED`], else asked now; `None` when it does
-/// not answer.
-pub(super) fn running(host: &Host) -> Option<Vec<ModelEntry>> {
+/// What a host, by its address and the key it was asked with, said it runs, and when.
+type Said = ((String, String), Instant, Runs);
+
+/// The models `host` runs, as it said within [`BELIEVED`], else asked now; `Err` why it did not
+/// say.
+pub(super) fn running(host: &Host) -> Runs {
     // A catalog provider under another name is not asked: the catalog says what it serves, and
     // its key signs in to it.
     if let Some(provider) = stands_for(host) {
@@ -95,13 +114,16 @@ pub(super) fn running(host: &Host) -> Option<Vec<ModelEntry>> {
             true => provider.models(),
             false => named,
         };
-        return (!host.key.is_empty()).then_some(models);
+        return match host.key.is_empty() {
+            true => Err(Unsaid::Key),
+            false => Ok(models),
+        };
     }
     static SAID: Mutex<Vec<Said>> = Mutex::new(vec![]);
     let said = {
         let mut said = crate::sync::lock(&SAID);
         said.retain(|(_, at, _)| at.elapsed() < BELIEVED);
-        let found = said.iter().find(|(base, ..)| *base == host.base);
+        let found = (said.iter()).find(|((base, key), ..)| *base == host.base && *key == host.key);
         found.map(|(.., models)| models.clone())
     };
     // Asked outside the lock (R6): a host that is gone is waited for.
@@ -112,7 +134,8 @@ pub(super) fn running(host: &Host) -> Option<Vec<ModelEntry>> {
                 .map(|model| cataloged(host, model))
                 .collect()
         });
-        crate::sync::lock(&SAID).push((host.base.clone(), Instant::now(), models.clone()));
+        let asked = (host.base.clone(), host.key.clone());
+        crate::sync::lock(&SAID).push((asked, Instant::now(), models.clone()));
         models
     })
 }
@@ -123,7 +146,7 @@ pub(super) fn entry(host: &Host, id: &str) -> ModelEntry {
     if let Some(provider) = stands_for(host) {
         return said(host, provider.entry(id));
     }
-    let listed = running(host).and_then(|models| models.into_iter().find(|m| m.id == id));
+    let listed = (running(host).ok()).and_then(|models| models.into_iter().find(|m| m.id == id));
     listed.unwrap_or_else(|| cataloged(host, local::entry(host, id, host.context)))
 }
 
@@ -175,7 +198,7 @@ impl Provider {
     pub(crate) fn local(vars: Vars) -> Vec<Provider> {
         let hosts = hosts(vars).into_iter();
         let (any, local): (Vec<Host>, Vec<Host>) = hosts
-            .filter(|host| running(host).is_some())
+            .filter(|host| running(host).is_ok())
             .partition(|host| host.kind == Kind::Any);
         let found = any.into_iter().chain(local);
         found.map(|host| Self(host.id)).collect()
@@ -207,7 +230,7 @@ impl Provider {
     pub(crate) fn local_report() -> Vec<(Provider, String, Option<usize>)> {
         (hosts(None).into_iter())
             .map(|host| {
-                let models = running(&host).map(|models| models.len());
+                let models = running(&host).ok().map(|models| models.len());
                 (Self(host.id), host.base, models)
             })
             .collect()

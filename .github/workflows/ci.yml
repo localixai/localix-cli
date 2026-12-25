@@ -12,8 +12,10 @@ on:
 # request can rewrite this file, so the repository also asks a maintainer to approve the runs of
 # every outside contributor (Settings, Actions, "Require approval for all external
 # contributors"): read the change to the workflows before approving. The action job always runs on
-# GitHub's runner, the one with passwordless sudo and docker's socket that action/test.sh drops
-# for real.
+# GitHub's runner (`ubuntu-latest`), a full virtual machine: there action/test.sh drops privileges
+# for real, in the mount namespace root can make and against a real docker socket. The lab's own
+# runners are containers that give root no such namespace (`scripts/runner/compose.yml` adds no
+# capability), so the lockdown's own test cannot run on them.
 #
 # Third-party actions are pinned to a commit: a moved tag or branch cannot change what runs.
 #
@@ -140,7 +142,9 @@ jobs:
   # clone would read the last one only).
   action:
     name: action
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || fromJSON('["self-hosted", "Linux", "X64"]') }}
+    # A full VM, not one of the lab's container runners: action/test.sh drops privileges for real,
+    # which needs a mount namespace root can make and a real docker socket (header above).
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

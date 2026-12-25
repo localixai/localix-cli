@@ -152,8 +152,13 @@ pub trait History: Send + Sync {
     fn start(&self) -> Session;
     /// The session with `id`.
     fn load(&self, id: &str) -> Result<Session, HistoryError>;
-    /// Every session with a task, newest first.
-    fn list(&self) -> Vec<Session>;
+    /// The newest sessions with a task among those `wanted` takes, `limit` at most, newest first.
+    /// `wanted` is asked of a session as it began (its id, its place, its parent), its tasks and
+    /// its title not read; only those returned are read whole.
+    fn newest(&self, limit: usize, wanted: &dyn Fn(&Session) -> bool) -> Vec<Session>;
+    /// How many sessions with a task `wanted` takes, none of their tasks decoded: what a list cut
+    /// by `newest` leaves out is told by it.
+    fn count(&self, wanted: &dyn Fn(&Session) -> bool) -> usize;
     /// `session`'s one writer, for as long as it lives (K8): a second, in this process or
     /// another, is refused with [`HistoryError::Held`]. A session it leaves with no task is not
     /// kept.

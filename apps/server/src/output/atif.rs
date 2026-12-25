@@ -244,10 +244,16 @@ fn object_args(value: &Value) -> Value {
     }
 }
 
-/// Whether a trajectory can be kept at `path`: its folder made, and a file beside it written and
-/// taken away again. Asked before the run, which would otherwise be paid for and leave no record;
-/// why not, as the person reads it.
+/// Whether a trajectory can be kept at `path`: no folder itself, its folder made, and a file beside
+/// it written and taken away again. Asked before the run, which would otherwise be paid for and
+/// leave no record; why not, as the person reads it.
 pub(crate) fn writable(path: &Path) -> Result<(), String> {
+    if path.is_dir() {
+        return Err(format!(
+            "{} cannot be written: it is a folder",
+            path.display()
+        ));
+    }
     let probe = beside(path, "probe");
     let made = within(path)
         .and_then(|()| std::fs::write(&probe, ""))

@@ -1,7 +1,7 @@
 //! A short command the app runs for itself (`/diff`'s `git`, the shell `doctor` checks), with a
 //! deadline (R10): what it printed on stdout once it exited well; past the deadline it is killed,
-//! with everything it started, as a `bash` command is. Its stderr is dropped, and nothing of what
-//! it prints is rendered or cut for a model.
+//! with everything it started, as a `bash` command is. Its stderr is dropped
+//! ([`heard`] leaves it), and nothing of what it prints is rendered or cut for a model.
 
 use std::fmt;
 use std::io;
@@ -43,7 +43,14 @@ impl fmt::Display for Unanswered {
 /// What `command` printed on stdout, once it exited with 0 within `wait`. `command` is as
 /// [`super::shell`] makes it, the leader of a session of its own, so the kill at the deadline
 /// reaches everything it started.
-pub fn query(command: Command, wait: Duration) -> Result<Vec<u8>, Unanswered> {
+pub fn query(mut command: Command, wait: Duration) -> Result<Vec<u8>, Unanswered> {
+    command.stderr(Stdio::null());
+    run(command, None, (wait, &|| false), Past::Cut)
+}
+
+/// [`query`], its stderr left where `command` has it, the person's unless set: `llx --update`'s
+/// installer, which says there why it failed.
+pub fn heard(command: Command, wait: Duration) -> Result<Vec<u8>, Unanswered> {
     run(command, None, (wait, &|| false), Past::Cut)
 }
 
@@ -62,11 +69,12 @@ enum Past {
 /// is written on a thread of its own, so a command that prints before it reads all of it never
 /// waits on llx; the thread is joined once the command ends (R8).
 pub fn fed(
-    command: Command,
+    mut command: Command,
     input: Option<&[u8]>,
     wait: Duration,
     stop: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, Unanswered> {
+    command.stderr(Stdio::null());
     run(command, input, (wait, stop), Past::Fails)
 }
 
@@ -81,7 +89,7 @@ fn run(
         Some(_) => Stdio::piped(),
         None => Stdio::null(),
     };
-    command.stdin(stdin).stdout(writer).stderr(Stdio::null());
+    command.stdin(stdin).stdout(writer);
     // Listed until it is reaped, for a quit that cannot wait for it (`leaders`).
     let (mut child, _listed) = super::leaders::spawn(&mut command).map_err(Unanswered::Start)?;
     let done = Arc::new(AtomicBool::new(false));

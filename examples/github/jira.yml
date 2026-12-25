@@ -236,13 +236,15 @@ jobs:
           if [ "$(jq -r .changed "$out/reply.json")" != true ] || [ ! -s "$out/change.patch" ]; then
             tell "$reply" "The run" "$RUN"; exit 0
           fi
-          # Never a change to the workflows; git cannot write inside .git either.
-          if grep -Eq '^diff --git .*[ab]/(\.github|\.git)/' "$out/change.patch"; then
-            tell "llx's change touches .github/, so it was not applied. The patch is in the run's artifact." "The run" "$RUN"
-            exit 0
-          fi
           if ! why=$(git apply --index "$out/change.patch" 2>&1); then
             tell "llx's change does not apply (${why%%$'\n'*}). The patch is in the run's artifact." "The run" "$RUN"
+            exit 0
+          fi
+          # Never a change to .github/, the workflows among it: judged by what the patch staged, as
+          # its text is what the model's job wrote (a git setting there changes its headers). A
+          # submodule counts too, whatever its .gitmodules says to ignore.
+          if ! git diff --cached --ignore-submodules=none --quiet -- .github; then
+            tell "llx's change touches .github/, so it was not applied. The patch is in the run's artifact." "The run" "$RUN"
             exit 0
           fi
 

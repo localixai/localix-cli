@@ -5,7 +5,7 @@ use std::process::Stdio;
 use std::time::Instant;
 
 use super::*;
-use crate::shell::{kill, led, query, spawn};
+use crate::shell::{kill, query, spawn};
 use crate::testing::Scratch;
 
 const SOON: Duration = Duration::from_secs(20);
@@ -61,7 +61,7 @@ fn what_a_command_left_running_goes_on_once_it_ended() {
 
 #[test]
 fn an_exit_is_seen_by_the_handle() {
-    let mut command = led("cmd");
+    let mut command = Command::new("cmd");
     let (mut child, _listed) = spawn(command.args(["/c", "exit 3"])).unwrap();
     assert!(crate::shell::exits_by(&child, Instant::now() + SOON));
     assert_eq!(child.wait().unwrap().code(), Some(3));

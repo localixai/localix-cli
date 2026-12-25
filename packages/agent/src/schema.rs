@@ -1,10 +1,10 @@
 //! The `result` call of `--schema`: offered with every request of the task, so the tools, the
 //! start of every prompt, never change and the prompt cache holds to the end. A `result` alone,
 //! its data matching, ends the task (`agent/returned.rs`); an answer in words is followed by one
-//! more request on the same conversation, the call forced (`Calling::Only`), so the data comes
-//! as a call, deterministically. Data that does not match goes back to be fixed, and what is
-//! returned always matches or the run says it has no data. The check is the app's, through the
-//! `Shape` port (ARCHITECTURE.md P8).
+//! more request on the same conversation, for that call alone (`Calling::Only`): forced where the
+//! host takes that, else asked for again when words come. Data that does not match goes back to be
+//! fixed, and what is returned always matches or the run says it has no data. The check is the
+//! app's, through the `Shape` port (ARCHITECTURE.md P8).
 
 use contracts::shape::Shape;
 use contracts::tool::{Input, ToolSpec};

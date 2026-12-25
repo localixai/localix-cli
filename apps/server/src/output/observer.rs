@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use super::{Output, Written, human, json, logged, told};
 use crate::printable;
-use crate::server::label::{doing, label};
+use crate::server::label::{doing, label, works_on};
 use crate::server::wire;
 use crate::sync::lock;
 use protocol::Event;
@@ -46,6 +46,7 @@ impl Observer for Output {
             call: call.id.clone(),
             name: call.name.clone(),
             label,
+            on: works_on(&call.name, &call.arguments),
         };
         if let Some(ui) = &self.ui {
             return ui.send(event);

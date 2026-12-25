@@ -810,3 +810,27 @@ fn a_host_anywhere_is_not_sent_openrouters_routing() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     assert_eq!(model.requests()[0].get("provider"), None);
 }
+
+#[test]
+fn an_answer_that_could_not_be_kept_is_refused_before_a_model_is_asked() {
+    // The bug: it was found out once the task had been paid for.
+    let (home, model) = (Home::new(), Model::start(vec![]));
+    std::fs::create_dir_all(home.path().join("made")).unwrap();
+    for (option, file) in [
+        ("-o", "out/answer.md"),
+        ("-o", "made"),
+        ("-o", "out/"),
+        ("--atif", "made"),
+    ] {
+        let out = home.exec(&model, &["exec", option, file, "x"], "");
+        let stderr = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(3), "{option} {file}: {stderr}");
+        assert!(stderr.contains(&format!("{option} {file}")), "{stderr}");
+        assert!(model.requests().is_empty(), "{option} {file}: asked");
+    }
+    for file in ["/dev/stdout", "/dev/null", "made/answer.md"] {
+        let out = home.exec(&model, &["exec", "-o", file, "x"], "");
+        let stderr = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{file}: {stderr}");
+    }
+}

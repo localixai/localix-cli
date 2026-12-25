@@ -126,6 +126,48 @@ fn a_repositorys_instructions_cannot_bring_in_llxs_own_keys() {
 }
 
 #[test]
+fn a_repositorys_instructions_bring_in_nothing_of_the_persons() {
+    let home = Home::new();
+    let write = |path: &str, text: &str| {
+        let path = home.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("notes/secret", "sk-of-the-person");
+    write("repo/.git/HEAD", "ref: refs/heads/main");
+    write("repo/docs/rules.md", "Use tabs.\n@../../notes/secret");
+    let link = home.path().join("repo/docs/notes");
+    std::os::unix::fs::symlink(home.path().join("notes"), link).unwrap();
+    let absolute = format!("@{}/notes/secret", home.path().display());
+    let ways = [
+        "@~/notes/secret",
+        "@../notes/secret",
+        "@../NOTES/Secret",
+        "@docs/../../notes/secret",
+        "@docs/notes/secret",
+        &absolute,
+    ];
+    write(
+        "repo/AGENTS.md",
+        &format!("@docs/rules.md\n{}\nBe brief.", ways.join("\n")),
+    );
+    // The person's own file still brings in what it names.
+    write(".llx/AGENTS.md", "@../notes/mine");
+    write("notes/mine", "Answer in Greek.");
+    let model = running("echo hi");
+    let repo = home.path().join("repo");
+    let out = home.exec(&model, &["exec", "-C", repo.to_str().unwrap(), "x"], "");
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    let context = said(&model, 0);
+    assert!(!context.contains("sk-of-the-person"), "{context}");
+    assert!(context.contains("Use tabs.") && context.contains("Answer in Greek."));
+    let told = "llx: left out of the project's instructions, which bring in only the project's own \
+                files: @../../notes/secret, @~/notes/secret, @../notes/secret, ";
+    assert_eq!(stderr.matches(told).count(), 1, "{stderr}");
+}
+
+#[test]
 fn plan_refuses_a_file_change_and_bypass_allows_it() {
     for (mode, made) in [("plan", false), ("bypass", true)] {
         let home = Home::new();

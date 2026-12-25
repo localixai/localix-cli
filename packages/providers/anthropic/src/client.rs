@@ -70,7 +70,12 @@ impl Messages {
     /// [`Messages::post_reading`] with nobody reading the reply as it arrives.
     #[cfg(test)]
     pub(crate) fn post(&self, body: &Value, beta: Option<&str>) -> Result<(Value, u64), ApiError> {
-        self.post_reading(body, Wait::until(None), beta, &mut Reading::none())
+        self.post_reading(
+            &body.to_string(),
+            Wait::until(None),
+            beta,
+            &mut Reading::none(),
+        )
     }
 
     /// POST `body` to `/messages`, with the `beta` it needs, asked again on an answer a moment's
@@ -78,7 +83,7 @@ impl Messages {
     /// as it arrives.
     pub(crate) fn post_reading(
         &self,
-        body: &Value,
+        body: &str,
         wait: Wait<'_>,
         beta: Option<&str>,
         reading: &mut Reading<'_>,
@@ -98,7 +103,7 @@ impl Messages {
             resends: RESENDS,
             pause: self.pause,
         };
-        asking.answer(&body.to_string(), wait, reading)
+        asking.answer(body, wait, reading)
     }
 }
 

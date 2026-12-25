@@ -39,6 +39,23 @@ impl Scratch {
         std::fs::write(&path, content).unwrap();
         path
     }
+
+    /// A link at `name` to `to` by a way the system follows link by link, though the place it goes
+    /// through is longer than a path may be (1024 bytes on macOS, 4096 on Linux).
+    #[cfg(unix)]
+    pub(crate) fn long_way(&self, name: &str, to: &Path) {
+        use std::os::unix::fs::symlink;
+        let deep = vec!["a".repeat(200); 2].join("/");
+        let mut here = PathBuf::from(format!("{name}-way"));
+        for _ in 0..11 {
+            std::fs::create_dir_all(self.0.join(&here).join(&deep)).unwrap();
+            symlink(&deep, self.0.join(&here).join("h")).unwrap();
+            here.push("h");
+        }
+        symlink(to, self.0.join(&here).join("to")).unwrap();
+        symlink(here.join("to"), self.0.join(name)).unwrap();
+        assert!(self.0.join(name).exists(), "the system does not follow it");
+    }
 }
 
 impl Drop for Scratch {

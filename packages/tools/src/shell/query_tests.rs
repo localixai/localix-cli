@@ -134,3 +134,14 @@ fn a_fed_command_that_leaves_its_output_held_has_no_answer() {
         Some("left a process that still holds its output")
     );
 }
+
+#[test]
+fn a_command_heard_keeps_its_stderr_where_it_was_set() {
+    let dir = Scratch::new();
+    let said = dir.path().join("said");
+    let mut command = shell("echo why >&2; exit 1").unwrap();
+    command.stderr(std::fs::File::create(&said).unwrap());
+    let failed = heard(command, WAIT).unwrap_err();
+    assert_eq!(failed.to_string(), "exited 1");
+    assert_eq!(std::fs::read_to_string(said).unwrap(), "why\n");
+}

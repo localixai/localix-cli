@@ -3,13 +3,15 @@
 /* On a phone the smallest font still leaves the recording wider than the frame: it scrolls
    sideways rather than losing its last columns. */
 /* Its room is kept before it comes, so nothing under it moves: thirty rows of a hundred columns at
-   the size Film.tsx fits, never under nine pixels, and the frame's own padding. */
+   the size Film.tsx fits, never under nine pixels, and the frame's own padding. A row is the
+   size by the face's own height (1.32) by Film.tsx's line height (1.15): thirty take 45.6. */
 .film-room {
+  position: relative;
   container-type: inline-size;
 }
 .film {
   box-sizing: border-box;
-  height: calc(max(9px, (100cqw - 34px) / 60) * 34.6 + 30px);
+  height: calc(max(9px, (100cqw - 34px) / 60) * 45.6 + 30px);
   overflow: hidden;
   overflow-x: auto;
   padding: 14px 16px;
@@ -20,6 +22,32 @@
 .film .xterm-viewport {
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
+}
+
+/* In the empty frame when the recording did not come. */
+.film-failed {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-wrap: wrap;
+  place-content: center;
+  align-items: center;
+  gap: 0 0.75rem;
+  margin: 0;
+  padding: 0 1rem;
+  color: var(--muted);
+  font: 400 0.8125rem / 1.5 var(--mono);
+}
+.film-failed button {
+  min-height: 2rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* One quiet line under it: the chapters, which jump to a command, and play or pause. */

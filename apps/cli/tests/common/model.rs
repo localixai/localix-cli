@@ -93,6 +93,8 @@ struct Shared {
     exchanged: Vec<Value>,
     /// The headers of each request in `requests`, in order.
     heard: Vec<Headers>,
+    /// The key without which the list of models is refused; `None` asks for none.
+    key: Option<String>,
 }
 
 /// How the title's request starts (`meta::title::INSTRUCTIONS`), its task after `User prompt:\n`:
@@ -145,6 +147,13 @@ impl Model {
     pub(crate) fn titling(script: Vec<Reply>, title: &str) -> Self {
         let model = Self::start(script);
         model.shared.lock().unwrap().title = Some(title.into());
+        model
+    }
+
+    /// The same, as a host that lists its models only to who holds `key`.
+    pub(crate) fn keyed(script: Vec<Reply>, key: &str) -> Self {
+        let model = Self::start(script);
+        model.shared.lock().unwrap().key = Some(key.into());
         model
     }
 
@@ -227,16 +236,27 @@ fn decides_next(script: &VecDeque<Reply>) -> bool {
     matches!(next, Some(Reply::Decided(..)))
 }
 
+/// The models a host lists at `path`, only to who sends `key` when it asks for one.
+fn listed(path: &str, headers: &Headers, key: Option<String>) -> (u16, Value) {
+    let bearer = key.map(|key| ("authorization".to_string(), format!("Bearer {key}")));
+    if bearer.is_some_and(|bearer| !headers.contains(&bearer)) {
+        return (401, json!({"error": "no such key"}));
+    }
+    match path.starts_with("/v1/models ") {
+        true => (200, json!({"data": [{"id": LOCAL_MODEL}]})),
+        false => (404, json!({"error": "not found"})),
+    }
+}
+
 fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
     let Some((line, headers, body)) = read(&stream) else {
         return;
     };
     // What a server on the person's machine is asked: the models it runs, and nothing else.
     if let Some(path) = line.strip_prefix("GET ") {
-        return match path.starts_with("/v1/models ") {
-            true => respond(stream, 200, &json!({"data": [{"id": LOCAL_MODEL}]})),
-            false => respond(stream, 404, &json!({"error": "not found"})),
-        };
+        let key = shared.lock().unwrap().key.clone();
+        let (status, body) = listed(path, &headers, key);
+        return respond(stream, status, &body);
     }
     let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     // OpenRouter's sign-in: the code the browser brought back, exchanged for a key.

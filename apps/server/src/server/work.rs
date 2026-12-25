@@ -55,7 +55,7 @@ impl Work {
             | Event::Answer(_)
             | Event::Earlier(_)
             | Event::LaneEnded
-            | Event::Saved(_)
+            | Event::Saved(..)
             | Event::Show(_)
             | Event::Started { .. }
             | Event::Closed

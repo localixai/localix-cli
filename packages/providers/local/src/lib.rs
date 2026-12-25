@@ -60,11 +60,23 @@ impl Host {
     }
 }
 
-/// How a host is asked what it runs: a GET answered with a body, or nothing.
+/// Why a host did not say what it runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unsaid {
+    /// No answer came.
+    Silent,
+    /// It wants a key: the one it was given is refused (401), or none was.
+    Key,
+    /// It answered with another status than 200.
+    Status(u16),
+    /// It answered 200, with something that is no list of models.
+    NoList,
+}
+
+/// How a host is asked what it runs: a GET answered with a body, or why not.
 pub trait Get: Send + Sync {
-    /// The body `address` answers a GET with, `key` its bearer when not empty; `None` when it
-    /// did not answer 200.
-    fn get(&self, address: &str, key: &str) -> Option<String>;
+    /// The body `address` answers a GET with, `key` its bearer when not empty.
+    fn get(&self, address: &str, key: &str) -> Result<String, Unsaid>;
 }
 
 /// How long a host on this machine is waited for: it answers in milliseconds, and a list the
@@ -90,13 +102,17 @@ impl Asked {
 }
 
 impl Get for Asked {
-    fn get(&self, address: &str, key: &str) -> Option<String> {
+    fn get(&self, address: &str, key: &str) -> Result<String, Unsaid> {
         let bearer = format!("Bearer {key}");
         let headers: &[(&str, &str)] = match key.is_empty() {
             true => &[],
             false => &[("Authorization", &bearer)],
         };
-        let reply = self.0.get(address, headers).ok()?;
-        (reply.status == 200).then_some(reply.body)
+        let reply = (self.0.get(address, headers).ok()).ok_or(Unsaid::Silent)?;
+        match reply.status {
+            200 => Ok(reply.body),
+            401 => Err(Unsaid::Key),
+            status => Err(Unsaid::Status(status)),
+        }
     }
 }

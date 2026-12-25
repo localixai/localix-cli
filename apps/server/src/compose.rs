@@ -155,6 +155,7 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         cwd: workspace.root().to_path_buf(),
         who: crate::plugins::Who::Agent,
         interrupt: base.interrupt,
+        say: Box::new(|said| output.note(said)),
     };
     // Agents build tools of their own from these, on a gate that names them; `agents` (one
     // level), `ask` (nobody answers an agent) and `jobs` are offered to them but refused.

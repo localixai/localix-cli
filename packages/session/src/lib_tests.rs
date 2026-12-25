@@ -46,6 +46,11 @@ fn turn(goal: &str, at: u64) -> Turn {
     }
 }
 
+/// Every session with a task.
+fn all(sessions: &Sessions) -> Vec<Session> {
+    sessions.newest(usize::MAX, &|_| true)
+}
+
 /// A session with `id` and one task, written and let go.
 fn saved(sessions: &Sessions, id: &str, at: u64) -> Session {
     let mut session = sessions.start();
@@ -89,6 +94,28 @@ fn a_held_session_is_written_as_it_goes_and_read_back_whole() {
         kinds,
         [r#""session""#, r#""turn""#, r#""title""#, r#""turn""#]
     );
+}
+
+#[test]
+fn what_names_a_session_is_read_no_further_than_its_title() {
+    let scratch = Scratch::new("named");
+    let sessions = scratch.sessions();
+    let session = sessions.start();
+    let record = sessions.hold(&session).unwrap();
+    record.turn(&turn("find the parser", 10)).unwrap();
+    record.turn(&turn("fix it", 20)).unwrap();
+    let named = |title: &str| Named {
+        title: title.into(),
+        goal: "find the parser".into(),
+    };
+    assert_eq!(sessions.named(&session.id).unwrap(), named(""));
+    record.title("The parser").unwrap();
+    let titled = scratch.file(&session.id).len();
+    record.turn(&turn("test it", 30)).unwrap();
+    assert_eq!(sessions.named(&session.id).unwrap(), named("The parser"));
+    let mut file = std::io::Cursor::new(scratch.file(&session.id));
+    journal::named(&mut file).unwrap();
+    assert_eq!(file.position(), titled as u64);
 }
 
 #[test]
@@ -173,11 +200,11 @@ fn a_line_cut_inside_a_letter_costs_that_line_and_not_the_session() {
     std::io::Write::write_all(&mut file, &whole[..whole.len() - 1]).unwrap();
     drop(file);
     assert_eq!(sessions.load("1-cut").unwrap().turns.len(), 1);
-    assert_eq!(sessions.list().len(), 1, "it is still listed");
+    assert_eq!(all(&sessions).len(), 1, "it is still listed");
     // Gone on with, the cut line stands in the middle of the file.
     let record = sessions.hold(&session).unwrap();
     record.turn(&turn("after the crash", 2)).unwrap();
-    let listed = sessions.list();
+    let listed = all(&sessions);
     let goals: Vec<&str> = listed[0].turns.iter().map(|t| t.goal.as_str()).collect();
     assert_eq!(goals, ["a task", "after the crash"]);
 }
@@ -193,6 +220,26 @@ fn sessions_started_in_the_same_second_never_share_an_id() {
 }
 
 #[test]
+fn an_id_is_told_from_a_word() {
+    let scratch = Scratch::new("ids");
+    let id = scratch.sessions().start().id;
+    assert!(is_id(&id), "{id}");
+    for word in [
+        "the",
+        "",
+        "-",
+        "1700000000",
+        "1700000000-",
+        "1700000000-ab1",
+        "1700000000-ab12x",
+        "2026-12-24",
+        "well-known",
+    ] {
+        assert!(!is_id(word), "{word}");
+    }
+}
+
+#[test]
 fn a_list_of_hundreds_has_every_session_with_a_task_newest_first() {
     let scratch = Scratch::new("hundreds");
     let sessions = scratch.sessions();
@@ -203,12 +250,54 @@ fn a_list_of_hundreds_has_every_session_with_a_task_newest_first() {
     // One a crash left with no task: nothing to go on with.
     let header = r#"{"type":"session","id":"2-bare","created":5,"workspace":"/repo"}"#;
     std::fs::write(scratch.0.join("2-bare.jsonl"), format!("{header}\n")).unwrap();
-    let listed: Vec<u64> = sessions.list().iter().map(|s| s.updated).collect();
+    let listed: Vec<u64> = all(&sessions).iter().map(|s| s.updated).collect();
     assert_eq!(listed, (0..300).rev().collect::<Vec<_>>());
     assert_eq!(
         sessions.load("missing").unwrap_err(),
         HistoryError::NotFound("missing".into())
     );
+}
+
+#[test]
+fn the_newest_wanted_are_found_by_their_first_lines_and_no_older_one_is_opened() {
+    let scratch = Scratch::new("newest");
+    let sessions = scratch.sessions();
+    std::fs::create_dir_all(&scratch.0).unwrap();
+    // By its own name, place and time, with a task or only begun.
+    let write = |id: &str, workspace: &str, at: u64, tasks: &str| {
+        let header =
+            format!(r#"{{"type":"session","id":"{id}","created":1,"workspace":"{workspace}"}}"#);
+        let path = scratch.0.join(format!("{id}.jsonl"));
+        std::fs::write(&path, format!("{header}\n{tasks}")).unwrap();
+        let file = File::options().append(true).open(path).unwrap();
+        file.set_modified(UNIX_EPOCH + std::time::Duration::from_secs(at))
+            .unwrap();
+    };
+    let task = |at: u64| {
+        format!(r#"{{"type":"turn","goal":"g","answer":"a","status":"done","at":{at}}}"#) + "\n"
+    };
+    for n in 0..200 {
+        write(&format!("else-{n}"), "/else", 1_000 + n, &task(1_000 + n));
+    }
+    write("oldest", "/here", 1, &task(1));
+    write("older", "/here", 2, &task(2));
+    // Its title was made after the task of the next one ended.
+    write("titled", "/here", 5, &task(3));
+    write("newest", "/here", 4, &task(4));
+    write("bare", "/here", 6, "");
+    let asked = std::sync::Mutex::new(vec![]);
+    let found = sessions.newest(3, &|begun| {
+        assert!(begun.turns.is_empty(), "no task of it was read");
+        asked.lock().unwrap().push(begun.id.clone());
+        begun.workspace == "/here"
+    });
+    let ids: Vec<&str> = found.iter().map(|session| session.id.as_str()).collect();
+    // One with no task takes no place.
+    assert_eq!(ids, ["newest", "titled", "older"]);
+    assert!(found.iter().all(|session| session.turns.len() == 1));
+    let asked = asked.into_inner().unwrap();
+    assert_eq!(asked.len(), 200 + 4, "none after the last one found");
+    assert!(!asked.contains(&"oldest".to_string()));
 }
 
 #[test]

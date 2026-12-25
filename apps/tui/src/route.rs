@@ -99,7 +99,7 @@ impl App {
                 }
             }
             (Event::Show(id), _) => self.show(&id),
-            (Event::Saved(rows), _) => self.saved(rows),
+            (Event::Saved(rows, older), _) => self.saved(rows, older),
             (Event::Prefill(text), _) => self.composer.set(&text),
             (Event::Copy(text), _) => return Some(Action::Copy(text)),
             (Event::Quit, _) => return Some(Action::Over),

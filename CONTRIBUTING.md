@@ -1,8 +1,8 @@
 # Contributing
 
 Thanks for helping. llx is meant to stay small and fast: five tools (`bash`, `apply_patch`,
-`ask`, `agents`, `jobs`), synchronous code, no async runtime, and a release binary under
-4 MB. A change that adds a dependency has to earn its size.
+`ask`, `agents`, `jobs`), synchronous code, no async runtime, and a small release binary
+(about 5 MB). A change that adds a dependency has to earn its size.
 
 ## Before you start
 

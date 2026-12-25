@@ -70,3 +70,21 @@ fn the_editors_draft_never_writes_through_a_planted_link() {
     assert_eq!(mode & 0o777, 0o600, "a draft others can read");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The command prompt looks in the current directory before the `PATH`, and that is the project.
+#[cfg(windows)]
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test's own command, which ends at once"
+)]
+fn an_editor_named_bare_is_never_the_projects_own_program() {
+    let project = crate::test_support::Scratch::new();
+    let planted = project.path().join("planted.cmd");
+    std::fs::write(&planted, "@echo ran> ran.txt\r\n").unwrap();
+    let status = os::editor("planted", &project.path().join("draft.md"))
+        .current_dir(project.path())
+        .status();
+    assert!(!status.unwrap().success());
+    assert!(!project.path().join("ran.txt").exists());
+}

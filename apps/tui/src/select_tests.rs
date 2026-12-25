@@ -209,7 +209,7 @@ fn a_long_list_shows_a_window_around_the_marked_option() {
 #[test]
 fn letters_typed_ahead_into_an_approval_pick_nothing() {
     // Typing a message as the approval opens must not approve ("a" was "don't ask again").
-    let mut select = crate::questions::approval("bash", "echo second", None);
+    let mut select = crate::questions::approval("bash", "echo second", "echo *", None);
     for c in "also n y".chars() {
         assert_eq!(select.key(key(KeyCode::Char(c))), None, "{c:?} picked");
     }

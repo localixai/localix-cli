@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::rpc;
 use super::wire::Version;
+use crate::printable::printable;
 
 const ALLOW: &str = "allow-once";
 const REJECT: &str = "reject-once";
@@ -30,7 +31,9 @@ impl Pending {
     ) -> Option<(Self, Value)> {
         let mut proxy = None;
         let (kind, method, mut params) = match asked {
-            Asked::Approve { tool, summary } => {
+            Asked::Approve { tool, summary, .. } => {
+                // What the person approves is what runs: nothing in it may redraw it.
+                let summary = printable(&summary);
                 let options = json!([
                     {"optionId":ALLOW,"name":"Allow once","kind":"allow_once"},
                     {"optionId":REJECT,"name":"Reject","kind":"reject_once"}

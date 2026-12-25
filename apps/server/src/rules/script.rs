@@ -2,6 +2,8 @@
 //! of the here-documents taken apart, as no quote opens in them. Read as one, the apostrophe of
 //! `# don't` would hide every command up to the next from the rules.
 
+use super::words::blank;
+
 /// A line's text with each kind of it apart.
 pub(super) struct Script {
     /// What its commands are read from: no comment and no here-document in it.
@@ -100,7 +102,7 @@ impl Reader<'_> {
                 self.bodies();
             }
             (None, _) => {
-                self.word = !(c.is_whitespace() || OPERATORS.contains(c));
+                self.word = !(blank(c) || OPERATORS.contains(c));
                 self.keep(1);
             }
             (Some(_), _) => self.keep(1),
@@ -148,7 +150,7 @@ impl Reader<'_> {
             match (quote, c) {
                 (Some(open), c) if c == open => quote = None,
                 (None, '\'' | '"') => quote = Some(c),
-                (None, c) if c.is_whitespace() || OPERATORS.contains(c) => break,
+                (None, c) if blank(c) || OPERATORS.contains(c) => break,
                 (None, '\\') => {}
                 _ => end.push(c),
             }

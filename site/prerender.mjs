@@ -19,6 +19,11 @@ const page = `${dist}index.html`;
 const html = await readFile(page, 'utf8');
 const mount = '<div id="root"></div>';
 if (!html.includes(mount)) throw new Error(`${mount} is missing from dist/index.html`);
+// The link card is one picture, so the landing and the docs describe it in the same words.
+for (const name of ['property="og:image:alt"', 'name="twitter:image:alt"']) {
+  const tag = `<meta ${name} content="${ssr.IMAGE_ALT}">`;
+  if (!html.includes(tag)) throw new Error(`index.html describes og.png in other words than src/docs/head.ts: no ${tag}`);
+}
 // The landing's few kilobytes of style go into the page itself: one round trip less before its
 // first paint. The docs keep their stylesheets as files, cached from one page to the next.
 const sheet = /<link rel="stylesheet" crossorigin href="((?:\/cli)?\/assets\/[^"]+\.css)">/g;
@@ -63,11 +68,15 @@ await writeFile(`${dist}404.html`, ssr.renderNotFound(template));
 // The installer at llx.sh/install, as main has it: `curl -fsSL https://llx.sh/install | sh`. Its
 // type is text, so a browser shows the script instead of downloading it (Cloudflare's _headers).
 await cp(`${repo}scripts/install.sh`, `${dist}install`);
+// The film's recording is text too: Pages compresses that type (421 KB to about 21), and sends one
+// it does not know as it is.
 // The build's assets are named by their content's hash, so a browser keeps them for good; the
 // fonts and the favicon keep their names, so they are kept a week. Everything else Pages
 // revalidates on each visit, its default.
 const headers = [
   '/install',
+  '  Content-Type: text/plain; charset=utf-8',
+  '/demo-llx.cast',
   '  Content-Type: text/plain; charset=utf-8',
   '/assets/*',
   '  Cache-Control: public, max-age=31536000, immutable',

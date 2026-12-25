@@ -102,6 +102,8 @@ fn act(
         Some(Action::Editor) => {
             let _ = screen.clear();
             let text = terminal::editor(&app.composer.text());
+            // Notepad ends its lines as Windows does.
+            let text = super::composer::cleaned(&text);
             app.composer.set(text.trim_end_matches('\n'));
             *shown = None;
         }

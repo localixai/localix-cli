@@ -98,7 +98,8 @@ Sign in from the editor or beforehand. A client that is not signed in gets `-320
 - a terminal sign-in that runs `llx acp --login` (v1 `type: terminal`, v2 `type: terminal`).
 
 `$/cancel_request` for a login still waiting ends it with `-32800` and withdraws what it asked.
-`logout` (v1) and `auth/logout` (v2) forget every saved sign-in. A key in the environment, `/login`
+`logout` (v1) and `auth/logout` (v2) forget every saved sign-in, the keys `/login`
+saved for added hosts among them; a host's key written in `settings.json` stays, named on stderr. A key in the environment, `/login`
 in a normal `llx` session, or a local model (`llx acp --provider ollama -m qwen3:8b`) needs none of
 this. Without a mode override, the normal sandbox applies, and the client receives requests for
 operations that need approval.

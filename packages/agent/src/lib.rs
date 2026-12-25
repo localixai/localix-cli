@@ -7,8 +7,8 @@
 //! - [`observer`]: what a run shows as it goes (calls, results, turns).
 //! - [`conversation`]: the messages, which only grow; a result too long for one keeps its head
 //!   and tail.
-//! - `schema`: the `result` call of `--schema`, offered with every request and forced after an
-//!   answer in words, with its data.
+//! - `schema`: the `result` call of `--schema`, offered with every request and asked for after
+//!   an answer in words, with its data.
 
 // S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
 #![forbid(unsafe_code)]

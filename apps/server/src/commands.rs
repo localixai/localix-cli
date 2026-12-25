@@ -51,7 +51,14 @@ pub fn main(front: &'static dyn Front) -> i32 {
             };
         }
     };
-    match dispatch(cli, front) {
+    let typed: Vec<String> = (std::env::args_os().skip(1))
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    let ran = match cli.misplaced(&typed) {
+        Some(why) => Err(Failure::Usage(why)),
+        None => dispatch(cli, front),
+    };
+    match ran {
         Ok(code) => code,
         Err(failure) => {
             // The binary's own line, as it has always been logged.

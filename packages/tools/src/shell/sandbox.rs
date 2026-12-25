@@ -63,8 +63,9 @@ pub fn permit(gate: &dyn Gate, effect: Effect) -> Result<Scope, String> {
 }
 
 /// Words a refusal by the sandbox leaves in a command's output, lowercased: the system's own
-/// (EPERM, EACCES, EROFS), the sandbox's names, and a name lookup with no network.
-const REFUSALS: [&str; 10] = [
+/// (EPERM, EACCES, EROFS), the sandbox's names, a name lookup with no network, and a program that
+/// could not connect (curl says no more of a local port the sandbox kept from it).
+const REFUSALS: [&str; 14] = [
     "operation not permitted",
     "permission denied",
     "read-only file system",
@@ -75,6 +76,10 @@ const REFUSALS: [&str; 10] = [
     "could not resolve host",
     "temporary failure in name resolution",
     "nodename nor servname",
+    "failed to connect",
+    "couldn't connect",
+    "could not connect",
+    "connection refused",
 ];
 
 /// Whether a confined command that exited with `code` looks refused by its sandbox, a guess by its
@@ -85,6 +90,24 @@ pub(super) fn refused(code: i32, output: &str) -> bool {
     }
     let output = output.to_lowercase();
     REFUSALS.iter().any(|words| output.contains(words))
+}
+
+/// What a command run in `scope` could not do, for the model to judge whether its failure was the
+/// sandbox's, and how to ask for more where the mode lets it; `None` where nothing confined it.
+pub fn limits(scope: Scope) -> Option<&'static str> {
+    match scope {
+        Scope::Open => None,
+        Scope::Workspace => Some(
+            "commands here write only inside the workspace, never its .git (they only read it \
+             where it holds the home directory, and on Linux), and open no network, not even this \
+             computer's own ports. If the command needs more, run it again with `escalate`: the \
+             person is asked.",
+        ),
+        Scope::ReadOnly => Some(
+            "the mode is read-only: commands here write only to their own `$TMPDIR` and open no \
+             network, not even this computer's own ports, and none runs outside the sandbox.",
+        ),
+    }
 }
 
 /// What a confined command holds while it runs: its scratch directory, removed when this drops,
@@ -120,8 +143,10 @@ pub(super) fn writable(root: &Path) -> Option<&Path> {
     if cfg!(target_os = "linux") {
         return None;
     }
-    let home = crate::home().map(|home| crate::workspace::real(&home));
-    (!home.is_some_and(|home| home.starts_with(root))).then_some(root)
+    // A home whose place cannot be told may be in it.
+    let apart =
+        |home: PathBuf| crate::workspace::real(&home).is_ok_and(|home| !home.starts_with(root));
+    crate::home().is_none_or(apart).then_some(root)
 }
 
 /// Whether this system can confine a command at all: Windows cannot, nor can a Linux without

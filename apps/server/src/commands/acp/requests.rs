@@ -281,7 +281,7 @@ fn list(params: Value) -> rpc::Result {
         Some(_) => return Err(Error::params("cwd must be an absolute path")),
         None => None,
     };
-    super::history::list(&crate::commands::sessions::store().dir, cwd.as_deref())
+    super::history::list(&crate::commands::sessions::store(), cwd.as_deref())
 }
 
 /// A setup request's initial config values: v2's alone (v1 has no such field).

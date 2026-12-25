@@ -7,7 +7,7 @@
 use contracts::catalog::{Effort, ModelEntry};
 use serde_json::Value;
 
-use crate::{Get, Host, Kind};
+use crate::{Get, Host, Kind, Unsaid};
 
 /// The most a reply writes, in tokens: a local model writes tens of tokens a second, so a reply
 /// that runs away is minutes of nothing; one the limit cuts off is gone on from.
@@ -16,14 +16,15 @@ const REPLY: u64 = 8_192;
 /// A context a dialect names: a model's, or every model's (`None`) where the host runs one.
 type Named = (Option<String>, u64);
 
-/// The chat models `host` runs, in its order; `None` when it does not answer. Those the settings
-/// list are taken as said, the host not asked.
-pub fn models(host: &Host, http: &dyn Get) -> Option<Vec<ModelEntry>> {
+/// The chat models `host` runs, in its order, or why it did not say. Those the settings list are
+/// taken as said, the host not asked.
+pub fn models(host: &Host, http: &dyn Get) -> Result<Vec<ModelEntry>, Unsaid> {
     let ids: Vec<String> = match host.models.is_empty() {
         false => host.models.clone(),
         true => {
-            let listed = asked(host, http, &format!("{}/models", host.base))?;
-            let ids = listed.get("data")?.as_array()?.iter();
+            let body = http.get(&format!("{}/models", host.base), &host.key)?;
+            let listed: Value = serde_json::from_str(&body).unwrap_or_default();
+            let ids = listed["data"].as_array().ok_or(Unsaid::NoList)?.iter();
             let ids = ids.filter_map(|model| model["id"].as_str());
             ids.filter(|id| !id.to_ascii_lowercase().contains("embed"))
                 .map(str::to_string)
@@ -45,11 +46,9 @@ pub fn models(host: &Host, http: &dyn Get) -> Option<Vec<ModelEntry>> {
             .next();
         said.unwrap_or(host.context)
     };
-    Some(
-        (ids.into_iter())
-            .map(|id| entry(host, &id, context(&id)))
-            .collect(),
-    )
+    Ok((ids.into_iter())
+        .map(|id| entry(host, &id, context(&id)))
+        .collect())
 }
 
 /// Model `id` of `host` with `context` (0: unknown): no levels, and the most a reply writes as
@@ -78,7 +77,7 @@ pub fn entry(host: &Host, id: &str, context: u64) -> ModelEntry {
 }
 
 fn asked(host: &Host, http: &dyn Get, address: &str) -> Option<Value> {
-    serde_json::from_str(&http.get(address, &host.key)?).ok()
+    serde_json::from_str(&http.get(address, &host.key).ok()?).ok()
 }
 
 /// llama.cpp's server: the context its model is loaded with.

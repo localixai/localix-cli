@@ -1,6 +1,7 @@
 //! What the command line refuses: exit code 3 and a word on stderr that says why.
 
 use crate::common::home::{FAKE_KEY, Home, detach, output, own_terminal, text};
+use crate::common::model::{Model, said};
 use crate::common::term::{cooked, pty};
 
 #[test]
@@ -187,4 +188,51 @@ fn an_option_that_answers_one_task_is_refused_by_the_editors_server() {
         assert_eq!(out.status.code(), Some(3), "{options:?}: {stderr}");
         assert!(stderr.contains(options[0]), "{options:?}: {stderr}");
     }
+}
+
+#[test]
+fn a_command_after_its_options_is_refused_with_the_right_order() {
+    // The bug: the command was read as the prompt's first word, so `llx -y exec "fix it"` opened
+    // a session in bypass mode that was told `exec fix it`.
+    let home = Home::new();
+    let cases: &[(&[&str], &str)] = &[
+        (&["-m", "x/y", "exec", "fix it"], "`llx exec …`"),
+        (&["-y", "e", "fix it"], "`llx e …`"),
+        (&["-y", "acp"], "`llx acp …`"),
+        (&["-C", "/tmp", "sessions"], "`llx sessions …`"),
+        (&["exec", "-y", "resume"], "`llx exec resume …`"),
+        (
+            &["exec", "-y", "resume", "1700000000-ab12", "go on"],
+            "`llx exec resume …`",
+        ),
+        (&["-y", "resume", "1700000000-ab12"], "`llx resume …`"),
+        (&["-C", "/tmp", "spend", "1700000000-ab12"], "`llx spend …`"),
+    ];
+    for (args, said) in cases {
+        let out = home.run_with_key(args);
+        let stderr = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(3), "{args:?}: {stderr}");
+        assert!(stderr.contains(said), "{args:?}: {stderr}");
+    }
+}
+
+#[test]
+fn words_that_only_begin_like_a_command_are_still_a_prompt() {
+    let home = Home::new();
+    // `--` says that what follows is the prompt.
+    let sessions: [&[&str]; 5] = [
+        &["-y", "exec is slow"],
+        &["-c", "resume", "the", "work"],
+        &["--mode", "plan", "sessions", "should", "expire"],
+        &["-y", "--", "exec", "is", "slow"],
+        &["--", "sessions"],
+    ];
+    for args in sessions {
+        let stderr = text(&home.run_with_key(args).stderr);
+        assert!(!stderr.contains("is a command"), "{args:?}: {stderr}");
+    }
+    let model = Model::start(vec![]);
+    let out = home.exec(&model, &["exec", "-y", "resume", "the", "work"], "");
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(said(&model, 0).contains("resume the work"));
 }

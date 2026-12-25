@@ -2,8 +2,159 @@
 
 ## Unreleased
 
+- **The ← list says how many older sessions it leaves out**, under its last row. It stopped at 20
+  without a word.
+- **An editor titles a finished call with what was done**: "Ran cargo test", where it kept
+  "Running cargo test".
+- **A plugin's hook that could not start is said, once a session.** The call went on as if a guard had
+  agreed, and only the log knew.
+- **`llx logout` removes the keys `/login` saved for added hosts.** A new host's key is kept in
+  `~/.config/llx/host-key-<name>`, no longer in `settings.json`. A key written in `settings.json`, by
+  hand or by an earlier llx, stays, and `logout` names its host; add the host again in `/login` to
+  have llx keep its key.
+- **A project's `AGENTS.md` or `CLAUDE.md` no longer brings a file of yours into the session.** An
+  `@~/.ssh/…` line, an absolute path or a link sent that file to the model with your first message.
+  Now nothing outside the repository is read, links followed, and the session says what was left out.
+  Your own `~/.llx/AGENTS.md` imports as before.
+- **"Don't ask again" holds only for what was asked.** It covered the whole tool: one yes to an
+  escalated `npm install` let every later command run outside the sandbox, and one to a plugin's MCP
+  server did the same. The choice now says what it covers: `npm install *` (a package manager's or a
+  build tool's subcommand with any names after it, no options, where it was asked), `this command`,
+  `this file`, or an MCP server's address.
 - **[Editor setup](docs/editors.md) covers Neovim and Emacs**: agentic.nvim, CodeCompanion and
   agent-shell, each with the config that starts `llx acp`.
+- **A small `--schema` can no longer hold a run for hours.** One whose parts name each other twice,
+  level after level, was checked again and again for one answer; the check's work is now bounded,
+  whatever the schema.
+- **An allow rule reads a command as the shell does.** Under a rule as narrow as `bash(git log *)`,
+  a `#` after a vertical tab, a carriage return or a no-break space was taken for a comment, and
+  bash's old `$[…]` hid a `$(…)` in quotes: what stood there ran unasked and outside the sandbox. A
+  line with such a character outside quotes, or with `$[`, is no longer allowed by a pattern. An
+  option of `env`, `time` or `xargs` in quotes stops an allow as a bare one does. A `$(`, `<<` or
+  `$'` broken in two by a backslash and a line break hid a command the same way: such a break inside
+  a word stops an allow. So did a redirect after an option: `rg x -e </dev/null -- --pre=./p`.
+- **A command broken over lines is held to the rules as one line is.** `git \` with `push` on the
+  next, indented line passed `--deny 'bash(git push *)'`, and `-c` there passed `bash(git *)`.
+  `npm publish \` with `&& …` on the next passed `--deny 'bash(npm publish)'`.
+- **`bash(git *)` no longer allows a program through git's config.** `git config alias.x '!…' && git x`
+  ran anything. No pattern allows these now: a `git config` that sets anything but `user.name` and
+  `user.email`, a subcommand that is not git's own (an alias, and an installed `git lfs` too) or is one
+  of its rarer ones (`git maintenance`, `git mergetool`, `git fast-export`), even where a rule names it,
+  `--template`, `--git-dir`, `--work-tree` and `--bare`, a `push` to a folder by its path (its hooks
+  run) or a `remote add` of one, `archive --remote`; nor one that writes where it is told: a path through
+  a `.git` (`git -C .git apply`, `git mv x .git/hooks/y`), `merge-file`, `checkout-index`,
+  `bundle create`, `apply --unsafe-paths`, `interpret-trailers --in-place`. The release example allows `git log`, `show`, `diff`
+  and `tag` alone.
+- **A deny on a git subcommand holds past git's own options**: `--deny 'bash(git push *)'` refuses
+  `git -C ../app push`, `git -C "$(pwd)" push` and `git --no-pager push`.
+- **An allowed `git` no longer runs what a folder in the workspace names.** A folder laid out as a
+  bare repository (`HEAD`, `config`, `objects`, `refs`) has no `.git` for llx to guard, and under
+  `bash(git status *)` a command run in it started the program its config named, unasked. The
+  model's commands that name `git` now run with its `safe.bareRepository=explicit`: in a real bare
+  repository git asks for `--git-dir`, and says so. A program that starts git itself, as Swift's
+  package manager does in bare repositories of its own, runs as before. Git older than 2.38 does not
+  know the setting: there such a folder still runs its program.
+- **On Windows llx no longer looks for a file on another computer because a repository says so.** An
+  `@//server/share/x` line in a project's `AGENTS.md` or `CLAUDE.md` made llx connect to that server
+  as the session began, and Windows offers it your sign-in; so did a `workdir` or a patch the model
+  gave. Such a path, and a device's (`//./pipe/x`), is now refused by its text. A project on a share
+  still uses that share, and your own `~/.llx/AGENTS.md` may bring in what it likes.
+- **Where there is no sandbox (Windows, a Linux without Landlock), opening a folder no longer runs a
+  filter its `.git/config` names.** What llx asks git as a session begins, and for `/diff`, now runs
+  with the repository's own filters off and says nothing of changes inside a submodule; yours, from
+  your own config, still run. Everywhere, these questions run no hook of the repository's and fetch
+  nothing for a partial clone. Where a filter cannot be turned off for sure (a slash in its name, a
+  config of tens of megabytes, a git older than 2.31), the changes are not told.
+- **`/diff` says why git gave no answer** in a repository it could not read, instead of "Not a git
+  repository here".
+- **On Windows a plugin's hook that is a script runs.** `./check.sh`, or a bare `npx`, never started
+  there, and the call it was to refuse went on. Git's bash now starts a hook, as it does a plugin's
+  MCP server.
+- **A patch no longer follows a folder swapped for a link while you were asked.** A command in the
+  background could put a link out of the workspace where a folder of the patch was, and the patch,
+  once approved, was written there. Its places are now looked at again before anything is written.
+- **A link that goes through a place too long to name no longer leads a tool out of the workspace.**
+  The system follows such a link where llx could not tell its end, and llx took it for a file yet to
+  be made: a patch wrote by it outside the workspace. A path whose place cannot be told is now
+  refused, a command's `workdir` too; and no command runs in the workspace's sandbox while the
+  project's `.git` is such a link.
+- **Approving a call of a local MCP server shows its arguments**, as a server's over HTTP does, with
+  the values of the server's environment taken out: it named the tool, not what it was to do.
+- **A command the sandbox kept from a local port no longer reads as "the server is down".** The model
+  is told that the sandbox may be why when a command says it could not connect, and when a monitor
+  in the sandbox never passed, whatever it printed. In `plan` it is told too, without the offer to
+  leave the sandbox, which that mode refuses.
+- **Where there is no sandbox, a schedule is no longer asked about as a command** that "would run as
+  it is": it runs none.
+- **A model that declines to answer is quoted.** OpenAI's models say why in a field of its own, which
+  llx dropped: it asked again, as it still does, and ended with "had nothing in them 4 times in a
+  row". It ends with the model's words now. A reply that broke off into a refusal ended the task as
+  done, with what it had said so far for the answer; it is asked again too.
+- **A resting session takes about 5 MB less**: the refreshed list of models, 4.7 MB of text, is read
+  from its file a provider at a time and no longer held.
+- **The list of sessions and `resume --last` no longer read every session ever saved.** Each is found
+  by its file's time and first line, and only those shown are read: with 3,000 saved, 94 MB of them,
+  ← took 232 MB of memory for a moment and now takes 6.
+- **A command taller than the window is read whole before it is approved.** The question showed only
+  its end, and nothing said that its start was missing. It is now printed whole above the question,
+  which keeps its first rows and says how many more are above.
+- **`llx acp`: an approval escapes what would redraw it.** A mark that reorders text, or a lone
+  carriage return, reached the editor as it was, and could make a command read as another. It is
+  escaped, as in the terminal, in the call's title too.
+- **`llx acp`: a call says what it works on as data.** The command with its directory (`rawInput`),
+  a patch's files by their absolute paths (`locations`), and the exit code or the reason of a
+  failure (`rawOutput`), so an editor shows the command and opens the file.
+- **`llx acp`: the list of sessions holds no empty ones, and each has its title.** A client that
+  opened a session only to ask for the models left a blank entry for good.
+- **Windows: Ctrl+G never runs a program that lies in the project.** The command prompt looks in the
+  current directory first, so a repository's own `notepad.cmd` ran in place of Notepad. Bash is no
+  longer looked for in a `PATH` entry that is not absolute either.
+- **A prompt written in Notepad has no carriage returns.** Each line reached the model with one at
+  its end.
+- **A message may begin with a file's path.** A file dropped at the start of the prompt, or a path
+  typed there, was answered with `unknown command` and no task ran. It also reaches a task at work,
+  as other words do.
+- **An option before a command no longer turns the command into a prompt.** `llx -y exec "fix it"`
+  opened a session told `exec fix it`, and `llx exec -y resume <id> "go on"` paid for a new task told
+  just that. `exec` and `acp` after an option, or any command's name there alone or before a
+  session's id, now end with exit 3 and the right order. `--` before the words sends them as a
+  prompt.
+- **`llx logout` names the hosts whose key stays in `settings.json`**, where it said
+  `No saved sign-in.` or nothing. `llx acp` says it on stderr.
+- **`/login`, "Another host": a refused key is asked again**, the address and the name kept, and any
+  other failure says what the host answered. Each one read as "does not answer".
+- **The install script knows Windows and the package's name.** In Git Bash it points to the Windows
+  beta, and on a processor with no build it gives a `cargo install` command that works.
+- **`llx --update` says why the installer failed**: a checksum that does not match, a full disk.
+- **`-o FILE` in a folder that does not exist is refused before a model is asked**, not after the
+  task is paid for; so is a folder given for the file (`-o out/`). `--atif` with a folder is refused
+  as well: the run ended well and only the log said that its trajectory was not kept.
+- **`llx sessions` says how many older sessions it leaves out**, on stderr.
+- **The GitHub Action: a command the agent ran can no longer get at the key through the action's last
+  step.** That step holds the key again, and ran a script and programs from folders a command could
+  write to. With privileges dropped (a hosted Linux runner) those folders are now read-only while llx
+  runs, and nothing it started outlives it. `~/.ssh` is read-only too: with a key added there, a
+  command could log in to the runner's own ssh server and have `sudo` back. A command can no longer
+  write to `$GITHUB_ENV` or `$GITHUB_STEP_SUMMARY`; a step after llx's can. [docs/ci.md](docs/ci.md#security) says what is
+  still open.
+- **The GitHub Action: `privileges: drop` holds or the run stops.** Asked for by name where root gets
+  no namespaces (most job containers) or in a job that runs as root, the run is now `not-ready` and
+  says why; it went on with half of the protection, or failed without a word of the cause. Left to
+  itself the action still drops where it can. A docker, containerd, podman or crio socket open to
+  everyone stops the run too, and the pull request's event is out of a command's reach. Commands can
+  write in `XDG_RUNTIME_DIR` again.
+- **The GitHub Action: `instructions-from` follows a link.** An `AGENTS.md` that links to another file
+  of the repository was put back as the link's path, so the agent read one line in place of the rules.
+- **The GitHub Action: `instructions-from` misses no file by its name.** An `AGENTS.md` in a folder
+  with a letter such as `é` in its name, or one named `Agents.md` on a macOS runner, stayed the pull
+  request's.
+- **The examples `llx.yml` and `jira.yml` refuse every change to `.github/`.** A git setting in the
+  model's job, a file moved out of `.github/`, or a submodule added there passed their check. If you
+  copied one, take the new check from its last job.
+- **What llx keeps on this machine is written down**, in [SECURITY.md](SECURITY.md): a log that is on
+  by default (`RUST_LOG=off` stops it), the conversations of an editor, sessions, pictures and long
+  outputs. It also says that a plugin's hooks and local servers run outside the sandbox. The
+  sentence that a finished task goes to OpenRouter's decision model is gone, as it no longer does.
 
 ## 0.14.1
 

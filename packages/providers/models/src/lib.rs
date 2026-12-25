@@ -15,9 +15,13 @@ pub mod switch;
 mod types;
 
 use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::BufReader;
+use std::path::Path;
 use std::sync::OnceLock;
 
 use contracts::catalog::{Effort, ModelEntry};
+use provider_kit::store;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
@@ -58,8 +62,9 @@ pub const MESSAGES: &str = "messages";
 /// Every provider llx knows, by id.
 #[derive(Debug)]
 pub struct Catalog {
-    /// The document a refresh kept, when it came as lines: each provider is read from it.
-    text: String,
+    /// The file a refresh kept, when it came as lines: each provider is read from it. A later
+    /// refresh puts another in its place, and this one stays as it was while it is open.
+    kept: Option<File>,
     /// Each read the first time it is asked for, when the document came as lines.
     providers: BTreeMap<String, Entry>,
     /// The built-in files it lies over, read the first time a provider it lacks is asked for.
@@ -74,23 +79,24 @@ impl Catalog {
             serde_json::from_str(text).map_err(|error| error.to_string())?;
         let providers = providers.into_iter().map(|(id, p)| (id, Entry::of(p)));
         Ok(Self {
-            text: String::new(),
+            kept: None,
             providers: providers.collect(),
             under: None,
         })
     }
 
-    /// A document a refresh kept: its lines indexed, no provider read until it is asked for
-    /// (`lines`). One in another shape (an earlier llx's, models.dev's own answer) is parsed
-    /// whole, which refuses one cut short.
-    pub(crate) fn read(text: String) -> Result<Self, String> {
-        match lines::index(&text) {
-            Some(providers) => Ok(Self {
-                text,
+    /// The document a refresh kept at `path`: its lines indexed, no provider read until it is asked
+    /// for (`lines`). One in another shape (an earlier llx's, models.dev's own answer) is parsed
+    /// whole, which refuses one cut short: `None`, as where there is no file.
+    pub(crate) fn open(path: &Path) -> Option<Self> {
+        let file = File::open(path).ok()?;
+        match lines::index(BufReader::new(&file)) {
+            Some(providers) => Some(Self {
+                kept: Some(file),
                 providers,
                 under: None,
             }),
-            None => Self::parse(&text),
+            None => Self::parse(&store::read(path)?).ok(),
         }
     }
 
@@ -173,7 +179,10 @@ impl Catalog {
 
     /// Provider `id`: this catalog's, else the built-in one.
     pub fn provider(&self, id: &str) -> Option<&Provider> {
-        let own = self.providers.get(id).and_then(|p| p.get(&self.text));
+        let own = self
+            .providers
+            .get(id)
+            .and_then(|p| p.get(self.kept.as_ref()));
         own.or_else(|| self.under()?.provider(id))
     }
 
@@ -246,12 +255,12 @@ impl Catalog {
         Some((model, takes_marks(&format!("{provider}/"))))
     }
 
-    /// Whether `text` is a document [`Catalog::cut_down`] wrote, whole.
-    pub(crate) fn is_kept(text: &str) -> bool {
-        lines::index(text).is_some()
+    /// Whether the file at `path` is a document [`Catalog::cut_down`] wrote, whole.
+    pub(crate) fn is_kept(path: &Path) -> bool {
+        File::open(path).is_ok_and(|file| lines::index(BufReader::new(file)).is_some())
     }
 
-    /// models.dev's answer as a document to keep ([`Catalog::read`]): a provider on each line, cut
+    /// models.dev's answer as a document to keep ([`Catalog::open`]): a provider on each line, cut
     /// down to those llx can call, their chat models and the decision models. Each is read,
     /// written and let go in turn: all read at once, its thousands of models took 90 MB more, which
     /// the session then held to its end. One that does not read is left out alone; an answer that

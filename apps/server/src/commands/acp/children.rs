@@ -10,11 +10,10 @@ use std::collections::BTreeMap;
 use protocol::{Asked, Event, Reply};
 use serde_json::{Value, json};
 
-use super::events::{kind, tool_result};
 use super::rpc::Error;
 use super::session::Call;
 use super::wire::Version;
-use super::{Connection, Served, prompt};
+use super::{Connection, Served, calls, prompt};
 use crate::error::Failure;
 
 /// One child the client knows.
@@ -80,16 +79,31 @@ impl Connection {
                 let update = prompt::message("agent_message", &message, &[prompt::text(&text)]);
                 self.update(id, &update)
             }
-            Event::Call { call, name, label } => {
-                let tool = child.id("tool");
-                let title = format!("{} {}", label.doing, label.subject);
-                let update = json!({"sessionUpdate":"tool_call_update","toolCallId":tool,
-                    "name":name,"kind":kind(&name),"title":title.trim(),"status":"in_progress"});
-                child.calls.insert(call, Call { id: tool, name });
+            Event::Call {
+                call,
+                name,
+                label,
+                on,
+            } => {
+                // An agent works where the session that started it does.
+                let Some(lane) = self.lanes.get(&parent) else {
+                    return Ok(());
+                };
+                let begun = Call {
+                    id: child.id("tool"),
+                    name,
+                };
+                let update = calls::began(&begun, &label, &on, &lane.cwd);
+                child.calls.insert(call, begun);
                 self.update(id, &update)
             }
-            Event::Result { call, outcome, .. } => match child.calls.remove(&call) {
-                Some(call) => self.update(id, &tool_result(&call.id, outcome, false)),
+            Event::Result {
+                call,
+                label,
+                outcome,
+                ..
+            } => match child.calls.remove(&call) {
+                Some(call) => self.update(id, &calls::ended(&call, &label, outcome, false)),
                 None => Ok(()),
             },
             Event::TaskEnded { status, .. } => {
@@ -120,7 +134,7 @@ impl Connection {
             | Event::Updated(_)
             | Event::LaneStarted { .. }
             | Event::LaneEnded
-            | Event::Saved(_)
+            | Event::Saved(..)
             | Event::Show(_)
             | Event::Started { .. }
             | Event::Closed

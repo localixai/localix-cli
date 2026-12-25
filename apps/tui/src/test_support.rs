@@ -34,6 +34,7 @@ pub(crate) fn call(id: &str, name: &str, label: &Label) -> Event {
         call: id.into(),
         name: name.into(),
         label: label.clone(),
+        on: protocol::WorksOn::Other,
     }
 }
 
@@ -146,6 +147,7 @@ pub(crate) fn approve(tool: &str, summary: &str) -> Asked {
     Asked::Approve {
         tool: tool.into(),
         summary: summary.into(),
+        again: "this command".into(),
     }
 }
 

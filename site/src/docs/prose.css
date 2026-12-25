@@ -79,6 +79,10 @@
 .prose a > code {
   text-decoration: inherit;
 }
+.prose img {
+  max-width: 100%;
+  height: auto;
+}
 .prose .nobr {
   white-space: nowrap;
 }

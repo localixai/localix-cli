@@ -8,8 +8,10 @@
 //! - a directory below the working directory may hold its own: the prompt says to read it before
 //!   working there, and the history keeps what such a read got back ([`reads_one`]).
 //!
-//! A line that is only `@path` brings in that file, as in CLAUDE.md; the project's bring in none
-//! of llx's own keys and sessions, as no tool reads them. Everything is read once and only ever
+//! A line that is only `@path` brings in that file, as in CLAUDE.md. The project's files, which
+//! may be anyone's, bring in nothing outside the repository once links are followed, none of
+//! llx's own keys and sessions, and on Windows nothing from another computer; what was left out
+//! is told to the person ([`Project::left_out`]). Everything is read once and only ever
 //! appended, so the conversation's prefix, and the prompt cache, stay as they were.
 
 use std::collections::HashSet;
@@ -48,30 +50,94 @@ pub(crate) fn reads_one(call: &ToolCall, output: &str) -> bool {
         && command.is_some_and(|command| NAMES.iter().any(|name| command.contains(name)))
 }
 
+/// Whose an instruction file is: what its lines may bring in.
+#[derive(Clone, Copy)]
+enum Whose<'a> {
+    /// The person's own: any file they name.
+    Persons,
+    /// The project's, which may be anyone's: nothing outside `repository`, nothing under
+    /// `private` (each where it really is), nor from another computer.
+    Projects {
+        repository: &'a Path,
+        private: &'a [PathBuf],
+    },
+}
+
+impl Whose<'_> {
+    /// Whether its lines may bring in the file at `path`, known before the disk is asked, as to look
+    /// for one on another computer is to connect to it. `dir` is where the line stands.
+    fn reaches(self, path: &Path, dir: &Path) -> bool {
+        match self {
+            Self::Persons => true,
+            Self::Projects { .. } => {
+                !tools::workspace::beyond(path, &[Some(dir), tools::home().as_deref()])
+            }
+        }
+    }
+
+    /// Whether `place`, where a file really is, is kept from it.
+    fn keeps(self, place: &Path) -> bool {
+        match self {
+            Self::Persons => false,
+            Self::Projects {
+                repository,
+                private,
+            } => !place.starts_with(repository) || private.iter().any(|own| place.starts_with(own)),
+        }
+    }
+}
+
 /// The person's own instructions, for every project.
 pub(crate) fn personal(home: Option<&Path>) -> Option<Found> {
     let path = home?.join(".llx").join("AGENTS.md");
-    read(&path, FILE_LIMIT, &[])
+    read(&path, FILE_LIMIT, Whose::Persons, &mut vec![])
+}
+
+/// The project's instructions, and what they asked for and did not get: a line, or a file that is
+/// itself a link out.
+#[derive(Default)]
+pub(crate) struct Project {
+    pub found: Vec<Found>,
+    pub left: Vec<String>,
+}
+
+impl Project {
+    /// What the person is told of what was left out, when anything was.
+    pub(crate) fn left_out(&self) -> Option<String> {
+        (!self.left.is_empty()).then(|| {
+            format!(
+                "llx: left out of the project's instructions, which bring in only the project's \
+                 own files: {}\n",
+                crate::printable::printable(&self.left.join(", "))
+            )
+        })
+    }
 }
 
 /// The project's instructions for `root`: one file per directory from the repository's root
-/// down, within [`TOTAL_LIMIT`] bytes all together, with nothing under `private`: the repository
-/// may be anyone's.
-pub(crate) fn project(root: &Path, private: &[PathBuf]) -> Vec<Found> {
+/// down, within [`TOTAL_LIMIT`] bytes all together, with nothing outside the repository or under
+/// `private`: the repository may be anyone's.
+pub(crate) fn project(root: &Path, private: &[PathBuf]) -> Project {
     let mut left = TOTAL_LIMIT;
-    let mut out = vec![];
+    let mut project = Project::default();
+    let repository = same(crate::context::repository::top(root).unwrap_or(root));
+    let private: Vec<PathBuf> = private.iter().map(|own| same(own)).collect();
+    let whose = Whose::Projects {
+        repository: &repository,
+        private: &private,
+    };
     for dir in chain(root) {
         if left == 0 {
             break;
         }
         let limit = FILE_LIMIT.min(left);
-        if let Some(found) = in_dir(&dir, limit, private) {
+        if let Some(found) = in_dir(&dir, limit, whose, &mut project.left) {
             // The note that a file was cut does not count against what is left.
             left -= found.text.len().min(limit);
-            out.push(found);
+            project.found.push(found);
         }
     }
-    out
+    project
 }
 
 /// The directories whose instructions apply to `root`: from the repository's top down to `root`;
@@ -85,14 +151,22 @@ fn chain(root: &Path) -> Vec<PathBuf> {
 }
 
 /// The instruction file of `dir`, if it has one.
-fn in_dir(dir: &Path, limit: usize, private: &[PathBuf]) -> Option<Found> {
-    (NAMES.iter()).find_map(|name| read(&dir.join(name), limit, private))
+fn in_dir(dir: &Path, limit: usize, whose: Whose, left: &mut Vec<String>) -> Option<Found> {
+    (NAMES.iter()).find_map(|name| read(&dir.join(name), limit, whose, left))
 }
 
-fn read(path: &Path, limit: usize, private: &[PathBuf]) -> Option<Found> {
-    let text = readable(path, private)?;
+fn read(path: &Path, limit: usize, whose: Whose, left: &mut Vec<String>) -> Option<Found> {
+    let text = match readable(path, whose) {
+        Read::Text(text) => text,
+        Read::Kept => {
+            left.push(tools::workspace::written(path));
+            return None;
+        }
+        Read::Missing => return None,
+    };
     let mut seen = HashSet::from([same(path)]);
-    let text = imported(&text, path.parent()?, (&mut seen, private), IMPORT_DEPTH);
+    let within = (&mut seen, whose, left);
+    let text = imported(&text, path.parent()?, within, IMPORT_DEPTH);
     let text = text.trim();
     if text.is_empty() {
         return None;
@@ -108,14 +182,26 @@ fn read(path: &Path, limit: usize, private: &[PathBuf]) -> Option<Found> {
     })
 }
 
-/// The text of the file at `path`; `None` when there is none, when it is no file (a device never
-/// ends), or when it is, or a link leads it to, one under `private`.
-fn readable(path: &Path, private: &[PathBuf]) -> Option<String> {
-    let place = dunce::canonicalize(path).ok()?;
-    if !place.is_file() || private.iter().any(|own| place.starts_with(same(own))) {
-        return None;
+/// What reading a file for instructions came to.
+enum Read {
+    Text(String),
+    /// It is, or a link leads it to, one kept from whose it is.
+    Kept,
+    /// There is none, it is no file (a device never ends), or it is not text.
+    Missing,
+}
+
+fn readable(path: &Path, whose: Whose) -> Read {
+    let Ok(place) = dunce::canonicalize(path) else {
+        return Read::Missing;
+    };
+    if !place.is_file() {
+        return Read::Missing;
     }
-    std::fs::read_to_string(place).ok()
+    if whose.keeps(&place) {
+        return Read::Kept;
+    }
+    std::fs::read_to_string(place).map_or(Read::Missing, Read::Text)
 }
 
 /// `text` with each line that is only `@path` replaced by that file (relative to `dir`, or
@@ -124,7 +210,7 @@ fn readable(path: &Path, private: &[PathBuf]) -> Option<String> {
 fn imported(
     text: &str,
     dir: &Path,
-    (seen, private): (&mut HashSet<PathBuf>, &[PathBuf]),
+    (seen, whose, left): (&mut HashSet<PathBuf>, Whose, &mut Vec<String>),
     depth: usize,
 ) -> String {
     let mut out = String::new();
@@ -138,20 +224,28 @@ fn imported(
             None => dir.join(target),
         });
         match path {
+            Some(path) if !whose.reaches(&path, dir) => {
+                left.push(line.trim().to_string());
+                out.push_str(line);
+            }
             Some(path) if depth > 0 => {
                 // A file already brought in: its line goes.
                 let key = same(&path);
                 if seen.contains(&key) {
                     continue;
                 }
-                match readable(&path, private) {
-                    Some(inner) => {
+                match readable(&path, whose) {
+                    Read::Text(inner) => {
                         seen.insert(key);
                         let inner_dir = path.parent().unwrap_or(dir);
-                        let within = (&mut *seen, private);
+                        let within = (&mut *seen, whose, &mut *left);
                         out.push_str(imported(&inner, inner_dir, within, depth - 1).trim_end());
                     }
-                    None => out.push_str(line),
+                    Read::Kept => {
+                        left.push(line.trim().to_string());
+                        out.push_str(line);
+                    }
+                    Read::Missing => out.push_str(line),
                 }
             }
             // Past the depth: its line goes.

@@ -2,15 +2,15 @@
 //! message and no call, bounded by `max_turns` (unlimited unless the app sets one). That message
 //! is the answer; with `--schema`, `result` is offered with every request, and a `result` call
 //! alone, its data matching, is the answer too; an answer in words is followed by one more
-//! request with the call forced, the same tools offered (`crate::schema`, `agent/returned.rs`).
+//! request for that call, the same tools offered (`crate::schema`, `agent/returned.rs`).
 //! Nothing invites the model to stop: a failed call goes back to it with its reason, and nothing
 //! pushes an answer on but the hooks' reasons (G5).
 //!
 //! The calls of one turn that may run together do (`crate::calls`). A reply the output limit cut
-//! off, or one with nothing in it, is not an answer: the model goes on from it (`agent/stalls.rs`),
-//! and a cut one's last call is never run as it stands (B7, `agent/handling.rs`). Before each
-//! turn, what came into the inbox is said; an answer while something is still to come waits for
-//! it, and the run goes on.
+//! off, one with nothing in it, or one that declines, is not an answer: the model goes on from it
+//! (`agent/stalls.rs`), and a cut one's last call is never run as it stands (B7,
+//! `agent/handling.rs`). Before each turn, what came into the inbox is said; an answer while
+//! something is still to come waits for it, and the run goes on.
 
 mod advice;
 mod fitting;
@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use fitting::Fit;
 use handling::Came;
 use returned::Returned;
-use stalls::{empty, stalled};
+use stalls::{stalled, unanswered};
 
 use contracts::advice::Advisor;
 use contracts::chat::{
@@ -43,7 +43,7 @@ use crate::schema;
 const SYSTEM: &str = include_str!("prompt.md");
 /// Times a `result` that breaks its schema goes back to be fixed.
 const MAX_FIXES: usize = 2;
-/// Asked once the work has ended, with `--schema`: the request that forces the `result` call.
+/// Asked once the work has ended, with `--schema`: the request for the `result` call.
 const DATA_NOW: &str = "Return the data the schema asks for, as `result`.";
 /// The result a matching `result` call gets, so a follow-up finds no call left open.
 const RETURNED: &str = "The result was returned.";
@@ -207,15 +207,15 @@ impl Agent<'_> {
             // A reply cut off with no call is not the answer: what it wrote stays, and the model
             // goes on from it.
             if completion.ending == Ending::Cut && completion.calls.is_empty() {
-                if stalled(&mut stalls, Ending::Cut, &mut run) {
+                if stalled(&mut stalls, &completion, &mut run) {
                     return run;
                 }
                 self.say(&completion);
                 self.go_on(&completion, &mut run);
                 continue;
             }
-            let empty = empty(&completion);
-            if completion.ending == Ending::Whole && !empty {
+            let unanswered = unanswered(&completion);
+            if completion.ending == Ending::Whole && !unanswered {
                 stalls = 0;
             }
             // An answer waits for what is still to come (not on the last turn: then it stands).
@@ -227,10 +227,13 @@ impl Agent<'_> {
                     Waited::No => {}
                 }
             }
-            // A reply with nothing in it is no answer: taken for one, the task ends undone.
-            if empty {
-                if stalled(&mut stalls, Ending::Whole, &mut run) {
+            // Taken for an answer, such a reply ends the task undone.
+            if unanswered {
+                if stalled(&mut stalls, &completion, &mut run) {
                     return run;
+                }
+                if !shown {
+                    self.say(&completion);
                 }
                 self.go_on(&completion, &mut run);
                 continue;
@@ -265,7 +268,7 @@ impl Agent<'_> {
                 Came::Did => stalls = 0,
                 // A cut reply that did nothing counts as one with no call does.
                 Came::Nothing if completion.ending == Ending::Cut => {
-                    if stalled(&mut stalls, Ending::Cut, &mut run) {
+                    if stalled(&mut stalls, &completion, &mut run) {
                         return run;
                     }
                 }

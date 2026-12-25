@@ -48,6 +48,7 @@ impl App {
             select,
             open: Open::Quit,
             asker: String::new(),
+            printed: false,
         });
         if self.questions.len() == 1 {
             self.settling = None;

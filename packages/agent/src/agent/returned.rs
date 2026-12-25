@@ -109,8 +109,9 @@ impl Agent<'_> {
         !others.is_empty()
     }
 
-    /// With `--schema`, once the work has ended: the `result` call asked for and forced, its data
-    /// checked; a mismatch goes back to be fixed, until the fixes run out and the run has none.
+    /// With `--schema`, once the work has ended: the `result` call asked for (forced where the
+    /// host takes that), its data checked; a mismatch goes back to be fixed, and words are asked
+    /// again, until the requests run out and the run has none.
     pub(super) fn conclude(&self, run: &mut Run, task: TaskId, specs: &[ToolSpec]) {
         let Some(schema) = self.schema else {
             return;
@@ -136,6 +137,9 @@ impl Agent<'_> {
             let others = self.refuse_others(&completion, run);
             let Some(call) = (completion.calls.iter()).find(|call| call.name == schema::TOOL)
             else {
+                if let Some(why) = &completion.refusal {
+                    problems = format!("the model declined to answer: {why}");
+                }
                 // Words where the host forces no call: asked again, after them.
                 if !others && !said(&completion).is_empty() {
                     self.note(run, DATA_NOW.into());

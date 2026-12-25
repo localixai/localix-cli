@@ -80,7 +80,7 @@ fn a_cache_cut_short_is_asked_for_whole() {
     });
     assert_eq!(settled, Ok(true));
     assert_eq!(sent, None, "no If-None-Match");
-    let whole = store::read(&cache).and_then(|text| Catalog::read(text).ok());
+    let whole = Catalog::open(&cache);
     assert!(
         whole.is_some_and(|c| c.ids().is_empty()),
         "the whole answer"
@@ -121,8 +121,24 @@ fn a_provider_that_does_not_read_is_left_out_of_what_is_kept_alone() {
         Ok(answer(200, Some("\"v2\""), &document))
     });
     assert_eq!(settled, Ok(true));
-    let catalog = Catalog::read(store::read(&cache).unwrap()).unwrap();
+    let catalog = Catalog::open(&cache).unwrap();
     assert_eq!(catalog.ids(), ["acme"]);
+}
+
+#[test]
+fn a_catalog_in_use_is_read_from_the_file_it_opened_after_a_refresh_replaced_it() {
+    // A session asks for a provider at any time, and another process's refresh does not wait.
+    let document = |name: &str| {
+        let provider = |id: &str| format!(r#""{id}":{{"name":"{name} {id}","models":{{}}}}"#);
+        format!("{{\n{},\n{}\n}}\n", provider("a"), provider("b"))
+    };
+    let (cache, _) = kept("replaced", &document("Old, and longer,"));
+    let catalog = Catalog::open(&cache).unwrap();
+    assert_eq!(catalog.provider("a").unwrap().name(), "Old, and longer, a");
+    store::save(&cache, &document("New")).unwrap();
+    assert_eq!(catalog.provider("b").unwrap().name(), "Old, and longer, b");
+    let read = Catalog::open(&cache).unwrap();
+    assert_eq!(read.provider("b").unwrap().name(), "New b");
 }
 
 #[test]

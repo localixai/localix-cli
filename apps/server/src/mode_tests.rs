@@ -144,7 +144,7 @@ fn the_command_lines_rules_join_the_modes() {
 struct Always<'a>(&'a AtomicUsize);
 
 impl Asker for Always<'_> {
-    fn approve(&self, _: &Effect) -> Option<Approval> {
+    fn approve(&self, _: &Effect, _: &str) -> Option<Approval> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Some(Approval::Always)
     }
@@ -167,6 +167,83 @@ fn always_is_kept_by_mode() {
     assert_eq!(gate.check(open("bash")), Verdict::Allow);
     assert_eq!(gate.check(open("jobs")), Verdict::Allow);
     assert_eq!(count(), 3, "only bash was always");
+}
+
+/// An escalated `line`, as `bash` puts it to the gate: its summary the command and what is said
+/// after it.
+fn escalated<'a>(line: &'a str, summary: &'a str) -> Effect<'a> {
+    Effect {
+        summary,
+        needs: Needs::Open,
+        ..command(line)
+    }
+}
+
+#[test]
+fn always_holds_only_for_what_was_asked() {
+    let mode = ModeCell::new(built("default"));
+    let asked = AtomicUsize::new(0);
+    let gate = ModeGate::new(&mode, Some(Box::new(Always(&asked))), &|_| {});
+    let asks = |effect: Effect| {
+        let before = asked.load(Ordering::SeqCst);
+        assert_eq!(gate.check(effect), Verdict::Allow);
+        asked.load(Ordering::SeqCst) > before
+    };
+    let run = |line: &str| asks(escalated(line, &format!("{line}  (outside the sandbox)")));
+    // A package manager's subcommand is held with any arguments.
+    assert!(run("npm install"));
+    assert!(!run("npm install left-pad"));
+    for other in [
+        "npm run deploy",
+        "git push",
+        "npm install x && git push",
+        "npm install $(cat list)",
+        "LD_PRELOAD=x npm install",
+        "npm install x > ~/.zshrc",
+        "npm install x; git push",
+        "npm install --script-shell ./x",
+    ] {
+        assert!(run(other), "{other}");
+    }
+    // Anything else is held as that very command.
+    assert!(run("curl https://example.com/a"));
+    assert!(!run("curl https://example.com/a"));
+    assert!(run("curl https://example.com/b"));
+    // Where it runs is part of what was asked; which agent asks is not.
+    let home = "npm install  (in ~, outside the workspace)  (outside the sandbox)";
+    assert!(asks(escalated("npm install", home)));
+    let agent = "[agent scout] npm install  (outside the sandbox)";
+    assert!(!asks(escalated("npm install", agent)));
+    // A patch is held file by file.
+    let patch = |path: &'static str| Effect {
+        tool: "apply_patch",
+        subject: Subject::Path(path),
+        summary: path,
+        needs: Needs::Open,
+    };
+    assert!(asks(patch(".git/config")));
+    assert!(!asks(patch(".git/config")));
+    assert!(asks(patch(".git/hooks/pre-commit")));
+}
+
+#[test]
+fn always_said_to_one_mcp_server_opens_neither_the_shell_nor_another() {
+    let mode = ModeCell::new(built("default"));
+    let asked = AtomicUsize::new(0);
+    let gate = ModeGate::new(&mode, Some(Box::new(Always(&asked))), &|_| {});
+    let count = || asked.load(Ordering::SeqCst);
+    let call = |address: &'static str| Effect {
+        tool: "bash",
+        subject: Subject::Address(address),
+        summary: "call a tool",
+        needs: Needs::Open,
+    };
+    gate.check(call("https://docs.test/mcp tools/list"));
+    gate.check(call("https://docs.test/mcp tools/call search"));
+    assert_eq!(count(), 1, "the server is held, whatever is done there");
+    gate.check(call("https://other.test/mcp tools/call search"));
+    gate.check(open("bash"));
+    assert_eq!(count(), 3);
 }
 
 #[test]

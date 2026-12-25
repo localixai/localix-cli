@@ -282,7 +282,7 @@ fn servers_are_listed_with_their_state_and_connected_by_prepare() {
 fn a_call_sees_its_own_environment_but_no_hidden_or_reserved_variable_and_secrets_are_redacted() {
     let session = Session::new("normal");
     let output = session
-        .run(&json!({"mcp":{"server":"peer","tool":"greet","arguments":{"name":"x"}}}))
+        .run(&json!({"mcp":{"server":"peer","tool":"greet","arguments":{"name":"acme/site","key":"s3cr3t-value"}}}))
         .unwrap();
     assert!(output.contains("[REDACTED] absent absent"), "{output}");
     assert!(!output.contains("s3cr3t-value"), "{output}");
@@ -297,6 +297,11 @@ fn a_call_sees_its_own_environment_but_no_hidden_or_reserved_variable_and_secret
     );
     assert!(
         asked.contains("env names: MODE, SECRET, HIDDEN_KEY, LD_PRELOAD, COUNT"),
+        "{asked}"
+    );
+    // What the call will do is in the question, but for the server's secrets.
+    assert!(
+        asked.contains(r#""name":"acme/site""#) && asked.contains(r#""key":"[REDACTED]""#),
         "{asked}"
     );
     assert!(

@@ -21,7 +21,7 @@ use contracts::web::Web;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub use self::config::{Server, parse};
+pub use self::config::{Server, parse, shown};
 use self::failure::Failure;
 use self::launch::Use;
 use self::peer::Peer;

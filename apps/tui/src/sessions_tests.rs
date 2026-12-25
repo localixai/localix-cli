@@ -40,10 +40,11 @@ fn saved() -> Event {
         title: title.into(),
         meta: meta.into(),
     };
-    Event::Saved(vec![
+    let rows = vec![
         row("B", "fix the flaky jobs test", "2 h ago · 4 tasks"),
         row("old", "make the binary smaller", "1 d ago · 1 task"),
-    ])
+    ];
+    Event::Saved(rows, 0)
 }
 
 #[test]

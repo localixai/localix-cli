@@ -1,12 +1,15 @@
 //! A catalog as a refresh keeps it: one JSON document with a provider on each line, so a start
 //! finds the one provider it asks for without reading the others. A refreshed catalog holds
 //! hundreds of providers and megabytes of models, and reading all of it was most of a start
-//! (26 ms against 9 with nothing kept). The lines are an index: a provider is read, as the
-//! document has it, the first time it is asked for, and one whose line does not read is left
-//! out alone.
+//! (26 ms against 9 with nothing kept). The lines are an index: a provider is read from the file,
+//! as the document has it, the first time it is asked for, and one whose line does not read is
+//! left out alone. The document itself is never held: it was more than half of what a resting
+//! session took.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::fs::File;
+use std::io::{self, BufRead};
 use std::ops::Range;
 use std::sync::OnceLock;
 
@@ -28,42 +31,64 @@ impl Entry {
         }
     }
 
-    /// The provider, when its line in `text`, the document [`index`] read, reads as one.
-    pub(crate) fn get(&self, text: &str) -> Option<&Provider> {
-        let read = || serde_json::from_str(text.get(self.at.clone())?).ok();
+    /// The provider, when its line in `document`, the file [`index`] read, reads as one.
+    pub(crate) fn get(&self, document: Option<&File>) -> Option<&Provider> {
+        let read = || {
+            let mut line = vec![0; self.at.len()];
+            read_at(document?, &mut line, u64::try_from(self.at.start).ok()?).ok()?;
+            serde_json::from_slice(&line).ok()
+        };
         self.provider.get_or_init(read).as_deref()
     }
 }
 
-/// The providers of a document written by [`write`], by id, none of them read. `None` when the
-/// text is not those lines from the first to the last (another shape, or cut short): the caller
-/// parses it whole, which refuses a cut one.
-pub(crate) fn index(text: &str) -> Option<BTreeMap<String, Entry>> {
+/// Fill `bytes` from `file` at `at`, wherever another thread is reading it.
+#[cfg(unix)]
+fn read_at(file: &File, bytes: &mut [u8], at: u64) -> io::Result<()> {
+    std::os::unix::fs::FileExt::read_exact_at(file, bytes, at)
+}
+
+/// As above: a file on a disk gives all it is asked for, but past its end.
+#[cfg(windows)]
+fn read_at(file: &File, bytes: &mut [u8], at: u64) -> io::Result<()> {
+    match std::os::windows::fs::FileExt::seek_read(file, bytes, at)? {
+        read if read == bytes.len() => Ok(()),
+        _ => Err(io::ErrorKind::UnexpectedEof.into()),
+    }
+}
+
+/// The providers of a document written by [`write`], by id, none of them read. `None` when it is
+/// not those lines from the first to the last (another shape, or cut short): the caller parses it
+/// whole, which refuses a cut one.
+pub(crate) fn index(mut document: impl BufRead) -> Option<BTreeMap<String, Entry>> {
     let mut providers = BTreeMap::new();
-    let mut closed = false;
-    let mut next = "{\n".len();
-    for line in text.strip_prefix("{\n")?.split_terminator('\n') {
-        let end = next + line.len();
-        next = end + 1;
-        if closed {
-            return None;
+    let mut line = String::new();
+    let mut next = document.read_line(&mut line).ok()?;
+    if line != "{\n" {
+        return None;
+    }
+    loop {
+        line.clear();
+        let read = document.read_line(&mut line).ok()?;
+        let text = line.strip_suffix('\n').unwrap_or(&line);
+        if text == "}" {
+            line.clear();
+            let last = document.read_line(&mut line).ok()? == 0;
+            return last.then_some(providers);
         }
-        if line == "}" {
-            closed = true;
-            continue;
-        }
-        let (id, raw) = line.strip_prefix('"')?.split_once("\":")?;
+        let (id, raw) = text.strip_prefix('"')?.split_once("\":")?;
         // An id that needed escaping is not found by its text: the document is parsed whole.
         if id.contains('\\') {
             return None;
         }
+        let end = next + text.len();
         let entry = Entry {
             at: end - raw.len()..end - usize::from(raw.ends_with(',')),
             provider: OnceLock::new(),
         };
         providers.insert(id.to_string(), entry);
+        next += read;
     }
-    closed.then_some(providers)
 }
 
 /// `providers`, each an id and its JSON (which holds no line break), as one JSON document with a

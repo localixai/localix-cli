@@ -96,3 +96,47 @@ fn model_lists_a_host_the_settings_name_under_hosts() {
     term.press(key::ENTER);
     term.wait_for("Now box · local-model", LONG);
 }
+
+/// `/login` at the key of a host at `address`, called `work`.
+fn at_the_key_of(term: &mut Term, address: &str) {
+    term.type_text("/login").press(key::ENTER);
+    term.wait_for("Search: ▏", LONG);
+    term.type_text("another");
+    term.wait_for("❯ Another host", LONG);
+    term.press(key::ENTER);
+    term.wait_for("Login › Another host › Address", LONG);
+    term.type_text(address).press(key::ENTER);
+    term.wait_for("› Name", LONG);
+    term.type_text("work").press(key::ENTER);
+    term.wait_for("Login › work › API key", LONG);
+}
+
+#[test]
+fn a_host_that_refuses_the_key_is_asked_its_key_again() {
+    // The bug: it was said not to answer, and its address and name were to be typed again.
+    let model = Model::keyed(vec![], "sk-right");
+    let mut term = Term::start(&model, &[]);
+    at_the_key_of(&mut term, &model.base);
+    term.press(key::ENTER);
+    term.wait_for("the host asks for a key", LONG);
+    term.type_text("sk-wrong").press(key::ENTER);
+    term.wait_for("the host answered 401: check the key", LONG);
+    term.type_text("sk-right").press(key::ENTER);
+    term.wait_for("Login › work › Model", LONG);
+    // The key is kept as llx's own, where `llx logout` removes it, not among what the person wrote.
+    let config = term.home().join("config/llx");
+    let saved = std::fs::read_to_string(config.join("settings.json")).unwrap();
+    assert!(!saved.contains("sk-right"), "{saved}");
+    let key = std::fs::read_to_string(config.join("host-key-work")).unwrap();
+    assert_eq!(key.trim(), "sk-right");
+}
+
+#[test]
+fn a_host_not_added_is_said_why() {
+    let model = Model::start(vec![]);
+    let mut term = Term::start(&model, &[]);
+    let wrong = format!("{}/v2", model.base);
+    at_the_key_of(&mut term, &wrong);
+    term.press(key::ENTER);
+    term.wait_for("answered 404", LONG);
+}

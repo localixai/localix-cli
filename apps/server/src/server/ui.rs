@@ -192,11 +192,13 @@ impl Ui {
         &self,
         tool: &str,
         summary: &str,
+        again: &str,
         stopped: &dyn Fn() -> bool,
     ) -> Approval {
         let asked = Asked::Approve {
             tool: tool.into(),
             summary: summary.into(),
+            again: again.into(),
         };
         match self.ask(asked, Some((stopped, STOP_FALLBACK))) {
             Some(Reply::Approval(approval)) => approval,

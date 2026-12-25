@@ -7,8 +7,10 @@
 mod background;
 mod bash;
 mod ending;
+mod git;
 #[cfg(any(windows, test))]
 mod git_bash;
+mod launch;
 mod leaders;
 mod output;
 mod process;
@@ -27,12 +29,15 @@ use self::unix as os;
 use self::windows as os;
 
 pub use background::{Adopted, Background};
-pub use bash::BashTool;
+pub use bash::{BashTool, exit_code};
 pub(crate) use ending::{exits_by, terminate};
+pub use git::configured;
+pub use launch::led;
+pub(crate) use launch::{argv, literal};
 pub use leaders::{Tracked, kill_all, spawn};
 pub use os::{SHELL, shell};
 pub(crate) use process::scoped_writing;
-pub use process::{Quiet, kill, led, scoped};
-pub use query::{Unanswered, fed, query};
+pub use process::{Quiet, kill, scoped};
+pub use query::{Unanswered, fed, heard, query};
 pub use running::{Running, Watch};
-pub use sandbox::{Held, Scope, available as confines, permit};
+pub use sandbox::{Held, Scope, available as confines, limits, permit};

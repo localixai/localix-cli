@@ -13,6 +13,10 @@ fn control_characters_are_shown_not_obeyed() {
     ] {
         assert_eq!(printable(text), shown, "{text:?}");
     }
+    assert_eq!(
+        laid_out("all:\n\ttrue\r\u{202e}\u{7}"),
+        "all:\n\ttrue\\r\\u{202e}\\u{7}"
+    );
 }
 
 #[test]

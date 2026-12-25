@@ -2,6 +2,12 @@
 //! (`--receive'-pack'=x` is `--receive-pack=x`, `'sh'` is `sh`), a quoted text one word. What a
 //! rule must see is what runs, not how the model spelled it.
 
+/// Whether `c` stands between words: a space, a tab or a line's end, and no other white space. To a
+/// shell a vertical tab or a no-break space is a character of its word, so `\u{b}#` is no comment.
+pub(super) const fn blank(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n')
+}
+
 /// The first word of `text`, unquoted, and the text after it; `None` when there is none.
 pub(super) fn first(text: &str) -> Option<(String, &str)> {
     scan(text).map(|(word, _, after)| (word, after))
@@ -10,7 +16,7 @@ pub(super) fn first(text: &str) -> Option<(String, &str)> {
 /// The first word of `text`, unquoted, where in it its first unquoted glob starts (`*`, `?`, or a
 /// `[` closed by a `]`: `[ -f x ]` is no glob), and the text after it.
 fn scan(text: &str) -> Option<(String, Option<usize>, &str)> {
-    let text = text.trim_start();
+    let text = text.trim_start_matches(blank);
     if text.is_empty() {
         return None;
     }
@@ -19,15 +25,12 @@ fn scan(text: &str) -> Option<(String, Option<usize>, &str)> {
     let mut chars = text.char_indices();
     while let Some((at, c)) = chars.next() {
         match (quote, c) {
-            (None, c) if c.is_whitespace() => {
+            (None, c) if blank(c) => {
                 return Some((word, glob, text.get(at..).unwrap_or("")));
             }
             (None, '\'' | '"') => quote = Some(c),
             (Some(open), c) if c == open => quote = None,
-            // A backslash before a line break joins the lines: the shell drops both.
-            (None | Some('"'), '\\') => {
-                word.extend(chars.next().map(|(_, c)| c).filter(|c| *c != '\n'));
-            }
+            (None | Some('"'), '\\') => word.extend(chars.next().map(|(_, c)| c)),
             (None, '*' | '?' | '[' | ']') => {
                 match c {
                     '[' => bracket = bracket.or(Some(word.len())),
@@ -53,28 +56,24 @@ pub(super) fn words(text: &str) -> Vec<String> {
     words
 }
 
-/// The words of `part` without its redirects (`2>&1`, `> file`), which may stand before the
-/// command or among its words; `None` when it has none.
-pub(super) fn undirected(part: &str) -> Option<String> {
-    let redirects = |word: &str| {
+/// `part` without its redirects (`2>&1`, `> file`), which may stand before the command or among its
+/// words: the shell takes them out before the program sees any. Its words stay as written.
+pub(super) fn undirected(part: &str) -> String {
+    let mut kept = vec![];
+    let mut rest = part.trim_start_matches(blank);
+    while let Some((_, after)) = first(rest) {
+        // As written: a `<` in quotes is text.
+        let word = rest.strip_suffix(after).unwrap_or(rest);
+        rest = after.trim_start_matches(blank);
         let operator = word.trim_start_matches(|c: char| c.is_ascii_digit() || c == '&');
-        operator.starts_with(['<', '>'])
-    };
-    let mut words = words(part).into_iter().peekable();
-    words.peek()?;
-    let (mut kept, mut found) = (vec![], false);
-    while let Some(word) = words.next() {
-        if !redirects(&word) {
+        if !operator.starts_with(['<', '>']) {
             kept.push(word);
-            continue;
-        }
-        found = true;
-        // An operator alone has its file in the next word.
-        if word.ends_with(['<', '>']) {
-            words.next();
+        } else if operator.chars().all(|c| "<>".contains(c)) {
+            // An operator alone has its file in the next word.
+            rest = first(rest).map_or("", |(_, after)| after.trim_start_matches(blank));
         }
     }
-    found.then(|| kept.join(" "))
+    kept.join(" ")
 }
 
 /// The words of a command that may be options, up to the `--` that ends them. A `--` right after

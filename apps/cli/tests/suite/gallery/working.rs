@@ -32,6 +32,10 @@ fn working() {
         Reply::call("ask", ask),
         Reply::call(
             "bash",
+            json!({"command": "npm install left-pad", "escalate": true}),
+        ),
+        Reply::call(
+            "bash",
             json!({"command": "git push origin main", "escalate": true}),
         ),
         Reply::create("calc.py", "def add(a, b):\n    return a + b"),
@@ -46,7 +50,11 @@ fn working() {
     term.press(key::DOWN);
     scene.shot(&term, "question-second-option");
     term.press(key::ENTER);
-    term.wait_for("Run this command?", LONG);
+    term.wait_for("don't ask again for npm install *", LONG);
+    scene.shot(&term, "approval-of-an-install");
+    settle();
+    term.press(key::ESC);
+    term.wait_for("don't ask again for this command", LONG);
     scene.shot(&term, "approval");
     settle();
     term.press("3");
@@ -66,6 +74,27 @@ fn working() {
     std::fs::write(&write, "").unwrap();
     term.wait_for("■", LONG);
     scene.shot(&term, "answered-and-the-queued-task-failed");
+}
+
+#[test]
+#[ignore = "the gallery: scripts/gallery"]
+fn tall_approval() {
+    let mut scene = Scene::new("tall-approval");
+    let lines: Vec<String> = (1..=60)
+        .map(|n| format!("- change {n}: a line of the pull request's description"))
+        .collect();
+    let command = format!("gh pr create --body \"{}\"", lines.join("\n"));
+    let model = Model::start(vec![Reply::call(
+        "bash",
+        json!({"command": command, "escalate": true}),
+    )]);
+    let mut term = Term::start(&model, &[]);
+    term.type_text("open the pull request").press(key::ENTER);
+    term.wait_for("Run this command?", LONG);
+    scene.shot(&term, "the-start-stays-and-the-rest-is-above");
+    settle();
+    term.press("3");
+    scene.shot(&term, "no-and-why");
 }
 
 #[test]

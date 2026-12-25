@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  One Rust binary, 3.8 MB, and no background daemon. Ready to type in 9.5 ms, with 23 MB of memory at rest (measured on 0.12.0).<br>
+  One Rust binary, about 5 MB, and no background daemon. Ready to type in 9.5 ms, with 23 MB of memory at rest (measured on 0.12.0).<br>
   It runs any model you pick, in your terminal, in Zed or VS Code over ACP, or in CI to review pull and merge requests.
 </p>
 
@@ -82,7 +82,7 @@ Run `/login` for a ChatGPT sign-in, OpenRouter, or a compatible provider from th
 llx is a model in a loop over five tools: `bash`, `apply_patch`, `ask`, `agents` and `jobs`. It reads, searches and runs your checks through the shell, and changes files with patches.
 
 - **Fast and small.** One Rust binary, 2 MB compressed, with no runtime to install. Each agent it starts is a thread of the same process and adds about 1 MB ([measured](#what-each-more-agent-costs)).
-- **Built from the ground up.** The core pieces run on Rust libraries built specifically for agents: [flowdown](https://github.com/localixai/flowdown) streams Markdown and terminal widgets with zero parser dependencies, [flowschema](https://github.com/localixai/flowschema) validates JSON Schema without allocating, and [flowapi](https://github.com/localixai/flowapi) generates typed ACP and MCP schemas. CI fails if the release binary or startup budget grows past its limit.
+- **Built from the ground up.** The core pieces run on Rust libraries built specifically for agents: [flowdown](https://github.com/localixai/flowdown) streams Markdown and terminal widgets with zero parser dependencies, [flowschema](https://github.com/localixai/flowschema) validates JSON Schema without allocating, and [flowapi](https://github.com/localixai/flowapi) generates typed ACP and MCP schemas. CI fails if the release binary for macOS or Linux grows past its limit.
 - **Sandboxed by default.** Commands run in the OS sandbox with no network. On macOS they write only inside the project (never `.git`); on Linux commands only read while file changes go through patches; on Windows, which has no sandbox for them, each command asks first. Anything outside asks first ([modes and trust](docs/modes.md)).
 - **Models from `models.dev` + local servers.** Use a ChatGPT sign-in, OpenRouter, your own key for compatible `models.dev` providers, or Ollama / LM Studio / `llama-server` ([models](MODELS.md)).
 - **Made for CI.** The same binary reviews pull and merge requests, answers `@llx` in a thread, returns JSON Schema output with CI exit codes, and strips your model key from every command it runs ([in CI](#in-ci-and-code-review)).
@@ -130,7 +130,7 @@ Point any ACP v1/v2 client (Zed, Localix Code for VS Code, Neovim, Emacs, or `ac
 
 ## Plugins llx loads
 
-Apart from the Claude Code plugin below, llx itself loads [Agent Plugins](https://github.com/agentplugins/agent-plugins-spec) 1.1.0 (`plugin.json` with `skills/`, `mcp.json`, and `hooks.json`) via `--plugin-dir` or `plugins` in `~/.config/llx/settings.json`; a repository never loads its own. MCP servers (stdio and Streamable HTTP) are reached through `bash`'s `mcp` action.
+Apart from the Claude Code plugin below, llx itself loads [Agent Plugins](https://github.com/agentplugins/agent-plugins-spec) 1.1.0 (`plugin.json` with `skills/`, `mcp.json`, and `hooks.json`) via `--plugin-dir` or `plugins` in `~/.config/llx/settings.json`; a repository never loads its own. A plugin's hooks and local servers run with your rights, outside the sandbox ([more](docs/usage.md#plugins)). MCP servers (stdio and Streamable HTTP) are reached through `bash`'s `mcp` action.
 
 ## In other agents
 

@@ -74,29 +74,31 @@ impl Chat for ChatModel {
             pausing: Some(&pausing),
         };
         let mut sent = |thinking: Option<Thinking>, forgotten: &HashSet<String>| {
-            let body = body(&selection, thinking, &request, forgotten);
+            // The text alone is held while the reply is waited for, not the tree it is made from.
+            let body = body(&selection, thinking, &request, forgotten).to_string();
             let beta = (thinking == Some(Thinking::Budget)).then_some(INTERLEAVED);
-            let posted = (self.client).post_reading(&body, wait, beta, &mut reading);
-            (posted, body)
+            (self.client).post_reading(&body, wait, beta, &mut reading)
         };
-        let answered = match sent(Some(self.thinking), &self.forget(vec![])) {
+        let forgotten = self.forget(vec![]);
+        let answered = match sent(Some(self.thinking), &forgotten) {
             // Earlier thinking is bound to the history it was written in: the turn is asked once
             // more without the blocks this request sent, which are not sent again. A budgeted
             // model in a tool loop wants its last turn to start with thinking: it is asked with
             // none this once.
-            (Err(ApiError::Http(400, message)), refused) if unbound(&message) => {
+            Err(ApiError::Http(400, message)) if unbound(&message) => {
                 log::info!(
                     "{} refused earlier thinking, sent without it",
                     self.client.name
                 );
+                let refused = body(&selection, Some(self.thinking), &request, &forgotten);
                 let forgotten = self.forget(signatures(&refused));
                 let thinking = match self.thinking {
                     Thinking::Adaptive => Some(Thinking::Adaptive),
                     Thinking::Budget => None,
                 };
-                sent(thinking, &forgotten).0
+                sent(thinking, &forgotten)
             }
-            (other, _) => other,
+            other => other,
         };
         let (value, millis) = answered.map_err(|error| {
             let said = format!("{} {error}", self.client.name);
@@ -188,6 +190,8 @@ fn read(
             false => vec![],
         },
         thought: Some(thought).filter(|thought| !thought.is_empty()),
+        // A stop of the message here, not a field of it: an error (`ending`).
+        refusal: None,
         usage: Usage {
             model: value["model"].as_str().unwrap_or(model).to_string(),
             cost: 0.0,

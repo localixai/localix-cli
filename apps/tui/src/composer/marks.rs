@@ -182,9 +182,9 @@ fn thousands(n: usize) -> String {
     out
 }
 
-/// Pasted text as it is sent: one kind of line ending, its tabs kept (`render.rs` draws each as a
+/// Pasted text, or what an editor saved, as it is sent: one kind of line ending, its tabs kept (`render.rs` draws each as a
 /// space), no other control characters.
-pub(super) fn cleaned(text: &str) -> String {
+pub(crate) fn cleaned(text: &str) -> String {
     (text.replace("\r\n", "\n").replace('\r', "\n").chars())
         .filter(|c| *c == '\n' || *c == '\t' || !c.is_control())
         .collect()

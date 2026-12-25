@@ -179,6 +179,11 @@ pub(super) fn drive(
                 advisor: lane.kit.advice.map(|advice| advice as &dyn Advisor),
                 hooks: shared.plugins.any().then_some(&hooks as &dyn Hooks),
             };
+            // Known since the context was read above.
+            if let Some(said) = context.left_out() {
+                log::warn!("{}", said.trim_end());
+                base.output.note(said);
+            }
             let mut rig = Rig {
                 agent,
                 shared,
@@ -234,6 +239,7 @@ fn plugged<'a>(
         cwd: base.shared.workspace.root().to_path_buf(),
         who: crate::plugins::Who::Root,
         interrupt: base.interrupt,
+        say: Box::new(|said| base.output.note(said)),
     };
     (
         mcp.or_else(|| plugins.pool().map(std::sync::Arc::new)),

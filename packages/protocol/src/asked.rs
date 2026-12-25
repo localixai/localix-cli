@@ -3,8 +3,12 @@
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Asked {
-    /// Whether an effect may happen.
-    Approve { tool: String, summary: String },
+    /// Whether an effect may happen; `again` says what answering "always" would cover.
+    Approve {
+        tool: String,
+        summary: String,
+        again: String,
+    },
     /// One question of the `ask` tool: the `at`th of `of`, with the headers of all of them (none
     /// named, none sent), for their tabs.
     Question {
@@ -47,7 +51,7 @@ pub enum Reply {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Approval {
     Yes,
-    /// Yes, and the same tool is not asked about again in this mode.
+    /// Yes, and what was asked is not asked about again in this mode.
     Always,
     /// No, and what the person said beside it.
     No(Option<String>),

@@ -168,7 +168,7 @@ fn a_long_command_in_an_approval_wraps_under_its_indent() {
       style.css && grep -n -i 'viewport' index.html
 
     ❯ 1. Yes
-      2. Yes, and don't ask again for bash
+      2. Yes, and don't ask again for this command
       3. No, and tell llx what to do differently
 
       enter select · esc no · ctrl-c stop

@@ -84,9 +84,14 @@ inputs:
     default: ''
   privileges:
     description: >-
-      drop: llx and every command it runs lose sudo and the runner's groups (docker's among them), so
-      none can read the provider's key; Linux only, needs passwordless sudo and setpriv. keep: they run
-      as the step does. Default: drop where it can (a hosted Linux runner), else keep.
+      drop: llx and every command it runs lose sudo and the runner's groups (docker's among them), and
+      cannot change what this action's last step runs, so none can read the provider's key, unless a
+      service of the machine runs things as root for them; Linux only, needs passwordless sudo, setpriv
+      and a mount namespace root can make (a hosted runner has these). A container that denies root the
+      namespace, or a job that runs as root (no unprivileged user to become), cannot drop: asked by
+      name there, drop is refused. The job's later steps can still run files a command changed
+      (docs/ci.md, Security, for both). keep: they run as the step does. Default: drop where it can (a
+      hosted Linux runner, not as root), else keep.
     required: false
     default: ''
   instructions-from:
@@ -164,13 +169,16 @@ runs:
       env:
         LLX_RUN: ${{ steps.prepare.outputs.dir }}
       run: . "$GITHUB_ACTION_PATH/action/run.sh" exec
+    # This step holds the step's variables again, so its shell is named by its path: bash alone is
+    # looked for on PATH, whose first folders a command the agent ran may have written in.
     - id: finish
       if: always()
-      shell: bash
+      shell: /bin/bash --noprofile --norc -eo pipefail {0}
       env:
+        BASH_ENV: ''
         LLX_RUN: ${{ steps.prepare.outputs.dir }}
         PREPARED: ${{ steps.prepare.outcome }}
         RAN: ${{ steps.run.outcome }}
         INPUT_SCHEMA: ${{ inputs.schema }}
         INPUT_INSTALL_ONLY: ${{ inputs.install-only }}
-      run: bash "$GITHUB_ACTION_PATH/action/run.sh" finish
+      run: /bin/bash "$GITHUB_ACTION_PATH/action/run.sh" finish

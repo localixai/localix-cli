@@ -2,6 +2,8 @@
 
 #[path = "acp/auth.rs"]
 mod auth;
+#[path = "acp/calls.rs"]
+mod calls;
 #[path = "acp/context.rs"]
 mod context;
 #[path = "acp/mcp.rs"]
@@ -268,6 +270,29 @@ fn prompt_receipt_replay_and_idempotency_survive_restarting_the_agent() {
     client.close(&session);
     client.finish();
     assert_eq!(model.requests().len(), 1);
+}
+
+#[test]
+fn a_session_never_prompted_is_not_listed_and_one_that_was_has_its_title() {
+    let home = Home::new();
+    let model = Model::titling(vec![Reply::done("An answer.")], "Mending the roof");
+    let mut client = Client::start(&home, &model);
+    client.initialize(2);
+    let probe = client.open(&home);
+    client.close(&probe);
+    client.call(3, "session/list", root(&home));
+    assert_eq!(client.response(3)["result"]["sessions"], json!([]));
+    // It is still there for a client that lost its connection before the first prompt.
+    client.call(4, "session/resume", resume(&home, &probe));
+    settled(&client.response(4));
+    client.call(5, "session/prompt", prompt(&probe, "Mend the roof.", "a"));
+    client.wait(|msg| msg["params"]["update"]["state"] == "idle");
+    client.close(&probe);
+    client.call(6, "session/list", root(&home));
+    let listed = client.response(6)["result"]["sessions"].clone();
+    assert_eq!(listed[0]["sessionId"], probe);
+    assert_eq!(listed[0]["title"], "Mending the roof");
+    client.finish();
 }
 
 #[test]

@@ -90,6 +90,15 @@ pub(crate) fn commands() -> Vec<(String, String)> {
     .collect()
 }
 
+/// The command typed as `text`, without its `/`; `None` for words. A first word with a second `/`
+/// in it is a path (a file dropped before the message is sent as one), as no command or skill has
+/// one in its name.
+pub(crate) fn command(text: &str) -> Option<&str> {
+    let rest = text.trim().strip_prefix('/')?;
+    let name = rest.split(char::is_whitespace).next().unwrap_or_default();
+    (!name.contains('/')).then(|| rest.trim())
+}
+
 /// What `text` asks for; `None` for a blank line.
 pub(crate) fn entry(text: &str) -> Option<Entry> {
     let text = text.trim();
@@ -102,10 +111,9 @@ pub(crate) fn entry(text: &str) -> Option<Entry> {
     if text == SHIFT_TAB {
         return Some(Entry::CycleMode);
     }
-    let Some(command) = text.strip_prefix('/') else {
+    let Some(command) = command(text) else {
         return Some(Entry::Task(text.to_string()));
     };
-    let command = command.trim();
     let (name, rest) = command
         .split_once(char::is_whitespace)
         .map_or((command, ""), |(name, rest)| (name, rest.trim()));

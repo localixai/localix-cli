@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::Scope;
 use std::time::{Duration, Instant};
 
-use contracts::gate::{Effect, Needs, Subject};
+use contracts::gate::{Effect, Needs, Subject, Verdict};
 use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
 use serde_json::Value;
 
@@ -41,27 +41,6 @@ fn watched(command: &str, dir: &std::path::Path, needs: Needs) -> String {
 }
 
 impl<'scope, 'env> JobsTool<'scope, 'env> {
-    /// Ask the gate: what a monitor's `command` (none for a schedule) may do, or the refusal. It
-    /// is its subject: a deny on a command refuses a monitor that runs it (K5).
-    fn ask(
-        &self,
-        command: &str,
-        summary: &str,
-        needs: Needs,
-    ) -> Result<tools::shell::Scope, ToolError> {
-        let effect = Effect {
-            tool: spec::NAME,
-            subject: if command.is_empty() {
-                Subject::None
-            } else {
-                Subject::Command(command)
-            },
-            summary,
-            needs,
-        };
-        tools::shell::permit(self.jobs.kit.gate, effect).map_err(ToolError::Failed)
-    }
-
     fn monitor(
         &self,
         command: &str,
@@ -71,7 +50,14 @@ impl<'scope, 'env> JobsTool<'scope, 'env> {
         let dir = self.jobs.kit.workspace.root();
         // Refused before the person is asked about it; looked at again where it is listed (R7).
         room_for_a_monitor(&self.jobs.lock())?;
-        let scope = self.ask(command, &watched(command, dir, needs), needs)?;
+        // The command is its subject: a deny on it refuses a monitor that runs it (K5).
+        let effect = Effect {
+            tool: spec::NAME,
+            subject: Subject::Command(command),
+            summary: &watched(command, dir, needs),
+            needs,
+        };
+        let scope = tools::shell::permit(self.jobs.kit.gate, effect).map_err(ToolError::Failed)?;
         let timeout = match self.jobs.kit.session {
             true => timeout,
             false => timeout.min(Duration::from_millis(spec::EXEC_WATCH_MS)),
@@ -171,7 +157,17 @@ impl<'scope, 'env> JobsTool<'scope, 'env> {
         };
         // As a monitor's: refused before the person is asked, and looked at again (R7).
         room_for_a_schedule(&self.jobs.lock())?;
-        self.ask("", &format!("schedule {said}: {prompt}"), Needs::Sandbox)?;
+        // It runs no command, so what confines one is nothing to it: only a refusal stops it.
+        let effect = Effect {
+            tool: spec::NAME,
+            subject: Subject::None,
+            summary: &format!("schedule {said}: {prompt}"),
+            needs: Needs::Sandbox,
+        };
+        match self.jobs.kit.gate.check(effect) {
+            Verdict::Allow | Verdict::Workspace | Verdict::ReadOnly => {}
+            Verdict::Deny(why) => return Err(ToolError::Failed(why)),
+        }
         let (id, name) = {
             let mut state = self.jobs.lock();
             room_for_a_schedule(&state)?;

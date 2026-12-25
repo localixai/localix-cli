@@ -10,6 +10,7 @@ use super::inline::{self, Lines};
 use super::{Renderer, Start, Under};
 use crate::printable::{is_printable, printable};
 use crate::widgets::{self, Widgets};
+use crate::wrap::is_blank;
 
 type Rows = Vec<Line<'static>>;
 
@@ -113,6 +114,34 @@ pub(crate) fn drawn(text: &str, width: usize, w: &mut Widgets) -> Drawn {
         held,
         parts,
     }
+}
+
+/// The last rows of `text` drawn, `least` of them with words where it has so many: its last blocks
+/// alone are drawn, so a text that grows is not wrapped from its first word to show its end. It is
+/// read whole: what stands before a block says where it begins (a fence, a list) and what it names
+/// (a link's address).
+pub(crate) fn latest(text: &str, width: usize, least: usize) -> Rows {
+    let catalog = Catalog::new(Sections::all());
+    let doc = flowdown::parse_widgets(text, &catalog.widgets());
+    let blocks: Vec<Node<'_>> = doc.blocks().collect();
+    let component = |block: &Node<'_>| matches!(block.kind(), Kind::Component | Kind::Logic);
+    // A component's values may be set by any block before it.
+    if blocks.iter().any(component) {
+        return drawn(text, width, &mut Widgets::default()).rows;
+    }
+    let (mut last, mut worded): (Vec<Rows>, usize) = (vec![], 0);
+    for block in blocks.into_iter().rev() {
+        if worded >= least {
+            break;
+        }
+        let rows = part(block, width.max(8), &mut Widgets::default());
+        worded += rows.iter().filter(|row| !is_blank(row)).count();
+        if !rows.is_empty() {
+            last.push(rows);
+        }
+    }
+    last.reverse();
+    last.join(&Line::default())
 }
 
 /// One Markdown block inside a component, at `width`.

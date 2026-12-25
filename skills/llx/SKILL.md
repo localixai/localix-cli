@@ -6,7 +6,7 @@ allowed-tools: Bash(llx --help) Bash(llx exec --help) Bash(llx doctor) Bash(llx 
 
 # llx
 
-`llx` is a helper CLI in one binary under 4 MB that lets you hand self-contained reading tasks and
+`llx` is a helper CLI in one binary of about 5 MB that lets you hand self-contained reading tasks and
 fast choices to another model from the `models.dev` catalog or a local server (Ollama, LM Studio,
 `llama-server`). Its commands run in the OS sandbox (read-only on Linux, project-only on macOS).
 
@@ -232,7 +232,7 @@ Output:
           Print events as JSON lines on stdout: run.started, tool.call, tool.result, turn, run.completed. With `exec` or -p
 
   -o, --output-last-message <FILE>
-          Also write the final answer to FILE (the data, with --schema; empty when none matched). With `exec` or -p
+          Also write the final answer to FILE (the data, with --schema; empty when none matched). With `exec` or -p. A FILE in no folder that exists is refused before any model is called
 
       --atif <FILE>
           Write an ATIF-v1.6 trajectory to FILE, updated atomically after every step. With `exec` or -p. A FILE that cannot be written is refused before any model is called

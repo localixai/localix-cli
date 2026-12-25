@@ -148,3 +148,19 @@ fn a_session_another_llx_has_open_is_not_opened_and_is_left_as_it_was() {
         2
     );
 }
+
+#[test]
+fn a_list_that_leaves_older_sessions_out_says_how_many_and_where() {
+    let home = Home::new();
+    for n in 0..30 {
+        home.save_session(&format!("17000000{n:02}-ab12"), "", 1_700_000_000 + n);
+    }
+    let list = home.run(&["sessions"]);
+    assert_eq!(text(&list.stderr), "", "nothing is left out");
+    home.save_session("1600000000-ab12", "", 1_600_000_000);
+    let list = home.run(&["sessions"]);
+    // Rows alone on stdout, for a script.
+    assert_eq!(text(&list.stdout).lines().count(), 30);
+    let stderr = text(&list.stderr);
+    assert!(stderr.starts_with("… 1 older session in "), "{stderr}");
+}

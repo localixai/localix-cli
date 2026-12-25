@@ -258,6 +258,22 @@ fn a_streamed_reply_becomes_text_calls_and_usage() {
 }
 
 #[test]
+fn a_refusal_is_read_apart_from_the_text() {
+    let reply = streamed(&[
+        json!({"type": "response.refusal.delta", "delta": "I can't"}),
+        json!({"type": "response.output_item.done", "item": {"type": "message",
+            "content": [{"type": "refusal", "refusal": "I can't help with that."}]}}),
+        completed(),
+    ]);
+    let completion = read(&reply, "m", "ChatGPT").unwrap();
+    assert_eq!(completion.text, None);
+    assert_eq!(
+        completion.refusal.as_deref(),
+        Some("I can't help with that.")
+    );
+}
+
+#[test]
 fn a_failed_or_cut_stream_is_an_error() {
     let failed = streamed(&[
         json!({"type": "response.failed", "response": {"error": {"message": "overloaded"}}}),

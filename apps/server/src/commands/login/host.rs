@@ -3,7 +3,7 @@
 //! anything is saved.
 
 use crate::picker::Terminal;
-use crate::providers::Provider;
+use crate::providers::{NotAdded, Provider};
 
 pub(super) const ROW: &str = "Another host";
 const DETAIL: &str = "any OpenAI-compatible address, or a server on this machine";
@@ -62,13 +62,22 @@ pub(super) fn add(
             }
         }
     };
-    let asked = format!(
+    let mut asked = format!(
         "Login › {name} › API key: paste it and press Enter (not shown; Enter alone for none)"
     );
-    let Some(key) = terminal.secret(&asked) else {
-        return Ok(None);
+    let provider = loop {
+        let Some(key) = terminal.secret(&asked) else {
+            return Ok(None);
+        };
+        match Provider::add_host(&name, &address, key.trim()) {
+            Ok(provider) => break provider,
+            // The address and the name hold: the key alone is typed again.
+            Err(NotAdded::Key(why)) => {
+                asked = format!("Login › {name} › API key: {why}; paste it again (not shown)");
+            }
+            Err(NotAdded::Other(why)) => return Err(why),
+        }
     };
-    let provider = Provider::add_host(&name, &address, key.trim())?;
     say(&format!("Added {name}; saved in settings.json.\n"));
     Ok(Some(provider))
 }

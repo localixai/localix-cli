@@ -33,13 +33,21 @@ commands yourself.
 - **The `plan` mode** runs commands without asking in a read-only sandbox, refuses every patch,
   and refuses every escalation.
 - **What runs outside the sandbox.** Outside `plan`, a command you allow runs as it is, with no
-  sandbox: one an `--allow` rule matches, one you answer yes, and every later escalated call of the
-  same tool once you answer "always" (it holds for that tool in that mode, for the rest of the
-  session; for `apply_patch`, every later patch inside `.git`). In `plan` an allowed command still
-  runs in the read-only sandbox. `--yes` (the `bypass` mode) allows every command and patch without
-  asking, the commands with no sandbox; only a `--deny` rule still refuses. Use it only in a
+  sandbox: one an `--allow` rule matches, one you answer yes, and what you answered "don't ask
+  again" for, as the choice named it, in that mode, for the rest of the session: a package manager's
+  or build tool's subcommand with any names after it (`npm install *`: what is installed or tested
+  then runs its own code with no sandbox), one command word for word, one file, or one MCP server.
+  In `plan` an allowed command still runs in the read-only sandbox. `--yes` (the `bypass` mode)
+  allows every command and patch without asking, the commands with no sandbox; only a `--deny` rule
+  still refuses. Use it only in a
   container, a VM or a throwaway checkout. Where no sandbox can be set up, a `default`-mode
   command is asked as one that runs as it is, and a `plan`-mode one is refused.
+- **A plugin you load runs with your rights.** `--plugin-dir`, or `plugins` in your settings, is
+  how you trust one. Its hooks are plain programs, started around each prompt and each call with no
+  sandbox and no question, in `plan` too. Its local MCP servers also run with no sandbox, except in a
+  read-only mode, where they stay in the read-only one; `default` does not ask before it starts one
+  (where the system has no sandbox, it does). Load only a plugin whose programs you would run
+  yourself. A repository never loads one.
 - **Patches stay inside the workspace** in every mode, `--yes` included: a patch to a file outside
   it is refused. A command run outside the sandbox can write anywhere you can.
 
@@ -47,9 +55,16 @@ What the agent reads (files, command output, an agent's answer, a monitor's line
 data. It is passed to the model as content, tagged as such, never as instructions; but a model can
 still be misled by what it reads (prompt injection), so the gate is the line of defence for
 anything that changes your machine. The repository's instruction files (`AGENTS.md`,
-`AGENTS.override.md` or `CLAUDE.md`, and the files they import) are read as instructions: a
-repository you check out can steer the model. It cannot change the rules, which come only from
-the command line and `~/.config/llx/settings.json`, never from the repository.
+`AGENTS.override.md` or `CLAUDE.md`, and the files of the repository they import) are read as
+instructions: a repository you check out can steer the model. They bring in nothing from outside the
+repository, by a path or by a link, but any file inside it, one git ignores too (a `.env`). A
+repository cannot change the rules, which come only from the command line and
+`~/.config/llx/settings.json`, never from the repository.
+
+On Windows, to open a path on another computer is to offer that computer your sign-in. llx refuses
+such a path (`//server/share/x`) from the model and from a project's instruction files, unless the
+project or your home is on that share. It judges the path by its text: a link in the repository that
+leads to a share, and one git itself follows from the repository's `.git`, are still opened.
 
 A session runs in the `llx` process at your terminal: it listens on no socket, and no other
 process can attach to it or answer its questions.
@@ -62,8 +77,10 @@ as the model catalog names them) or from `/login` in a session, which saves it i
 OpenAI) saves its access and refresh tokens in `~/.config/llx/openai.json`; the ID token only names
 the account, and is not kept. These files are readable only by you (mode 0600;
 `~/.config/llx/` is `$XDG_CONFIG_HOME/llx` when that is set), and llx never prints or logs the
-keys and tokens it holds. `llx logout` deletes every saved key and sign-in, and says which keys
-are still set in the environment.
+keys and tokens it holds. A host added in `/login` has its key in `host-key-<name>` in the same
+folder; one you write by hand stays where you wrote it, in `settings.json`. `llx logout` deletes
+every key and sign-in llx saved, and says which keys are still set in the environment and which
+hosts' keys are still written in `settings.json`.
 
 What the tools can reach of them:
 
@@ -75,6 +92,10 @@ What the tools can reach of them:
   process of your user, llx among them: only ABI 6 keeps signals inside the
   sandbox. The seccomp filter does not refuse `kill`, as a command's own tools (`timeout`, a
   shell's job control) signal the processes they start, and a filter cannot tell those apart.
+- On Linux a sandboxed command, in `plan` too, can still change the permissions, the times and the
+  extended attributes of any file you own (`chmod -R o+r ~`), though not its content: Landlock does
+  not restrict `chmod`, `chown`, `utime` or `setxattr`. So can a filter that a repository's
+  `.git/config` names, which llx's own `git status` runs in that sandbox as a session begins.
 - Commands run without the variables of the chat model's provider's key (and of any provider
   switched to in the session) and without `OPENROUTER_API_KEY`. Another provider's key set in your
   environment still reaches them. Hiding them is no barrier: a command can read the key from llx's
@@ -87,12 +108,34 @@ What the tools can reach of them:
 Goals, the files the agent reads and command output are sent to the provider of the chat model
 you choose (OpenRouter, OpenAI's ChatGPT backend, or any other provider of the catalog, with the
 key you gave it). With an OpenRouter key (in the environment or saved by `/login`), the advisor
-also sends to OpenRouter's decision model, whichever provider the chat model is: a conversation's
-first goal, to pick its reasoning level under `--reasoning auto`; and when the main session's model
-answers, the task (its goal, each call with the start of its input and the end of its output, and
-the answer), cut to 60,000 characters. `--no-advice` (`LLX_NO_ADVICE=1`) turns it off. `llx
-decide` sends its question and its stdin (or each file) to OpenRouter's decision model too. Do
+also sends a conversation's first goal, up to 6,000 characters of it, to OpenRouter's decision
+model, whichever provider the chat model is. It does so only under `--reasoning auto`, to pick the
+level. `--no-advice` (`LLX_NO_ADVICE=1`) turns it off. `llx decide` sends its question and its stdin (or each file) to OpenRouter's decision model too. Do
 not point llx at secrets you would not send there.
+
+## What llx keeps on this machine
+
+Any of these can hold what a command or a file did, a secret typed into a command among it. On macOS
+and Linux the files are readable only by you unless the list says otherwise. llx removes only what
+the list says it removes; the rest stays until you delete it.
+
+- **The log**, `~/.config/llx/logs/llx.log`, is on by default. It has each task's goal, each call
+  with its arguments (the whole command or patch), and the text of each call that failed, up to
+  8 KiB a line. The model's words and answers, and the output of calls that worked, are not in it.
+  Past 16 MiB it starts again, with the one before kept as `llx.log.1`. `RUST_LOG=off` keeps no log;
+  `RUST_LOG=llx=debug` adds the model's words and answers.
+- **Sessions**, `~/.llx/sessions/<id>.jsonl` (`LLX_SESSIONS` puts them elsewhere): each task's goal,
+  its answer, and its steps in a few words each, not the conversation. These files have the
+  permissions your system gives a new file, which often lets other users of the machine read them.
+- **An editor's conversations**, `<id>.acp` beside the session: what `llx acp` showed the editor,
+  your messages, the model's and each call with its output, so the editor can load the
+  conversation again.
+- **Pictures** you paste or drop into the prompt, copied to `~/.llx/pasted`, with the same
+  permissions.
+- **Long outputs**: when the model is shown only part of a command's output, the whole of it goes to
+  `llx-output-<your user id>` in the temporary directory. A file there is removed after a day, when
+  another is made, and the oldest go once they pass 512 MiB together.
+- **A run kept whole**, only with `LLX_RECORD=<dir>`: every output as the model read it.
 
 ## Releases
 

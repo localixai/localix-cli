@@ -10,7 +10,8 @@ use provider_kit::{oauth, store};
 use crate::error::{self, Failure};
 use crate::exit;
 use crate::picker::Terminal;
-use crate::providers::{Method, Provider, Vars};
+use crate::printable::printable;
+use crate::providers::{Method, Provider, Vars, forget_added, hosts_keyed};
 use crate::sync::lock;
 
 /// Sign in to `provider` with `method`; what was saved, in words with no secret in them.
@@ -107,7 +108,14 @@ pub(super) fn logout() -> Result<i32, Failure> {
             in_env.push(provider.name());
         }
     }
-    if !any {
+    let added = forget_added()
+        .map_err(|error| Failure::Environment(format!("could not sign out: {error}")))?;
+    for name in added {
+        any = true;
+        error::print(&format!("{}: signed out\n", printable(&name)))?;
+    }
+    let hosts = hosts_left();
+    if !any && hosts.is_empty() {
         error::print("No saved sign-in.\n")?;
     }
     // After what stdout says: a closed one has ended the command quietly by now.
@@ -116,7 +124,26 @@ pub(super) fn logout() -> Result<i32, Failure> {
             "Note: {name}'s key is still in the environment; unset it to sign out fully.\n"
         ));
     }
+    hosts.iter().for_each(|note| error::note(note));
     Ok(exit::OK)
+}
+
+/// What signing out leaves in `settings.json`, a note for the person each: the key of every host
+/// written there. The file is theirs, so it is said, not changed.
+pub(super) fn hosts_left() -> Vec<String> {
+    let file = crate::settings::path().unwrap_or_default();
+    let file = super::sessions::home_relative(&file);
+    match hosts_keyed() {
+        Ok(names) => (names.iter())
+            .map(|name| {
+                let name = printable(name);
+                format!(
+                    "Note: {name}'s key is still in {file}; take it out there to sign out fully.\n"
+                )
+            })
+            .collect(),
+        Err(why) => vec![format!("Note: a host's key may still be there: {why}\n")],
+    }
 }
 
 #[cfg(test)]

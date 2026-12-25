@@ -120,7 +120,7 @@ impl Trace {
             | Event::Updated(_)
             | Event::LaneStarted { .. }
             | Event::LaneEnded
-            | Event::Saved(_)
+            | Event::Saved(..)
             | Event::Show(_)
             | Event::Started { .. }
             | Event::Closed

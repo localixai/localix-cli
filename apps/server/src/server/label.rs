@@ -1,6 +1,7 @@
 //! How a call reads, in a few words: the verb while it runs and once done, and its subject. The
 //! server knows the tools, so it says it for every call it reports (`protocol::Label`); the
-//! interface and the trace only show it.
+//! interface and the trace only show it. What it works on goes beside it as data
+//! (`protocol::WorksOn`), for an editor.
 
 use serde_json::Value;
 
@@ -53,6 +54,19 @@ pub(crate) fn label(name: &str, args: &Value) -> protocol::Label {
             what(verb, one_line(&subject))
         }
         _ => what(("Calling", "Called"), name.to_string()),
+    }
+}
+
+/// What the call of `name` with `args` works on.
+pub(crate) fn works_on(name: &str, args: &Value) -> protocol::WorksOn {
+    let text = |key: &str| args.get(key).and_then(Value::as_str);
+    match (name, text("command")) {
+        ("bash", Some(command)) if args.get("mcp").is_none() => protocol::WorksOn::Command {
+            command: command.into(),
+            directory: text("workdir").unwrap_or_default().into(),
+        },
+        ("apply_patch", _) => protocol::WorksOn::Files(tools::fs::named_paths(args)),
+        _ => protocol::WorksOn::Other,
     }
 }
 

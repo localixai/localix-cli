@@ -116,7 +116,9 @@ fn v1_update(pipe: &mut Pipe, session: &str, update: &Value) -> Served {
         }
         Some("tool_call_update") => {
             let mut update = update.clone();
-            if update.get("title").is_some() {
+            // v1 announces a call with `tool_call`; one that ended was announced already.
+            let ended = ["completed", "failed", "cancelled"].map(|status| json!(status));
+            if update.get("title").is_some() && !ended.contains(&update["status"]) {
                 update["sessionUpdate"] = json!("tool_call");
             }
             if update["status"] == "cancelled" {

@@ -184,6 +184,25 @@ check_actionlint() {
   return "$actionlint_status"
 }
 
+# examples_guard FILE: the check of .github/ in the example's last job, its own line run on what is
+# staged in a new repository: a file elsewhere, a file there, and a submodule there that
+# .gitmodules says to ignore.
+examples_guard() (
+  guard=$(sed -n 's/^ *if ! \(git diff --cached .*\); then$/\1/p' "$1")
+  [ -n "$guard" ] || return 1
+  # The hook that runs this names its own repository in these.
+  unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
+  guard_repo=$(mktemp -d) && trap 'rm -rf "$guard_repo"' EXIT && cd "$guard_repo" || return 1
+  git init -q . && mkdir .github src && echo x >src/a && echo x >.github/a && git add src || return 1
+  sh -c "$guard" || return 1
+  git add .github || return 1
+  ! sh -c "$guard" || return 1
+  printf '[submodule "n"]\n\tpath = .github/n\n\turl = https://example.com/n\n\tignore = all\n' >.gitmodules
+  git rm -q --cached .github/a && git add .gitmodules &&
+    git update-index --add --cacheinfo "160000,$(git hash-object src/a),.github/n" || return 1
+  ! sh -c "$guard"
+)
+
 # The examples' conventions: their schemas parse as JSON objects, every job has a time limit,
 # every llx step names its model, and each action is used at one version in all of them.
 check_examples() {
@@ -209,6 +228,8 @@ check_examples() {
       (.jobs | to_entries[] | select(.value | writes | length > 0) | select(.value | key)
         | "the job \(.key) may write and holds a model key")')
     [ -z "$examples_split" ] || { echo "$example: $examples_split"; return 1; }
+    ! grep -q 'git apply --index' "$example" || examples_guard "$example" ||
+      { echo "$example: a change to .github/ passes the job that pushes"; return 1; }
   done
   examples_twice=$(grep -ho 'uses: [^ ]*@[^ ]*' examples/github/*.yml | sort -u |
     sed 's/@.*//' | uniq -d)

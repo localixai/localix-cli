@@ -130,3 +130,37 @@ fn the_installer_names_the_file_the_persons_own_shell_reads() {
         assert!(home.path().join(".local/bin/llx").is_file(), "{stdout}");
     }
 }
+
+#[test]
+fn the_installer_sends_a_system_with_no_archive_for_it_where_llx_is_had() {
+    for (system, machine, says) in [
+        // Git Bash, which llx for Windows needs; it is in beta, and was said not to be there.
+        (
+            "MINGW64_NT-10.0-26200",
+            "x86_64",
+            "https://localix.ai/cli/docs/install#windows",
+        ),
+        // The package's name: cargo finds none called `llx`.
+        (
+            "Linux",
+            "riscv64",
+            "cargo install --locked --git https://github.com/localixai/localix-cli localix-cli",
+        ),
+    ] {
+        let home = Home::new();
+        let path = release_beside(&home);
+        let uname = home.path().join("tools/uname");
+        let answers = format!("#!/bin/sh\n[ \"$1\" = -m ] && echo {machine} || echo {system}\n");
+        std::fs::write(&uname, answers).unwrap();
+        std::fs::set_permissions(&uname, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let run = output(
+            home.command("sh")
+                .arg(root().join("scripts/install.sh"))
+                .env("PATH", path),
+        );
+        let stderr = text(&run.stderr);
+        assert_eq!(run.status.code(), Some(1), "{system}: {stderr}");
+        assert!(stderr.contains(says), "{system}: {stderr}");
+        assert!(!home.path().join(".local/bin/llx").exists(), "{system}");
+    }
+}

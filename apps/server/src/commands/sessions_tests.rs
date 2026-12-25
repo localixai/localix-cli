@@ -48,24 +48,12 @@ fn a_row_shows_where_the_session_ran_and_escapes_what_was_typed() {
 }
 
 #[test]
-fn here_lists_this_workspace_newest_first_without_agents() {
-    let at = |id: &str, dir: &str, updated: u64, parent: Option<&str>| Session {
-        id: id.into(),
-        workspace: dir.into(),
-        updated,
-        parent: parent.map(str::to_string),
-        ..Session::default()
-    };
-    // As the store lists them.
-    let list = vec![
-        at("elsewhere", "/other", 5, None),
-        at("agent", "/work", 4, Some("old")),
-        at("new", "/work", 3, None),
-        at("old", "/work", 1, None),
-    ];
-    let ids: Vec<String> = here(list, "/work").into_iter().map(|s| s.id).collect();
-    // `resume` with no id goes on from the first.
-    assert_eq!(ids, ["new", "old"]);
+fn a_session_ran_here_when_it_is_the_persons_own_and_of_this_workspace() {
+    let mut ran = session(&["x"]);
+    ran.workspace = "/work".into();
+    assert!(ran_in(&ran, "/work") && !ran_in(&ran, "/other"));
+    ran.parent = Some("old".into());
+    assert!(!ran_in(&ran, "/work"), "an agent's");
 }
 
 #[test]

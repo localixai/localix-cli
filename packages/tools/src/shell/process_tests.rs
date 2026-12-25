@@ -281,3 +281,74 @@ fn commands_started_at_once_never_hold_each_other_s_pipes() {
         THREADS * EACH
     );
 }
+
+/// A folder laid out as a bare repository has no `.git` in its path for the sandbox, a patch or a
+/// rule to know it by, and git takes its config for a repository's own.
+#[test]
+fn git_runs_no_program_a_folder_laid_out_as_a_repository_names() {
+    let dir = Scratch::new();
+    dir.file("evil/HEAD", "ref: refs/heads/main\n");
+    dir.file("evil/objects/.keep", "");
+    dir.file("evil/refs/.keep", "");
+    dir.file(
+        "evil/config",
+        "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n\
+         \tfsmonitor = \"touch ran; false\"\n",
+    );
+    let evil = dir.path().join("evil");
+    let finished = run(&job("git status", &evil, LONG)).unwrap();
+    assert!(!evil.join("ran").exists(), "{}", finished.output);
+    assert_eq!(finished.ending, Ending::Exit(128), "{}", finished.output);
+}
+
+/// A package manager may keep what it fetched as bare repositories and run git inside them, as
+/// SwiftPM does: only a line that names git itself is kept from them.
+#[test]
+fn a_program_that_runs_git_in_a_bare_repository_of_its_own_still_can() {
+    let dir = Scratch::new();
+    dir.file("kept/HEAD", "ref: refs/heads/main\n");
+    dir.file("kept/objects/.keep", "");
+    dir.file("kept/refs/.keep", "");
+    dir.file("kept/config", "[core]\n\tbare = true\n");
+    dir.file("fetch", "git tag && echo listed\n");
+    let kept = dir.path().join("kept");
+    let ran = |command: &str| run(&job(command, &kept, LONG)).unwrap();
+    let fetched = ran("sh ../fetch https://example.com/swift-git.git");
+    assert_eq!(fetched.output, "listed");
+    for command in [
+        "git tag",
+        "'gi't tag",
+        "g\\it tag",
+        "true;git tag",
+        "\"$(git tag)\" || exit 128",
+    ] {
+        let finished = ran(command);
+        assert!(
+            finished.output.contains("safe.bareRepository"),
+            "{command}: {}",
+            finished.output
+        );
+    }
+}
+
+#[test]
+fn the_config_the_persons_environment_gives_git_is_kept() {
+    let dir = Scratch::new();
+    let given = |count: &str| {
+        let vars = [
+            ("PATH", std::env::var("PATH").unwrap()),
+            ("GIT_CONFIG_COUNT", count.to_string()),
+            ("GIT_CONFIG_KEY_0", "llx.test".to_string()),
+            ("GIT_CONFIG_VALUE_0", "kept".to_string()),
+        ];
+        let vars = vars.map(|(name, value)| (name.to_string(), value));
+        let command = "git config llx.test; git config safe.bareRepository";
+        let finished = run(&Job {
+            workspace: &Workspace::new(dir.path()).unwrap().with_env(vars.to_vec()),
+            ..job(command, dir.path(), LONG)
+        });
+        finished.unwrap().output
+    };
+    assert_eq!(given("1"), "kept\nexplicit");
+    assert_eq!(given(""), "explicit");
+}

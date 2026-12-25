@@ -1,10 +1,10 @@
 import { DOCS, MAKER, SITE } from '../links';
 import { escapeHtml } from './highlight';
 
-/** The card every link preview shows, as on the landing (index.html). */
+/** The card every link preview shows, as on the landing: prerender.mjs holds index.html to these words. */
 const IMAGE = `${SITE}/og.png`;
-const IMAGE_ALT =
-  'llx at a shell: an exec task answered with a path, and a decide that picked minor';
+export const IMAGE_ALT =
+  'Localix CLI is ready to type in after 9.5 ms; six other agents take from 68 to 2,159 ms';
 
 export type Meta = { title: string; headline: string; description: string; route: string };
 

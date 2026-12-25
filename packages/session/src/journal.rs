@@ -4,14 +4,14 @@
 
 use std::borrow::Cow;
 use std::fs::{File, OpenOptions};
-use std::io::Write;
+use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use contracts::history::{HistoryError, Record, Session, Turn};
 use serde::{Deserialize, Serialize};
 
-use crate::held;
+use crate::{Named, held};
 
 /// One line of a session's file: a task and a title borrowed as they are written, owned as they
 /// are read.
@@ -34,35 +34,41 @@ enum Line<'a> {
     Title { title: Cow<'a, str> },
 }
 
-/// Session `id` read back from its file's `text`: the header first, then each line in order. A
-/// line that does not read as one is left out: a crash cut it short, and what came after a session
-/// went on ([`Journal::hold`]) follows it.
-pub(crate) fn read(id: &str, text: &str) -> Result<Session, HistoryError> {
+/// Session `id` as its file's `header`, the first line, says it began: no task and no title yet.
+/// Its id is the file's name, by which it is loaded.
+pub(crate) fn begun(id: &str, header: &str) -> Result<Session, HistoryError> {
     let corrupt = |why: String| HistoryError::Corrupt {
         id: id.to_string(),
         why,
     };
-    let mut lines = text.lines();
-    let first = serde_json::from_str(lines.next().unwrap_or_default());
+    let first = serde_json::from_str(header).map_err(|error| corrupt(error.to_string()))?;
     let Line::Session {
-        id,
         created,
         workspace,
         parent,
         name,
-    } = first.map_err(|error| corrupt(error.to_string()))?
+        ..
+    } = first
     else {
         return Err(corrupt("its first line is not its header".into()));
     };
-    let mut session = Session {
-        id,
+    Ok(Session {
+        id: id.to_string(),
         created,
         updated: created,
         workspace,
         parent,
         name,
         ..Session::default()
-    };
+    })
+}
+
+/// Session `id` read back from its file's `text`: the header first, then each line in order. A
+/// line that does not read as one is left out: a crash cut it short, and what came after a session
+/// went on ([`Journal::hold`]) follows it.
+pub(crate) fn read(id: &str, text: &str) -> Result<Session, HistoryError> {
+    let mut lines = text.lines();
+    let mut session = begun(id, lines.next().unwrap_or_default())?;
     for line in lines.filter_map(|line| serde_json::from_str(line).ok()) {
         match line {
             // A header past the first line was never written by a writer: nothing to keep.
@@ -72,6 +78,40 @@ pub(crate) fn read(id: &str, text: &str) -> Result<Session, HistoryError> {
         }
     }
     Ok(session)
+}
+
+/// How a title's line begins, as [`Line`] is written: its tag first.
+const TITLE: &[u8] = br#"{"type":"title""#;
+
+/// Whether the session in `file` has a task, read no further than its first, which alone is
+/// decoded.
+pub(crate) fn tasked(file: impl BufRead) -> bool {
+    let mut lines = file.split(b'\n').map_while(Result::ok);
+    lines.any(|line| matches!(serde_json::from_slice(&line), Ok(Line::Turn(_))))
+}
+
+/// What names the session in `file`, read no further than its title, which is made once and with
+/// its first task. One with no title is read to its end, and only its first task decoded.
+pub(crate) fn named(file: &mut impl BufRead) -> io::Result<Named> {
+    let mut named = Named::default();
+    let mut line = Vec::new();
+    while file.read_until(b'\n', &mut line)? > 0 {
+        if named.goal.is_empty() || line.starts_with(TITLE) {
+            match serde_json::from_slice(&line) {
+                Ok(Line::Title { title }) if !title.is_empty() => {
+                    named.title = title.into_owned();
+                    break;
+                }
+                Ok(Line::Turn(turn)) if named.goal.is_empty() => {
+                    named.goal = turn.into_owned().goal;
+                }
+                // The header, or a line a crash cut short.
+                _ => {}
+            }
+        }
+        line.clear();
+    }
+    Ok(named)
 }
 
 /// A held session's writer: its file open for appending, and locked.
@@ -153,6 +193,6 @@ impl Drop for Journal {
     }
 }
 
-fn written(error: &std::io::Error) -> HistoryError {
+fn written(error: &io::Error) -> HistoryError {
     HistoryError::Write(error.to_string())
 }

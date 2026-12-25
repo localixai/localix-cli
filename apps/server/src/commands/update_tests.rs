@@ -84,3 +84,17 @@ fn the_update_directory_must_hold_the_running_binary() {
     std::fs::write(&binary, "").unwrap();
     assert_eq!(directory(&binary, &dir), Some(dir));
 }
+
+#[test]
+fn an_update_that_fails_leaves_the_installers_reason_on_stderr() {
+    // The bug: a checksum that did not match read as any other failure, `installer exited 1`.
+    let scratch = crate::test_support::Scratch::new();
+    let said = scratch.path().join("said");
+    let stderr = std::fs::File::create(&said).unwrap();
+    let script = "echo \"llx install: checksum mismatch for $LLX_VERSION\" >&2; exit 1";
+    let failed = installed(script, "9.9.9", scratch.path(), stderr.into()).unwrap_err();
+    assert_eq!(failed.code(), exit::ENVIRONMENT);
+    assert!(failed.to_string().starts_with("installer exited 1; see "));
+    let said = std::fs::read_to_string(said).unwrap();
+    assert_eq!(said, "llx install: checksum mismatch for 9.9.9\n");
+}

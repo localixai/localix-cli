@@ -85,10 +85,11 @@ impl Prompter for Tty {
     }
 }
 
-/// Asks the person whether an effect may happen: yes, always for its tool, or no; `None` when no
-/// answer can come. What "always" covers is the mode's (`mode::ModeGate`).
+/// Asks the person whether an effect may happen: yes, always for `again` (the words of what that
+/// covers), or no; `None` when no answer can come. What "always" covers is the mode's
+/// (`mode::ModeGate`).
 pub(crate) trait Asker: Send + Sync {
-    fn approve(&self, effect: &Effect) -> Option<Approval>;
+    fn approve(&self, effect: &Effect, again: &str) -> Option<Approval>;
 }
 
 /// Asks at the terminal, on `prompter`, one question at a time on the person's lock `asking`.
@@ -98,11 +99,12 @@ pub(crate) struct TerminalGate<'a, P: Prompter> {
 }
 
 impl<P: Prompter> Asker for TerminalGate<'_, P> {
-    fn approve(&self, effect: &Effect) -> Option<Approval> {
+    fn approve(&self, effect: &Effect, again: &str) -> Option<Approval> {
         let tool = printable(effect.tool);
         let question = format!(
-            "\n  {tool}: {}\n  allow? [y]es  [n]o (n <why> tells the agent)  [a]lways for {tool} > ",
-            printable(effect.summary)
+            "\n  {tool}: {}\n  allow? [y]es  [n]o (n <why> tells the agent)  [a]lways for {} > ",
+            printable(effect.summary),
+            printable(again)
         );
         let _asking = one_question(self.asking);
         for _ in 0..TRIES {

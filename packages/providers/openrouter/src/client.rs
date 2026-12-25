@@ -165,13 +165,18 @@ impl OpenRouter {
         wait: Wait<'_>,
         reading: &mut Reading<'_>,
     ) -> Result<(Value, u64), ApiError> {
-        let mends = matches!(self.wire, Wire::Plain | Wire::Local);
+        if !matches!(self.wire, Wire::Plain | Wire::Local) {
+            // The text alone is held while the reply is waited for: the tree is let go here.
+            let text = body.to_string();
+            drop(body);
+            return self.post_reading(path, &text, wait, reading);
+        }
         let refused = || self.refused.lock().unwrap_or_else(PoisonError::into_inner);
         refused().iter().for_each(|mend| mend.apply(&mut body));
         loop {
-            let answer = self.post_reading(path, &body, wait, reading);
+            let answer = self.post_reading(path, &body.to_string(), wait, reading);
             let mend = match &answer {
-                Err(ApiError::Http(400 | 422, message)) if mends => Mend::of(&body, message),
+                Err(ApiError::Http(400 | 422, message)) => Mend::of(&body, message),
                 Ok(_) | Err(_) => None,
             };
             // Each mend takes a field out or renames the limit once: the loop ends.
@@ -191,14 +196,19 @@ impl OpenRouter {
         body: &Value,
         deadline: Option<Instant>,
     ) -> Result<(Value, u64), ApiError> {
-        self.post_reading(path, body, Wait::until(deadline), &mut Reading::none())
+        self.post_reading(
+            path,
+            &body.to_string(),
+            Wait::until(deadline),
+            &mut Reading::none(),
+        )
     }
 
     /// The same, a streamed reply's text handed to `reading` as it arrives.
     fn post_reading(
         &self,
         path: &str,
-        body: &Value,
+        body: &str,
         wait: Wait<'_>,
         reading: &mut Reading<'_>,
     ) -> Result<(Value, u64), ApiError> {
@@ -216,7 +226,7 @@ impl OpenRouter {
             resends: self.resends,
             pause: self.pause,
         };
-        asking.answer(&body.to_string(), wait, reading)
+        asking.answer(body, wait, reading)
     }
 }
 

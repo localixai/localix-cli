@@ -87,10 +87,11 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-/* A phone: the start alone, as the bars are what is told. */
+/* A phone: the start alone, as the bars are what is told; the starred column's note goes with it. */
 @media (max-width: 47.99rem) {
   .weight th:nth-child(n + 3),
-  .weight td:nth-child(n + 3) {
+  .weight td:nth-child(n + 3),
+  .weight-star {
     display: none;
   }
   .weight th:first-child {

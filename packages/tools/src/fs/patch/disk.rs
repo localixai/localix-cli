@@ -11,7 +11,7 @@ use contracts::tool::ToolError;
 
 use super::NAME;
 use crate::fs::atomic;
-use crate::workspace::{Workspace, real};
+use crate::workspace::{Workspace, followed};
 
 /// A file as the patch sees it.
 pub(super) struct File {
@@ -118,7 +118,7 @@ pub(super) fn moved<'a>(
         Ok(target) if !taken => target,
         _ => return Ok((load(workspace, files, name)?, None)),
     };
-    let through = real(&workspace.readable(name)?);
+    let through = followed(&workspace.readable(name)?)?;
     if resolved(workspace, files, to)? == through {
         return Ok((load(workspace, files, name)?, None));
     }
@@ -156,8 +156,22 @@ pub(super) fn changed(files: &[File]) -> Vec<&File> {
 
 /// Fail when the file is no longer what the patch was worked out from: the approval can take
 /// minutes, and an editor, a formatter or the person may change the file meanwhile. Their change
-/// is kept, and the model reads the file again.
+/// is kept, and the model reads the file again. Its place is looked at again too: a command in the
+/// background may have put a link where the file or a folder on its way was, and a write by the path
+/// would follow it out of the workspace. A swap between this look and the write is not seen.
 pub(super) fn unchanged(file: &File) -> Result<(), ToolError> {
+    // As it was found: a link taken itself is at its folder's real place, any other file at its own.
+    let found = match &file.link {
+        Some(_) => file.path.parent().unwrap_or(&file.path),
+        None => &file.path,
+    };
+    if followed(found)? != found {
+        return Err(ToolError::Failed(format!(
+            "{} leads elsewhere now: a link took its place, or a folder's on its way, while \
+             waiting for approval",
+            file.shown
+        )));
+    }
     let same = match &file.link {
         // A moved link's content, read through it, is what its new file is made of.
         Some(target) => {

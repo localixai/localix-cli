@@ -11,6 +11,8 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use protocol::{Event, Input};
 
+use crate::commands::entry::command;
+
 /// One entry for a lane: what the person typed, or what came back from the background.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Typed {
@@ -32,7 +34,7 @@ fn steerable(entry: &Typed) -> bool {
     let text = entry.text.trim_start();
     entry.images.is_empty()
         && !text.is_empty()
-        && !text.starts_with('/')
+        && command(text).is_none()
         && !text.starts_with('\u{1b}')
 }
 

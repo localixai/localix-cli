@@ -7,6 +7,8 @@
 pub mod held;
 mod journal;
 
+use std::fs::File;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU16, Ordering};
@@ -32,6 +34,24 @@ fn serial() -> u16 {
         AtomicU16::new(u16::from_be_bytes(random))
     });
     next.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Whether `text` is written as the ids given here are: the second it began, then its serial
+/// (`1700000000-ab12`).
+pub fn is_id(text: &str) -> bool {
+    text.split_once('-').is_some_and(|(created, serial)| {
+        let number = created.len() >= 10 && created.bytes().all(|b| b.is_ascii_digit());
+        number && serial.len() == 4 && serial.bytes().all(|b| b.is_ascii_hexdigit())
+    })
+}
+
+/// What a session is called by, without the rest of it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Named {
+    /// Its title; empty until one is made.
+    pub title: String,
+    /// Its first task; empty where the title was read before it.
+    pub goal: String,
 }
 
 /// Sessions as files in `dir`.
@@ -64,19 +84,16 @@ impl History for Sessions {
         journal::read(id, &text)
     }
 
-    fn list(&self) -> Vec<Session> {
-        let Ok(entries) = std::fs::read_dir(&self.dir) else {
-            return vec![];
+    fn newest(&self, limit: usize, wanted: &dyn Fn(&Session) -> bool) -> Vec<Session> {
+        self.whole(self.begun().filter(wanted), limit)
+    }
+
+    fn count(&self, wanted: &dyn Fn(&Session) -> bool) -> usize {
+        let tasked = |session: &Session| {
+            File::open(self.file(&session.id))
+                .is_ok_and(|file| journal::tasked(BufReader::new(file)))
         };
-        let paths: Vec<PathBuf> = (entries.flatten())
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
-            .collect();
-        let mut sessions = read_all(&paths);
-        // One with no task (a crash left it so) has nothing to go on with.
-        sessions.retain(|session| !session.turns.is_empty());
-        sessions.sort_by_key(|session| std::cmp::Reverse(session.updated));
-        sessions
+        self.begun().filter(wanted).filter(tasked).count()
     }
 
     fn hold(&self, session: &Session) -> Result<Box<dyn Record>, HistoryError> {
@@ -88,6 +105,43 @@ impl History for Sessions {
 }
 
 impl Sessions {
+    /// Every session as its header says it began, the last written first: each file's first line,
+    /// read as the iteration reaches it. A session is written to as each of its tasks ends, so its
+    /// file's time is when it was updated, or a little later (its title, a cut line mended).
+    pub fn begun(&self) -> impl Iterator<Item = Session> + use<> {
+        let entries = std::fs::read_dir(&self.dir).into_iter().flatten().flatten();
+        let mut files: Vec<(SystemTime, PathBuf)> = entries
+            .map(|entry| (entry.path(), entry))
+            .filter(|(path, _)| path.extension().is_some_and(|e| e == "jsonl"))
+            .filter_map(|(path, entry)| Some((entry.metadata().ok()?.modified().ok()?, path)))
+            .collect();
+        files.sort_unstable_by(|a, b| b.cmp(a));
+        files.into_iter().filter_map(|(_, path)| {
+            let id = path.file_stem()?.to_str()?;
+            let mut header = String::new();
+            (BufReader::new(File::open(&path).ok()?).read_line(&mut header)).ok()?;
+            journal::begun(id, &header).ok()
+        })
+    }
+
+    /// The first `limit` of `begun` with a task, each read whole: newest first by when their last
+    /// task ended. One with no task (a crash left it so) has nothing to go on with.
+    pub fn whole(&self, begun: impl Iterator<Item = Session>, limit: usize) -> Vec<Session> {
+        let mut sessions: Vec<Session> = begun
+            .filter_map(|session| self.load(&session.id).ok())
+            .filter(|session| !session.turns.is_empty())
+            .take(limit)
+            .collect();
+        sessions.sort_by_key(|session| std::cmp::Reverse(session.updated));
+        sessions
+    }
+
+    /// What session `id` is called by, for a list of many: its tasks are not decoded, as
+    /// [`History::load`] does.
+    pub fn named(&self, id: &str) -> std::io::Result<Named> {
+        journal::named(&mut BufReader::new(File::open(self.file(id))?))
+    }
+
     /// Where session `id` is kept.
     fn file(&self, id: &str) -> PathBuf {
         self.dir.join(format!("{id}.jsonl"))
@@ -99,50 +153,6 @@ impl Sessions {
 fn text(path: &Path) -> std::io::Result<String> {
     let read = String::from_utf8(std::fs::read(path)?);
     Ok(read.unwrap_or_else(|cut| String::from_utf8_lossy(cut.as_bytes()).into_owned()))
-}
-
-/// Files read by one thread at least: below it, a thread costs more than it saves.
-const PER_THREAD: usize = 64;
-/// Threads that read at most: past them, the disk is the limit.
-const THREADS: usize = 8;
-
-/// The sessions of `paths` that read as sessions, read by a few threads at once: opening and
-/// parsing are each about half of a list's time, and a list of thousands is read whole each time
-/// the person opens it.
-fn read_all(paths: &[PathBuf]) -> Vec<Session> {
-    let read = |paths: &[PathBuf]| -> Vec<Session> {
-        (paths.iter())
-            .filter_map(|path| {
-                let id = path.file_stem()?.to_str()?;
-                journal::read(id, &text(path).ok()?).ok()
-            })
-            .collect()
-    };
-    let threads = (paths.len() / PER_THREAD).clamp(1, THREADS);
-    if threads == 1 {
-        return read(paths);
-    }
-    let chunk = paths.len().div_ceil(threads);
-    std::thread::scope(|scope| {
-        let read = &read;
-        // Every thread started before the first is joined, so they read at once.
-        let mut started = Vec::with_capacity(threads);
-        for (n, part) in paths.chunks(chunk).enumerate() {
-            let spawned = std::thread::Builder::new()
-                .name(format!("sessions-{n}"))
-                .spawn_scoped(scope, move || read(part));
-            started.push((part, spawned));
-        }
-        let mut sessions = Vec::with_capacity(paths.len());
-        for (part, spawned) in started {
-            match spawned {
-                Ok(handle) => sessions.extend(handle.join().unwrap_or_default()),
-                // A thread the OS refused: its part is read here.
-                Err(_) => sessions.extend(read(part)),
-            }
-        }
-        sessions
-    })
 }
 
 #[cfg(test)]

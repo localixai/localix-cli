@@ -32,8 +32,8 @@ impl Workspace {
     /// The same workspace, with `paths` (and everything under them) off limits to the tools.
     #[must_use]
     pub fn denying(mut self, paths: impl IntoIterator<Item = PathBuf>) -> Self {
-        self.denied
-            .extend(paths.into_iter().map(|path| real(&path)));
+        // One whose place cannot be told is kept by its name; what is read by it is refused anyway.
+        (self.denied).extend(paths.into_iter().map(|path| real(&path).unwrap_or(path)));
         self
     }
 
@@ -66,6 +66,13 @@ impl Workspace {
             return Err(ToolError::Failed("the path is empty".into()));
         }
         let wanted = resolve(&self.root, path);
+        let home = crate::home();
+        if beyond(&wanted, &[Some(self.root()), home.as_deref()]) {
+            return Err(ToolError::Failed(format!(
+                "{path} is on another computer or is a device: a path here is on a drive, or on \
+                 the share the workspace is on"
+            )));
+        }
         if cfg!(windows) && (wanted.components()).any(|part| aliased(part)) {
             return Err(ToolError::Failed(format!(
                 "{path} is not how the file is named: Windows reads a name with `:` in it, or \
@@ -74,7 +81,7 @@ impl Workspace {
         }
         if !self.denied.is_empty() {
             // Where it really is: a symlink to a denied file is denied too.
-            self.allowed(&wanted, &real(&wanted))?;
+            self.allowed(&wanted, &followed(&wanted)?)?;
         }
         Ok(wanted)
     }
@@ -84,7 +91,7 @@ impl Workspace {
     /// on its target instead of replacing the link.
     pub(crate) fn writable(&self, path: &str) -> Result<PathBuf, ToolError> {
         let wanted = self.readable(path)?;
-        self.inside(&wanted, real(&wanted))
+        self.inside(&wanted, followed(&wanted)?)
     }
 
     /// Where `path` itself is, for removing it: as [`Self::writable`], but a symlink at its end is
@@ -93,8 +100,8 @@ impl Workspace {
     pub(crate) fn removable(&self, path: &str) -> Result<PathBuf, ToolError> {
         let wanted = self.readable(path)?;
         let place = match (wanted.parent(), wanted.file_name()) {
-            (Some(parent), Some(name)) => real(parent).join(name),
-            _ => real(&wanted),
+            (Some(parent), Some(name)) => followed(parent)?.join(name),
+            _ => followed(&wanted)?,
         };
         self.allowed(&wanted, &place)?;
         self.inside(&wanted, place)
@@ -173,6 +180,45 @@ fn drive(path: &str) -> Option<String> {
     one.then(|| format!("{}:/{below}", letter.to_ascii_uppercase()))
 }
 
+/// Whether Windows would look for `path` on another computer or a device, and on none of the shares
+/// `own` is on (a project or a home may be on one). Judged by its text, before anything looks at the
+/// disk: only to look for such a file is to connect to the server it names and offer it the
+/// person's sign-in. A link on a drive that leads to a share is not seen.
+pub fn beyond(path: &Path, own: &[Option<&Path>]) -> bool {
+    let text = |path: &Path| path.to_string_lossy().into_owned();
+    let own: Vec<String> = own.iter().flatten().map(|own| text(own)).collect();
+    cfg!(windows) && strays(&text(path), &own)
+}
+
+/// [`beyond`] by the paths as Windows writes them.
+fn strays(path: &str, own: &[String]) -> bool {
+    // A device's name may lead anywhere (`//?/UNC/server`), so it is nobody's own.
+    let shares = |own: &String| share(own).filter(|(server, _)| server != "?" && server != ".");
+    share(path).is_some_and(|share| !own.iter().filter_map(shares).any(|own| own == share))
+}
+
+/// The server and the share a Windows path names: two separators lead it, but in the system's long
+/// form of a drive (`\\?\C:\`). That form, of a share too, is read as it is written, with
+/// backslashes alone: with any other the system resolves a `..` in it past the server.
+fn share(path: &str) -> Option<(String, String)> {
+    let long = path.strip_prefix(r"\\?\");
+    let drive = |rest: &str| {
+        let mut letters = rest.chars();
+        letters.next().is_some_and(|c| c.is_ascii_alphabetic())
+            && letters.next() == Some(':')
+            && letters.next().is_none_or(|c| c == '\\')
+    };
+    if long.is_some_and(drive) {
+        return None;
+    }
+    let rest = match long.and_then(|rest| rest.strip_prefix(r"UNC\")) {
+        Some(rest) => rest,
+        None => path.strip_prefix(['/', '\\'])?.strip_prefix(['/', '\\'])?,
+    };
+    let mut names = rest.split(['/', '\\']).map(str::to_lowercase);
+    Some((names.next()?, names.next().unwrap_or_default()))
+}
+
 /// Whether a name in a path is one Windows reads as another file's: a stream of it (`key::$DATA`),
 /// or its name with dots or spaces the system drops (`.git.`). What a rule, or the check that keeps
 /// `.git` and the app's own files, knows the file by would be passed by.
@@ -214,24 +260,45 @@ fn normal(path: &Path) -> PathBuf {
     out
 }
 
+/// [`real`], its failure told the model: a path whose place is not known passes no check.
+pub(crate) fn followed(path: &Path) -> Result<PathBuf, ToolError> {
+    real(path).map_err(|error| {
+        ToolError::Failed(format!(
+            "where {} leads cannot be told: {error}",
+            written(path)
+        ))
+    })
+}
+
 /// `path` with its deepest existing ancestor canonicalized: symlinks on the way are followed, and
-/// the names that do not exist yet (a file to create) are kept as they are.
-pub(crate) fn real(path: &Path) -> PathBuf {
+/// the names that do not exist yet (a file to create) are kept as they are. An error when the place
+/// cannot be told, though the system may still reach it: it follows links one by one, through a
+/// place longer than a path may be too.
+pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
     let mut existing = path.to_path_buf();
     let mut missing = vec![];
     loop {
-        if let Ok(canonical) = dunce::canonicalize(&existing) {
-            return missing
-                .iter()
-                .rev()
-                .fold(canonical, |acc: PathBuf, name| acc.join(name));
+        let error = match dunce::canonicalize(&existing) {
+            Ok(canonical) => {
+                return Ok(
+                    (missing.iter().rev()).fold(canonical, |acc: PathBuf, name| acc.join(name))
+                );
+            }
+            Err(error) => error,
+        };
+        // Missing by the system's own word. A link that leads nowhere is such a name itself, but
+        // nothing is under it: what it names may be made later, elsewhere.
+        let gone = std::fs::metadata(&existing)
+            .is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+        if !gone || (!missing.is_empty() && existing.is_symlink()) {
+            return Err(error);
         }
         match (existing.file_name(), existing.parent()) {
             (Some(name), Some(parent)) => {
                 missing.push(name.to_os_string());
                 existing = parent.to_path_buf();
             }
-            _ => return path.to_path_buf(),
+            _ => return Ok(path.to_path_buf()),
         }
     }
 }

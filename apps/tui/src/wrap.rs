@@ -32,6 +32,11 @@ pub(crate) fn line_width(line: &Line) -> usize {
     line.spans.iter().map(|span| width(&span.content)).sum()
 }
 
+/// Whether `line` has nothing to read.
+pub(crate) fn is_blank(line: &Line) -> bool {
+    (line.spans.iter()).all(|span| span.content.trim().is_empty())
+}
+
 /// `line` wrapped to `width` columns: rows start with `first`, then `rest`.
 pub(crate) fn wrap(
     line: &Line<'static>,

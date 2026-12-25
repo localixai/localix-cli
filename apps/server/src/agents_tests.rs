@@ -257,7 +257,7 @@ fn a_spawned_agent_works_in_the_background_and_its_answer_comes_by_itself() {
             result.contains("The parser is in src/parse.rs:10."),
             "{result}"
         );
-        let saved = rig.shared.history.list();
+        let saved = rig.shared.history.newest(usize::MAX, &|_| true);
         let child = saved.iter().find(|s| s.is_agent()).expect("its session");
         assert_eq!(child.parent.as_deref(), Some(rig.session.id.as_str()));
         assert_eq!(child.name, "scout");
@@ -389,7 +389,7 @@ fn send_goes_on_in_the_agents_conversation_and_close_ends_it() {
         assert!(results[4].1.starts_with("Closed `a`"));
         assert!(results[5].0 && results[5].1.contains("`a` is closed"));
         assert!(results[6].1.contains("`a` (session ") && results[6].1.contains("closed, 2 tasks"));
-        let saved = rig.shared.history.list();
+        let saved = rig.shared.history.newest(usize::MAX, &|_| true);
         let child = saved.iter().find(|s| s.is_agent()).unwrap();
         let goals: Vec<&str> = child.turns.iter().map(|t| t.goal.as_str()).collect();
         assert_eq!(goals, ["count the tests", "and the slow ones?"]);

@@ -58,7 +58,10 @@ pub(super) fn shell(
     shell.arg(format!("-DSCRATCH={}", scratch.display()));
     if let Some(root) = writes {
         profile.push_str(WORKSPACE);
-        let git = crate::workspace::real(&root.join(".git"));
+        let git = crate::workspace::real(&root.join(".git")).map_err(|error| {
+            let why = format!("where the workspace's .git leads cannot be told: {error}");
+            io::Error::new(error.kind(), why)
+        })?;
         shell.arg(format!("-DROOT={}", root.display()));
         shell.arg(format!("-DGIT={}", git.display()));
     }

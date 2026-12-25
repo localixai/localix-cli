@@ -101,6 +101,8 @@ pub(crate) struct App {
     pub(super) watching: Option<super::watch::Watching>,
     /// This directory's saved sessions, as the desk last listed them.
     pub(super) saved: Vec<protocol::Saved>,
+    /// How many older ones that list left out.
+    pub(super) older: usize,
     /// A lane closed to make room, said in the next lane that opens.
     pub(super) closed: Option<String>,
     /// What runs, in every session (asked of the server): quitting stops it.
@@ -138,6 +140,7 @@ impl App {
             listing: None,
             watching: None,
             saved: vec![],
+            older: 0,
             closed: None,
             work: Box::new(Vec::new),
             modes: vec![],
@@ -151,6 +154,7 @@ impl App {
     /// The finished blocks to print, and whether a question is open; they are printed once.
     pub(crate) fn take_history(&mut self) -> History {
         self.redrawn();
+        self.print_tall();
         History {
             blocks: std::mem::take(&mut self.pending),
             asking: !self.questions.is_empty(),
@@ -245,8 +249,12 @@ impl App {
         let lane = self.views.lane_of(at);
         let label = self.label(lane);
         match asked {
-            protocol::Asked::Approve { tool, summary } => {
-                let select = questions::approval(&tool, &summary, label.as_deref());
+            protocol::Asked::Approve {
+                tool,
+                summary,
+                again,
+            } => {
+                let select = questions::approval(&tool, &summary, &again, label.as_deref());
                 self.ask(lane, select, Open::Approval(id), now);
             }
             protocol::Asked::Question {

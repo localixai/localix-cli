@@ -175,6 +175,24 @@ fn an_answer_printed_as_it_grows_ends_as_the_whole_answer_draws() {
     }
 }
 
+/// What a thought shows while it is written (`thought.rs`), cut wherever the text may end.
+#[test]
+fn the_latest_rows_of_a_text_are_the_last_the_whole_of_it_draws() {
+    for text in [KINDS, FORMS, CARD] {
+        for (end, _) in text.char_indices() {
+            let written = text.split_at(end).0.trim();
+            let whole = crate::cells::agent(written, 40);
+            for least in [1, 6] {
+                let latest = markdown::latest(written, 40, least);
+                assert!(whole.ends_with(&latest), "{written}");
+                let worded = latest.iter().filter(|row| !crate::wrap::is_blank(row));
+                let enough = worded.count() >= least;
+                assert!(enough || latest.len() == whole.len(), "{written}");
+            }
+        }
+    }
+}
+
 #[test]
 fn every_block_but_the_last_is_printed_while_it_grows() {
     let text = "First paragraph.\n\nSecond paragraph.\n\nThird, still growing";

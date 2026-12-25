@@ -68,9 +68,10 @@ pub(super) fn unwrapped(part: &str) -> (String, Before) {
             "nohup" | "builtin" | "noglob" => 0,
             "timeout" | "nice" | "stdbuf" => own(program, after).0,
             "time" | "command" | "exec" | "env" | "xargs" => {
-                stop |= after.starts_with('-') || program == "exec";
+                let (count, options) = own(program, after);
+                stop |= !options.is_empty() || program == "exec";
                 fed |= program == "xargs";
-                own(program, after).0
+                count
             }
             _ => break,
         };

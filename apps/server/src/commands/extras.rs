@@ -33,9 +33,8 @@ pub(crate) fn diff(workspace: &Workspace) -> String {
 
 /// [`diff`], each git query given `wait` (C2: a test sets it).
 fn compared(workspace: &Workspace, wait: Duration) -> String {
-    const NONE: &str = "Not a git repository here: nothing to compare.\n";
     if repository::top(workspace.root()).is_none() {
-        return NONE.into();
+        return "Not a git repository here: nothing to compare.\n".into();
     }
     let git = |command: &str| repository::asked(workspace, command, wait);
     let plain = "--no-color --no-ext-diff --no-textconv";
@@ -46,11 +45,8 @@ fn compared(workspace: &Workspace, wait: Duration) -> String {
     };
     let changed = match changed {
         Ok(changed) => changed,
-        // Not asked again: a git that hangs here would hang there too.
-        Err(late @ Unanswered::Late(_)) => return format!("git {late}: run git diff instead.\n"),
-        Err(Unanswered::Start(_) | Unanswered::Lost(_) | Unanswered::Ended(_)) => {
-            return NONE.into();
-        }
+        // One that hung is not asked again: it would hang there too.
+        Err(why) => return format!("git {why}: run git diff instead.\n"),
     };
     let untracked = git("ls-files --others --exclude-standard").unwrap_or_default();
     let mut rows: Vec<String> = changed.lines().map(str::to_string).collect();

@@ -170,7 +170,7 @@ fn a_question_waiting_does_not_keep_asking_whether_it_was_stopped() {
     let counted = Arc::clone(&checks);
     let lane = ui.for_lane("s1");
     let approved = asking(move || {
-        lane.approve("bash", "ls", &|| {
+        lane.approve("bash", "ls", "this command", &|| {
             counted.fetch_add(1, Ordering::SeqCst);
             false
         })
@@ -202,7 +202,11 @@ fn a_stop_by_the_person_withdraws_the_question_at_once() {
     });
     let lane = ui.for_lane("ui-stop-lane");
     let seen = Arc::clone(&stopped);
-    let approved = asking(move || lane.approve("bash", "ls", &|| seen.load(Ordering::SeqCst)));
+    let approved = asking(move || {
+        lane.approve("bash", "ls", "this command", &|| {
+            seen.load(Ordering::SeqCst)
+        })
+    });
     let id = asked(&frames);
     // Past the first look, so only being woken can withdraw it in time.
     assert!(approved.recv_timeout(Duration::from_millis(50)).is_err());

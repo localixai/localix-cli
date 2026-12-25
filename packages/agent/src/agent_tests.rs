@@ -334,6 +334,14 @@ fn with_a_schema_a_reply_that_is_not_the_call_leaves_the_run_without_data() {
             "the result did not match the schema: no `result` call came".into()
         ))
     );
+    // One that declined to make it is quoted.
+    let declined = Completion {
+        refusal: Some("I can't say.".into()),
+        ..Completion::default()
+    };
+    let chat = Scripted::new([vec![says("93.")], vec![declined; 3]].concat());
+    let run = agent(&chat, &[], Some(&schema), &Silent).run(None, "Find the price", &[]);
+    assert!(matches!(run.data, Some(Err(why)) if why.contains("I can't say.")));
 }
 
 #[test]

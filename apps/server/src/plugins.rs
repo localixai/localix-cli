@@ -8,6 +8,7 @@
 mod hooked;
 mod run;
 mod schemas;
+mod unstarted;
 
 pub(crate) use hooked::{Hooked, Who, refused, settled};
 
@@ -31,6 +32,7 @@ pub(crate) struct Plugins {
     /// A line for each thing that did not load, told the person once.
     problems: Vec<String>,
     told: AtomicBool,
+    unstarted: unstarted::Unstarted,
     check: schemas::Schemas,
 }
 
@@ -46,6 +48,7 @@ impl Plugins {
             list,
             problems,
             told: AtomicBool::new(false),
+            unstarted: unstarted::Unstarted::default(),
             check: schemas::Schemas::default(),
         }
     }
@@ -102,6 +105,11 @@ impl Plugins {
         (first && !self.problems.is_empty()).then(|| self.problems.join(""))
     }
 
+    /// The hooks of the session `session` that did not start and were not yet told: the lines.
+    pub(crate) fn unstarted(&self, session: &str) -> Option<String> {
+        self.unstarted.take(session)
+    }
+
     /// Whether any plugin loaded.
     pub(crate) fn any(&self) -> bool {
         !self.list.is_empty()
@@ -113,15 +121,21 @@ impl Plugins {
         self.list.iter().any(on)
     }
 
-    /// Every handler of `event` given `input`, each stopped with all it started once `stop` says;
+    /// Every handler of `event` in the session `session` given `input`, each stopped with all it started once `stop` says;
     /// their answers, in the plugins' order.
     pub(crate) fn run(
         &self,
+        session: &str,
         event: Event,
         input: &Value,
         stop: &(dyn Fn() -> bool + Sync),
     ) -> Vec<Answer> {
-        run::all(&self.list, event, input, &self.check, stop)
+        let with = run::With {
+            check: &self.check,
+            unstarted: &self.unstarted,
+            session,
+        };
+        run::all(&self.list, event, input, with, stop)
     }
 
     /// The plugins' MCP servers, for `bash`'s MCP action (G4): none when they have none.
@@ -181,12 +195,17 @@ impl Plugins {
         let mut added = match opening {
             Opening::Waiting(started) => started,
             Opening::New if self.hooks(Event::SessionStart) => {
-                contexts(self.run(Event::SessionStart, &common.session_start(), stop))
+                contexts(self.run(session, Event::SessionStart, &common.session_start(), stop))
             }
             Opening::New | Opening::Open => vec![],
         };
         if self.hooks(Event::UserPromptSubmit) {
-            let answers = self.run(Event::UserPromptSubmit, &common.prompt(prompt), stop);
+            let answers = self.run(
+                session,
+                Event::UserPromptSubmit,
+                &common.prompt(prompt),
+                stop,
+            );
             let refused = denials(&answers);
             if !refused.is_empty() {
                 // The session's first model request is still to come: the start's context waits

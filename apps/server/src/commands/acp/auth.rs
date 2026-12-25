@@ -23,8 +23,8 @@ use super::transport::{Input, Mail};
 use super::wire::Version;
 use super::{Connection, Served};
 use crate::cli::ModelOptions;
-use crate::providers::Provider;
 use crate::providers::login::Login as Browser;
+use crate::providers::{Provider, forget_added};
 use asking::Answer;
 use ways::Way;
 
@@ -232,13 +232,20 @@ impl Connection {
     }
 
     /// `logout` (v1) and `auth/logout` (v2): every saved sign-in forgotten, as `llx logout`
-    /// does. A key in the environment stays, and still signs in.
+    /// does. A key in the environment stays, and still signs in; so does a host's written in the
+    /// settings, named on stderr, as the answer has no place for it.
     pub(super) fn logout(&mut self, id: &Value) -> Served {
         let mut failed = None;
         for provider in Provider::all() {
             if let Err(why) = provider.forget() {
                 failed = Some(format!("could not sign out of {}: {why}", provider.name()));
             }
+        }
+        if let Err(why) = forget_added() {
+            failed = Some(format!("could not sign out of an added host: {why}"));
+        }
+        for note in crate::commands::signin::hosts_left() {
+            crate::error::note(&note);
         }
         let result = failed.map_or_else(|| Ok(json!({})), |why| Err(Error::internal(why)));
         self.reply(id, result)?;

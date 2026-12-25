@@ -12,15 +12,14 @@ use crate::printable::printable;
 use protocol::Approval;
 
 /// Whether `tool` may do what `summary` says, the summary whole under the title: yes, yes and
-/// don't ask again for the tool, or no with what to do instead. `label` names the session asking
+/// don't ask again for what `again` names, or no with what to do instead. `label` names the session asking
 /// when it is not the one shown.
-pub(crate) fn approval(tool: &str, summary: &str, label: Option<&str>) -> Select {
+pub(crate) fn approval(tool: &str, summary: &str, again: &str, label: Option<&str>) -> Select {
     let title = match tool {
         "bash" => "Run this command?".to_string(),
         "apply_patch" => "Change this file?".to_string(),
         tool => format!("Allow {}?", printable(tool)),
     };
-    let tool = printable(tool);
     let mut title = vec![heading(&title, "")];
     let named = named(&mut title, label);
     title.push(Line::from(vec![
@@ -31,7 +30,10 @@ pub(crate) fn approval(tool: &str, summary: &str, label: Option<&str>) -> Select
         title,
         vec![
             Choice::new("Yes"),
-            Choice::new(&format!("Yes, and don't ask again for {tool}")),
+            Choice::new(&format!(
+                "Yes, and don't ask again for {}",
+                printable(again)
+            )),
             Choice::new("No, and tell llx what to do differently").types(),
         ],
         "esc no · ctrl-c stop",

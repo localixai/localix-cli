@@ -111,6 +111,39 @@ fn a_denied_path_is_refused_however_it_is_reached() {
     assert!(workspace.readable("anything-else.txt").is_ok());
 }
 
+/// The system follows such a link, so a write by it would land outside: only a name that is not
+/// there is taken as it is written.
+#[cfg(unix)]
+#[test]
+fn a_link_whose_way_is_longer_than_a_path_may_be_is_refused() {
+    let (dir, outside) = (Scratch::new(), Scratch::new());
+    outside.file("key", "sk-or-secret");
+    dir.long_way("d", outside.path());
+    let workspace = Workspace::new(dir.path()).unwrap();
+    for path in ["d/key", "d/new.txt", "d/new/deep.txt"] {
+        assert!(workspace.writable(path).is_err(), "{path}");
+        assert!(workspace.removable(path).is_err(), "{path}");
+    }
+    let workspace = workspace.denying([outside.path().to_path_buf()]);
+    assert!(workspace.readable("d/key").is_err());
+}
+
+/// A link that leads nowhere is a name like any other: it may be deleted, or a file put in its
+/// place. Nothing can be made under it, and where it leads may be made meanwhile.
+#[cfg(unix)]
+#[test]
+fn a_link_that_leads_nowhere_is_a_name_and_not_a_folder() {
+    let dir = Scratch::new();
+    std::os::unix::fs::symlink("gone", dir.path().join("link")).unwrap();
+    let workspace = Workspace::new(dir.path())
+        .unwrap()
+        .denying([dir.path().join("config")]);
+    let link = workspace.root().join("link");
+    assert_eq!(workspace.writable("link").unwrap(), link);
+    assert_eq!(workspace.removable("link").unwrap(), link);
+    assert!(failed(workspace.writable("link/a.txt")).contains("cannot be told"));
+}
+
 /// What the model reads of a Windows path is what it may write in a command: no backslash for the
 /// shell to take as an escape, and nothing of the system's long form.
 #[test]
@@ -144,5 +177,63 @@ fn a_name_that_is_another_files_is_seen() {
     }
     for path in ["src/lib.rs", "../.git/config", "./a", ".hidden", "a..b"] {
         assert!(!seen(path), "{path}");
+    }
+}
+
+/// Only to look for a file on a share is to connect to its server, so it is known by its text.
+#[test]
+fn a_windows_path_to_another_computer_or_a_device_is_seen() {
+    let drive = [r"C:\work".to_string(), r"C:\Users\ann".to_string()];
+    for path in [
+        "//evil.example/s/x",
+        r"\\evil.example\s\x",
+        r"/\evil.example/s",
+        "//evil.example",
+        r"\\?\UNC\evil.example\s\x",
+        "//?/UNC/evil.example/s/x",
+        "//?/C:/../UNC/evil.example/s/x",
+        "//./pipe/x",
+        r"\\.\C:\work\x",
+    ] {
+        assert!(strays(path, &drive), "{path}");
+    }
+    for path in [r"C:\work\a.rs", "D:/x", r"\\?\C:\long", r"\work", "a//b"] {
+        assert!(!strays(path, &drive), "{path}");
+    }
+}
+
+#[test]
+fn a_project_or_a_home_on_a_share_keeps_that_share_alone() {
+    let own = [
+        r"\\Corp\Work\app".to_string(),
+        r"\\?\UNC\files\ann".to_string(),
+    ];
+    for path in [
+        r"\\corp\work\app\src\a.rs",
+        "//corp/work/other",
+        r"\\files\ann\.llx\x",
+    ] {
+        assert!(!strays(path, &own), "{path}");
+    }
+    for path in [
+        r"\\corp\else\x",
+        r"\\evil\work\x",
+        "//?/UNC/corp/work/../../evil/s/x",
+    ] {
+        assert!(strays(path, &own), "{path}");
+    }
+    let device = ["//?/UNC/corp/work".to_string()];
+    assert!(strays("//?/UNC/evil/s", &device));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_path_on_another_computer_is_refused_before_it_is_looked_for() {
+    let dir = Scratch::new();
+    let workspace = Workspace::new(dir.path()).unwrap();
+    for path in ["//llx.invalid/share/x", "//./pipe/x"] {
+        let message = failed(workspace.readable(path));
+        assert!(message.contains("on another computer"), "{message}");
+        assert_eq!(failed(workspace.writable(path)), message);
     }
 }

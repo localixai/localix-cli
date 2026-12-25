@@ -22,6 +22,8 @@ pub(crate) struct Asked {
     /// The lane that asked: it waits for the person meanwhile, Ctrl-C stops it, and a refusal's
     /// words wait there for the call refused. Empty for the interface's own question.
     pub(crate) asker: String,
+    /// Its title is printed whole above it, as the window has no room for it.
+    pub(crate) printed: bool,
 }
 
 impl App {
@@ -48,9 +50,29 @@ impl App {
             select,
             open,
             asker,
+            printed: false,
         });
         if self.questions.len() == 1 {
             self.settling = settles.then(|| now + SETTLE);
+        }
+    }
+
+    /// The rows the question open may take: the window's, less the one the screen leaves free and
+    /// the one that says more questions wait.
+    pub(crate) fn question_room(&self) -> usize {
+        let waiting = usize::from(self.questions.len() > 1);
+        self.height.saturating_sub(1 + waiting)
+    }
+
+    /// The question open, where the window has no room for all it asks about (a long command),
+    /// printed whole above itself, once: the person approves only what they can read.
+    pub(super) fn print_tall(&mut self) {
+        let (width, room) = (self.width.max(10), self.question_room());
+        if let Some(asked) = self.questions.front_mut().filter(|asked| !asked.printed)
+            && let Some(whole) = asked.select.whole(width, room)
+        {
+            asked.printed = true;
+            self.pending.push(whole);
         }
     }
 

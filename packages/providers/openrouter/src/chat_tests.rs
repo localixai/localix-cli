@@ -389,6 +389,27 @@ fn a_withheld_reply_is_an_error_and_a_hosts_own_cache_count_is_read() {
 }
 
 #[test]
+fn a_refusal_is_read_apart_from_the_text_streamed_or_whole() {
+    let reply = put_together(
+        "data: {\"choices\":[{\"delta\":{\"content\":null,\"refusal\":\"I can't \"}}]}\n\n\
+         data: {\"choices\":[{\"delta\":{\"refusal\":\"help.\"},\"finish_reason\":\"stop\"}]}\n\n\
+         data: [DONE]\n\n",
+    );
+    let whole = json!({"choices": [{"finish_reason": "stop",
+        "message": {"content": null, "refusal": "I can't help."}}]});
+    for reply in [reply, whole] {
+        let completion = read(&reply, "m", 0).unwrap();
+        assert_eq!(completion.text, None);
+        assert_eq!(completion.refusal.as_deref(), Some("I can't help."));
+    }
+    // What most replies hold in that field, and what a host with nothing to say there may.
+    for none in [json!(null), json!("")] {
+        let reply = json!({"choices": [{"message": {"content": "ok", "refusal": none}}]});
+        assert_eq!(read(&reply, "m", 0).unwrap().refusal, None);
+    }
+}
+
+#[test]
 fn what_the_cache_read_and_wrote_is_taken_from_wherever_a_host_says_it() {
     let usage = |usage: Value| {
         let reply = json!({"choices": [{"message": {"content": "ok"}}], "usage": usage});

@@ -36,6 +36,10 @@ fn told_call() -> [Event; 2] {
         call: "c1".into(),
         name: "bash".into(),
         label: label.clone(),
+        on: protocol::WorksOn::Command {
+            command: "cargo test".into(),
+            directory: String::new(),
+        },
     };
     let report = "Exit code: 0\nWall time: 1.0 seconds\nOutput:".into();
     let outcome = protocol::Outcome::Done {

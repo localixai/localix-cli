@@ -23,14 +23,19 @@ fn the_repositorys_state_comes_right_after_where_the_run_happens() {
     let said = gather(&Environment {
         repository: "<repository>\nBranch: main\n</repository>",
         ..environment(scratch.path())
-    });
+    })
+    .text;
     let (place, repository, instructions) = (
         said.find("</environment>").unwrap(),
         said.find("<repository>").unwrap(),
         said.find("No project instructions").unwrap(),
     );
     assert!(place < repository && repository < instructions, "{said}");
-    assert!(!gather(&environment(scratch.path())).contains("<repository>"));
+    assert!(
+        !gather(&environment(scratch.path()))
+            .text
+            .contains("<repository>")
+    );
 }
 
 #[test]
@@ -40,7 +45,8 @@ fn an_answer_the_interface_draws_is_told_the_forms_it_draws_and_a_plain_one_is_n
         answer: Answer::Drawn(flowdown_widgets::Sections::none()),
         skills: "",
         ..environment(scratch.path())
-    });
+    })
+    .text;
     let (place, forms, instructions) = (
         drawn.find("</environment>").unwrap(),
         drawn.find("<answer_format>\n# Answer format").unwrap(),
@@ -49,7 +55,7 @@ fn an_answer_the_interface_draws_is_told_the_forms_it_draws_and_a_plain_one_is_n
     // Before the instructions: the person's own say how they want an answer, and come last.
     assert!(place < forms && forms < instructions, "{drawn}");
     assert!(drawn.contains("> [!STEPS]") && drawn.contains("\n</answer_format>\n\n"));
-    let plain = gather(&environment(scratch.path()));
+    let plain = gather(&environment(scratch.path())).text;
     assert!(
         !plain.contains("answer_format") && !plain.contains("[!"),
         "{plain}"
@@ -115,7 +121,7 @@ fn instructions_run_from_the_repository_root_down_to_the_workspace() {
     scratch.file("repo/app/AGENTS.md", "app rules");
     scratch.file("repo/app/web/README.md", "not instructions");
     let workspace = scratch.path().join("repo/app/web");
-    let found = instructions(&workspace, &[]);
+    let found = instructions(&workspace, &[]).0;
     assert!(!found.contains("outside the repository"));
     let (root, app) = (
         found.find("root rules").unwrap(),
@@ -133,13 +139,17 @@ fn instructions_run_from_the_repository_root_down_to_the_workspace() {
 fn a_workspace_with_no_instruction_file_says_so_and_no_search_for_one_is_needed() {
     let scratch = Scratch::new();
     std::fs::create_dir_all(scratch.path().join("repo/.git")).unwrap();
-    let found = instructions(&scratch.path().join("repo"), &[]);
+    let found = instructions(&scratch.path().join("repo"), &[]).0;
     assert!(
         found.contains(NONE_FOUND),
         "the model is told, rather than left to walk the disk for one: {found}"
     );
     scratch.file("repo/AGENTS.md", "root rules");
-    assert!(!instructions(&scratch.path().join("repo"), &[]).contains(NONE_FOUND));
+    assert!(
+        !instructions(&scratch.path().join("repo"), &[])
+            .0
+            .contains(NONE_FOUND)
+    );
 }
 
 #[test]
@@ -154,11 +164,11 @@ fn outside_a_repository_only_the_workspace_counts() {
     };
     scratch.file("AGENTS.md", "parent rules");
     scratch.file("work/AGENTS.md", "work rules");
-    let found = instructions(&scratch.path().join("work"), &[]);
+    let found = instructions(&scratch.path().join("work"), &[]).0;
     assert!(found.contains("work rules"));
     assert!(!found.contains("parent rules"));
     assert_eq!(
-        instructions(&scratch.path().join("nowhere"), &[]),
+        instructions(&scratch.path().join("nowhere"), &[]).0,
         NONE_FOUND
     );
 }
@@ -170,7 +180,7 @@ fn instructions_are_capped_per_file_and_in_all() {
     scratch.file("AGENTS.md", &"a".repeat(FILE_LIMIT + 10));
     scratch.file("b/AGENTS.md", &"b".repeat(FILE_LIMIT + 10));
     scratch.file("b/c/AGENTS.md", "c rules");
-    let found = instructions(&scratch.path().join("b/c"), &[]);
+    let found = instructions(&scratch.path().join("b/c"), &[]).0;
     assert!(found.contains(&"a".repeat(FILE_LIMIT)));
     assert!(!found.contains(&"a".repeat(FILE_LIMIT + 1)));
     assert_eq!(found.matches("[10 more bytes not shown").count(), 2);
@@ -190,7 +200,7 @@ fn a_cut_never_splits_a_character() {
 #[test]
 fn the_environment_says_where_when_and_how() {
     let scratch = Scratch::new();
-    let text = gather(&environment(scratch.path()));
+    let text = gather(&environment(scratch.path())).text;
     assert!(text.starts_with("<environment>\n"));
     assert!(text.contains(&format!("Working directory: {}", written(scratch.path()))));
     assert!(text.contains("Date: 2026-10-22 (UTC)"));
@@ -276,7 +286,7 @@ fn a_saved_session_resumed_from_the_fresh_context_follows_the_instructions() {
         turns: vec![turn("fix the parser", "Fixed it.")],
         ..Session::default()
     };
-    let fresh = gather(&environment(scratch.path()));
+    let fresh = gather(&environment(scratch.path())).text;
     let text = resumed(&fresh, &session, scratch.path());
     assert!(text.starts_with(&fresh));
     assert!(text.find("rules") < text.find("<previous_session"));
@@ -286,5 +296,5 @@ fn a_saved_session_resumed_from_the_fresh_context_follows_the_instructions() {
 
 /// The context of a run that resumes `session`.
 fn going_on(root: &Path, session: &Session) -> String {
-    resumed(&gather(&environment(root)), session, root)
+    resumed(&gather(&environment(root)).text, session, root)
 }

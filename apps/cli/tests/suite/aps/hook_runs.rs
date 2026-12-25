@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::kit::{Handler, Lab, PLUGIN_SCHEMA, Plugin, Says, bash, conforms, escalated, ok};
+use super::kit::{
+    HOOKS_SCHEMA, Handler, Lab, PLUGIN_SCHEMA, Plugin, Says, bash, conforms, escalated, ok,
+};
 use crate::common::model::{Model, Reply, said};
 
 const EVENTS: [&str; 5] = [
@@ -367,7 +369,7 @@ fn core_9_2_handler_args_expand_the_two_placeholders_and_nothing_else() {
         "${plugin_data}",
     ];
     entry["args"] = json!(args);
-    plugin.hooks(&json!({"$schema": super::kit::HOOKS_SCHEMA, "hooks": {"SessionStart": [entry]}}));
+    plugin.hooks(&json!({"$schema": HOOKS_SCHEMA, "hooks": {"SessionStart": [entry]}}));
     ok(&lab.exec(&super::kit::answering("Done."), &[&plugin], &[], "go"));
     let start = &handler.starts()[0];
     let (root, data) = (plugin.path(), start.get("data"));
@@ -401,7 +403,7 @@ fn core_4_1_5_handler_args_are_opaque_and_passed_apart() {
         "$(touch pwned)",
     ];
     entry["args"] = json!(args);
-    plugin.hooks(&json!({"$schema": super::kit::HOOKS_SCHEMA, "hooks": {"SessionStart": [entry]}}));
+    plugin.hooks(&json!({"$schema": HOOKS_SCHEMA, "hooks": {"SessionStart": [entry]}}));
     ok(&lab.exec(&super::kit::answering("Done."), &[&plugin], &[], "go"));
     let start = &handler.starts()[0];
     assert_eq!(start.get("argc"), "5");
@@ -422,5 +424,36 @@ fn core_7_3_3_input_is_utf8() {
     assert!(
         input["prompt"].as_str().unwrap().contains(prompt),
         "{input}"
+    );
+}
+
+#[test]
+fn a_hook_that_could_not_start_is_said_once() {
+    // The bug: each call went on as if the guard had agreed, and only the log knew.
+    let lab = Lab::new();
+    let plugin = lab.plugin("probe");
+    plugin.script("hooks/guard", "#!/no/such/interpreter\n");
+    // The interpreter is not installed: `env` starts, and the hook never does.
+    plugin.script("hooks/node", "#!/usr/bin/env no-such-node\n");
+    let guards = json!([{"command": "./hooks/guard"}, {"command": "./hooks/node"}]);
+    plugin.hooks(&json!({"$schema": HOOKS_SCHEMA, "hooks": {"PreToolUse": guards}}));
+    let model = Model::start(vec![bash("true"), bash("true"), Reply::done("Done.")]);
+    let output = lab.exec(&model, &[&plugin], &["-y"], "go");
+    ok(&output);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let mut told: Vec<&str> = (stderr.lines())
+        .filter(|line| line.starts_with("llx: plugin probe"))
+        .collect();
+    // The hooks of one event run at once.
+    told.sort_unstable();
+    assert_eq!(
+        told,
+        [
+            "llx: plugin probe: its hook ./hooks/guard did not start (No such file or directory \
+             (os error 2)): llx goes on without it",
+            "llx: plugin probe: its hook ./hooks/node did not start (exited 127): llx goes on \
+             without it",
+        ],
+        "{stderr}"
     );
 }

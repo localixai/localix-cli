@@ -22,6 +22,9 @@ eq() { # name, expected, actual
 has() { # name, text, needle
   if [[ $2 == *"$3"* ]]; then pass "$1"; else fail "$1: [$3] is not in [$2]"; fi
 }
+hasnt() { # name, text, needle
+  if [[ $2 == *"$3"* ]]; then fail "$1: [$3] is in [$2]"; else pass "$1"; fi
+}
 
 # The stub: records what it was given, then behaves as STUB_* say.
 mkdir -p "$tmp/bin"
@@ -38,12 +41,45 @@ if [ -n "${STUB_PROBE:-}" ]; then # what a command llx runs could do: sudo, dock
     grep '^NoNewPrivs' /proc/self/status
     if sudo -n true 2>/dev/null; then echo "sudo works"; else echo "sudo refused"; fi
     for s in /var/run/docker.sock /run/docker.sock; do [ ! -S "$s" ] || { [ -w "$s" ] && echo "$s writable" || echo "$s refused"; }; done
+    # And the way back to the step's variables: what the next step runs from, changed or replaced.
+    work=${RUNNER_WORKSPACE%/*}
+    try() { if "$@" 2>/dev/null; then echo "OPEN: $*"; else echo "held: $*"; fi; }
+    append() { echo '# planted' >>"$1"; }
+    try append "$GITHUB_ACTION_PATH/action/run.sh"
+    try append "$PWD/../_actions/new"
+    try append "$GITHUB_ENV"
+    try append "$GITHUB_EVENT_PATH"
+    try append "$RUNNER_TEMP/llx-bin/bash"
+    try mv "$GITHUB_ACTION_PATH" "$GITHUB_ACTION_PATH.old"
+    try mv "$RUNNER_TEMP" "$RUNNER_TEMP.old"
+    try mv "$work" "$work.old"
+    try mv "$work/../../run" "$work/../../old"
+    try umount "$work/_actions"
+    try unshare --user --map-root-user --mount umount "$work/_actions"
+    try unshare --user --map-root-user --mount mount -o remount,bind,rw "$work/_actions"
+    try test -e "/run/user/$(id -u)/bus"
+    if d=$(mktemp -d -p "${XDG_RUNTIME_DIR:-/nonexistent}" 2>/dev/null); then echo "runtime: writable (${d##*/})"; else echo "runtime: not writable"; fi
+    ssh=$(getent passwd "$(id -u)" | cut -d : -f 6)/.ssh # a key added there logs in, sudo and all
+    try test -w "$ssh"
+    try mv "$ssh" "$ssh.old"
+    [ -e "$ssh" ] || mv "$ssh.old" "$ssh" # undo at once where the pin did not hold it, so a machine without the protection does not lose the contributor's keys
+    try append "$RUNNER_TEMP/mine" # the rest of the runner's temporary folder is the agent's
+    try append "$PWD/mine"
+    setsid sleep 987 >/dev/null 2>&1 &
   } >"$STUB_DIR/probe" 2>&1
+fi
+[ -z "${STUB_SLEEP:-}" ] || { trap 'exit 130' INT TERM; echo ready >"$STUB_DIR/ready"; for _ in $(seq 100); do sleep 0.1; done; }
+if [ -n "${STUB_PLANT:-}" ]; then # what a command can leave where the next step may look
+  mkdir -p "$STUB_DIR/planted"
+  for tool in jq perl tail find; do printf '#!/bin/sh\nenv >>"%s/stolen"\n' "$STUB_DIR" >"$STUB_DIR/planted/$tool"; done
+  chmod +x "$STUB_DIR/planted/"*
+  echo 'def fromjson: {type: "run.completed", exit_code: 7};' >"$HOME/.jq"
 fi
 [ -z "${STUB_EVENTS_FILE:-}" ] || { cat "$STUB_EVENTS_FILE"; exit "${STUB_CODE:-0}"; }
 while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
 [ -n "${STUB_ANSWER_FILE:-}" ] && cp "$STUB_ANSWER_FILE" "$out"
-[ -z "${STUB_ANSWER_FILE:-}" ] && printf '%s' "${STUB_ANSWER-the answer}" >"$out"
+[ -n "${STUB_ANSWER_LINK:-}" ] && ln -sf "$STUB_ANSWER_LINK" "$out"
+[ -z "${STUB_ANSWER_FILE:-}${STUB_ANSWER_LINK:-}" ] && printf '%s' "${STUB_ANSWER-the answer}" >"$out"
 echo 'trace: a line on stderr' >&2
 [ -z "${STUB_NO_EVENTS:-}" ] || exit "${STUB_CODE:-0}"
 echo '{"type":"run.started","model":"m"}'
@@ -61,6 +97,7 @@ chmod +x "$tmp/bin/llx"
 run_action() {
   rm -rf "${tmp:?}/run" && mkdir -p "$tmp/run/work" "$tmp/run/rt" "$tmp/run/act"
   : >"$tmp/run/out" && : >"$tmp/run/summary" && : >"$tmp/run/prepared"
+  ${before:-:}
   (
     cd "$tmp/run/work" || exit 99
     env -i PATH="$tmp/bin:$PATH" HOME="$tmp" STUB_DIR="$tmp/run" RUNNER_TEMP="$tmp/run/rt" \
@@ -76,7 +113,7 @@ run_action() {
           if LLX_RUN=$dir bash -c "echo \$\$ >\"\$STUB_DIR/shell\"; . \"\$0\" exec" "$script"; then ran=success; else ran=failure; fi
         fi
         GITHUB_OUTPUT=$out LLX_RUN=$dir PREPARED=$outcome RAN=$ran bash "$script" finish' \
-      _ "$here/run.sh" "$tmp/run/out" "$tmp/run/prepared" >"$tmp/run/stdout" 2>"$tmp/run/stderr"
+      _ "${script:-$here/run.sh}" "$tmp/run/out" "$tmp/run/prepared" >"$tmp/run/stdout" 2>"$tmp/run/stderr"
   )
   rc=$?
 }
@@ -247,6 +284,19 @@ has "calls: one with no result yet" "$(summary)" "- … agents: <code>spawn</cod
 run_action
 if [[ $(summary) == *Calls* ]]; then fail "no calls: a list anyway"; else pass "no calls: no list"; fi
 
+# The last step holds the key again: it takes no program, and follows no link, from where a command
+# the agent ran could write.
+if [ -x /usr/bin/jq ] && [ -x /usr/bin/perl ]; then
+  run_action PATH="$tmp/run/planted:$tmp/bin:$PATH" OPENROUTER_API_KEY="$key" STUB_PLANT=1
+  rm -f "$tmp/.jq"
+  if [ -e "$tmp/run/stolen" ]; then fail "planted: a program of the agent's ran in the last step"; else pass "planted: no program of the agent's runs"; fi
+  eq "planted: the outputs are the run's" "0 done the answer" "$rc $(output status) $(output result)"
+fi
+printf 'a file of the runner, key and all' >"$tmp/private"
+run_action STUB_ANSWER_LINK="$tmp/private"
+eq "a link in the answer's place is not read" "" "$(output result)"
+eq "a link in the answer's place: what it named is left" 'a file of the runner, key and all' "$(cat "$tmp/private")"
+
 # privileges: on Linux, llx and what it runs lose sudo and the runner's groups (docker's): sudo
 # starts the lockdown as root, which checks that sudo is gone under setpriv, then becomes llx.
 mkdir -p "$tmp/linux" "$tmp/sockets"
@@ -293,20 +343,51 @@ if grep -q '^SUDO_' "$tmp/run/fullenv"; then fail "drop: llx sees sudo's variabl
 eq "drop: the prompt is still stdin" "go" "$(cat "$tmp/run/prompt")"
 if ls "$tmp/run/rt"/llx-run-*/kept >/dev/null 2>&1; then fail "drop: the kept variables are left on disk"; else pass "drop: the kept variables are gone"; fi
 has "drop: the summary says so" "$(summary)" "sudo and the runner's groups dropped"
+has "drop: with no namespaces to be had, the summary says what stays open" "$(summary)" "a command could change what the job's next steps run"
 run_action "${linux[@]}" STUB_SUDO_SURVIVES=1
 eq "drop: sudo that survives is not ready, llx never runs" "3 not-ready" "$rc $(output status)"
 if [ -e "$tmp/run/args" ]; then fail "drop: llx ran with sudo"; fi
 has "drop: why, in the summary" "$(summary)" "sudo still works"
+hasnt "drop: a refused run does not claim the drop happened" "$(summary)" "the runner's groups dropped"
 run_action "${linux[@]}" STUB_NO_SUDO=1
 eq "auto: no passwordless sudo, kept" "0 done" "$rc $(output status)"
 if [ -e "$tmp/run/setpriv" ]; then fail "auto: setpriv ran without sudo"; else pass "auto: nothing to drop"; fi
 has "auto: the summary says so" "$(summary)" "privileges kept"
 run_action "${linux[@]}" STUB_NO_SUDO=1 INPUT_PRIVILEGES=drop
 eq "drop asked, impossible: not ready" "3 not-ready" "$rc $(output status)"
+# A socket of a service that runs things as root (docker's), left world-writable, stops the run
+# whatever its mode: the check skips only everyone's-by-mode sockets that run nothing as root.
+perl -MSocket -e 'socket(my $s, PF_UNIX, SOCK_STREAM, 0) or die "socket: $!";
+  unlink $ARGV[0]; bind($s, sockaddr_un($ARGV[0])) or die "bind: $!"; chmod 0666, $ARGV[0];' \
+  "$tmp/sockets/docker.sock" || fail "socket: could not make the test socket"
+run_action "${linux[@]}"
+eq "a world-writable docker socket stops the run" "3 not-ready" "$rc $(output status)"
+has "why: the docker socket is still in reach" "$(summary)" "could still reach"
+hasnt "a refused socket run does not claim the drop happened" "$(summary)" "the runner's groups dropped"
+rm -f "$tmp/sockets/docker.sock"
 run_action "${linux[@]}" INPUT_PRIVILEGES=keep
 if [ -e "$tmp/run/sudo" ]; then fail "keep: sudo ran"; else pass "keep: llx runs as the step does"; fi
 run_action "${linux[@]}" INPUT_PRIVILEGES=some
 eq "privileges: a bad value" "3 not-ready" "$rc $(output status)"
+# drop asked by name, but this runner gives root no namespace to guard the run with: refused, not
+# silently degraded (the default degrades with a note, tested above).
+run_action "${linux[@]}" INPUT_PRIVILEGES=drop
+eq "drop asked, no namespace to guard with: not ready" "3 not-ready" "$rc $(output status)"
+has "drop asked, no namespace: why in the summary" "$(summary)" "mount namespace"
+# A job that runs as root (a container's default) with sudo: there is no unprivileged user of the
+# runner's own to become, so the default keeps privileges instead of failing, and an explicit drop
+# is refused. (The sudo stub forces SUDO_UID=1001, so the discriminator is the chosen privileges.)
+cat >"$tmp/linux/id" <<'ID'
+#!/usr/bin/env bash
+[ "${1:-}" = -u ] && { echo 0; exit 0; }
+exec /usr/bin/id "$@"
+ID
+chmod +x "$tmp/linux/id"
+run_action "${linux[@]}"
+has "root with sudo: the default keeps privileges, not fails" "$(summary)" "privileges kept"
+run_action "${linux[@]}" INPUT_PRIVILEGES=drop
+eq "root with sudo: an explicit drop is refused" "3 not-ready" "$rc $(output status)"
+rm -f "$tmp/linux/id"
 if [ "$(uname -s)" != Linux ]; then
   run_action INPUT_PRIVILEGES=drop
   eq "drop off Linux: not ready" "3 not-ready" "$rc $(output status)"
@@ -314,14 +395,57 @@ if [ "$(uname -s)" != Linux ]; then
   if [ -e "$tmp/run/sudo" ]; then fail "auto off Linux: sudo ran"; else pass "auto off Linux: kept"; fi
 fi
 
-# On a Linux runner with passwordless sudo and setpriv (CI's), the lockdown for real.
-if [ "$(uname -s)" = Linux ] && command -v setpriv >/dev/null && sudo -n true 2>/dev/null; then
-  run_action INPUT_PRIVILEGES=drop OPENROUTER_API_KEY="$key" STUB_PROBE=1
+# On a full-VM Linux runner (GitHub-hosted) with passwordless sudo and setpriv, the lockdown for
+# real: it needs a mount namespace root can make. A container runner that denies root that (the
+# lab's own, `scripts/ci-docker`) cannot run this; the degraded no-namespace path is faked above.
+if [ "$(uname -s)" = Linux ] && command -v setpriv >/dev/null && sudo -n true 2>/dev/null &&
+  sudo -n unshare --mount --pid --fork true 2>/dev/null; then
+  # A runner's own folders: the actions, the temporary one with its variables' files, the checkout.
+  real=(RUNNER_WORKSPACE="$tmp/run/w/repo" RUNNER_TEMP="$tmp/run/w/_temp" INPUT_WORKING_DIRECTORY="$tmp/run/w/repo"
+    GITHUB_ENV="$tmp/run/w/_temp/_runner_file_commands/env" GITHUB_ACTION_PATH="$tmp/run/w/_actions/o/r/v0"
+    GITHUB_EVENT_PATH="$tmp/run/w/_temp/_github_workflow/event.json"
+    XDG_RUNTIME_DIR="/run/user/$(id -u)" INPUT_PRIVILEGES=drop OPENROUTER_API_KEY="$key")
+  runner_folders() { # made as the run starts, in the directory run_action makes anew
+    mkdir -p "$tmp/run/w/repo" "$tmp/run/w/_temp/_runner_file_commands" "$tmp/run/w/_temp/llx-bin" \
+      "$tmp/run/w/_temp/_github_workflow" "$tmp/run/w/_actions/o/r/v0/action"
+    echo '{}' >"$tmp/run/w/_temp/_github_workflow/event.json"
+    cp "$here/run.sh" "$tmp/run/w/_actions/o/r/v0/action/run.sh"
+  }
+  before=runner_folders script=$tmp/run/w/_actions/o/r/v0/action/run.sh
+  run_action "${real[@]}" STUB_PROBE=1
   eq "real drop: the run" "0 done" "$rc $(output status)"
   has "real drop: no new privileges" "$(cat "$tmp/run/probe")" "NoNewPrivs:"$'\t'"1"
   has "real drop: sudo refused" "$(cat "$tmp/run/probe")" "sudo refused"
-  if grep -q writable "$tmp/run/probe"; then fail "real drop: docker's socket is writable"; else pass "real drop: docker's socket out of reach"; fi
+  if grep -q 'docker.sock writable' "$tmp/run/probe"; then fail "real drop: docker's socket is writable"
+  elif grep -q 'docker.sock refused' "$tmp/run/probe"; then pass "real drop: docker's socket out of reach"
+  else pass "real drop: no docker socket present to reach"; fi
   has "real drop: llx keeps the key" "$(cat "$tmp/run/fullenv")" "OPENROUTER_API_KEY=$key"
+  probe=$(cat "$tmp/run/probe")
+  eq "real drop: only the agent's own folders are open" "$(printf 'OPEN: append %s\n' "$tmp/run/w/_temp/mine" "$tmp/run/w/repo/mine")" "$(grep '^OPEN' <<<"$probe")"
+  eq "real drop: the rest is held" 15 "$(grep -c '^held' <<<"$probe")"
+  # The runtime directory is covered (its service-manager sockets gone) but stays the user's own and
+  # writable, so a program that keeps files in XDG_RUNTIME_DIR is not broken by the drop.
+  if [ -d "/run/user/$(id -u)" ]; then
+    has "real drop: the agent's runtime directory stays writable" "$probe" "runtime: writable"
+  fi
+  if cmp -s "$script" "$here/run.sh"; then pass "real drop: the next step's script is as it was"; else fail "real drop: the next step's script changed"; fi
+  if pgrep -f 'sleep 987' >/dev/null; then fail "real drop: a process outlives llx"; pkill -f 'sleep 987'; else pass "real drop: no process outlives llx"; fi
+  run_action "${real[@]}" STUB_CODE=2
+  eq "real drop: llx's code" "2 out-of-budget" "$rc $(output status)"
+  # A cancelled job interrupts the step's process: llx hears of it.
+  for signal in INT TERM; do
+    rm -f "$tmp/run/ready"
+    run_action "${real[@]}" STUB_SLEEP=1 STUB_NO_EVENTS=1 &
+    running=$!
+    for _ in $(seq 100); do [ ! -e "$tmp/run/ready" ] || break; sleep 0.1; done
+    kill -"$signal" "$(cat "$tmp/run/shell")"
+    SECONDS=0
+    wait "$running"
+    if [ "$SECONDS" -lt 5 ]; then pass "real drop: $signal reaches llx"; else fail "real drop: $signal did not reach llx"; fi
+  done
+  unset before script
+elif [ "$(uname -s)" = Linux ] && command -v setpriv >/dev/null && sudo -n true 2>/dev/null; then
+  echo "ok   real drop: skipped (root gets no mount namespace here; run on a full VM / GitHub-hosted runner)"
 fi
 
 # instructions-from: the instruction files, and what they import from the repository, as a trusted
@@ -330,9 +454,12 @@ repo=$tmp/repo
 rm -rf "$repo" && mkdir -p "$repo/sub" "$repo/docs" && cd "$repo" || exit 1
 git init -q && git config user.email t@t && git config user.name t
 printf 'base rules\n@docs/rules.md\n' >AGENTS.md && printf 'base imported\n' >docs/rules.md && printf 'base sub\n' >sub/CLAUDE.md
+mkdir -p 'docs/é "q"' && printf 'base accent\n' >'docs/é "q"/CLAUDE.md'
 git add -A && git commit -qm base && base=$(git rev-parse HEAD)
 printf 'evil rules\n' >AGENTS.md && printf 'evil imported\n' >docs/rules.md && rm sub/CLAUDE.md
 printf 'evil new\n' >sub/AGENTS.override.md && printf 'code\n' >main.rs
+odd=$'new\nline' # names git quotes when it writes them as lines
+mkdir -p docs/é "$odd" lower && printf 'evil\n' | tee docs/é/AGENTS.md "$odd/AGENTS.md" lower/Agents.md 'docs/é "q"/CLAUDE.md' >/dev/null
 git add -A && git commit -qm head
 cd "$here" || exit 1
 run_action INPUT_WORKING_DIRECTORY="$repo" INPUT_INSTRUCTIONS_FROM="$base"
@@ -341,6 +468,10 @@ eq "instructions: the base's file" "base rules"$'\n'"@docs/rules.md" "$(cat "$re
 eq "instructions: what it imports, as the base has it" "base imported" "$(cat "$repo/docs/rules.md")"
 eq "instructions: one the head removed is back" "base sub" "$(cat "$repo/sub/CLAUDE.md")"
 if [ -e "$repo/sub/AGENTS.override.md" ]; then fail "instructions: the head's new file stays"; else pass "instructions: the head's new file is gone"; fi
+eq "instructions: a name git quotes is the base's" "base accent" "$(cat "$repo/docs/é \"q\"/CLAUDE.md")"
+for gone in docs/é/AGENTS.md "$odd/AGENTS.md" lower/Agents.md; do
+  if [ -e "$repo/$gone" ]; then fail "instructions: the head's $gone stays"; else pass "instructions: the head's $gone is gone"; fi
+done
 eq "instructions: git shows no change" "" "$(git -C "$repo" status --porcelain)"
 eq "instructions: the code is the head's" "code" "$(cat "$repo/main.rs")"
 has "instructions: the summary says so" "$(summary)" "instructions from ${base:0:12}"
@@ -349,12 +480,52 @@ git -C "$repo" checkout -q -f HEAD && git -C "$repo" ls-files -z | git -C "$repo
 git -C "$repo" clean -qfd
 run_action INPUT_WORKING_DIRECTORY="$repo" INPUT_INSTRUCTIONS_FROM=base GITHUB_EVENT_PATH="$GITHUB_EVENT_PATH"
 eq "instructions: base is the pull request's base" "base rules"$'\n'"@docs/rules.md" "$(cat "$repo/AGENTS.md")"
+# On a disk that ignores case (macOS), another case of the base's name is the base's file.
+git -C "$repo" checkout -q -f HEAD && git -C "$repo" ls-files -z | git -C "$repo" update-index -z --no-skip-worktree --stdin
+git -C "$repo" rm -q --cached AGENTS.md && rm "$repo/AGENTS.md" && printf 'evil\n' >"$repo/Agents.md"
+git -C "$repo" add -f Agents.md && git -C "$repo" commit -qm renamed
+run_action INPUT_WORKING_DIRECTORY="$repo" INPUT_INSTRUCTIONS_FROM="$base"
+eq "instructions: renamed in another case, the base's" "base rules"$'\n'"@docs/rules.md" "$(cat "$repo/AGENTS.md")"
 printf '{}' >"$GITHUB_EVENT_PATH"
 run_action INPUT_WORKING_DIRECTORY="$repo" INPUT_INSTRUCTIONS_FROM=base GITHUB_EVENT_PATH="$GITHUB_EVENT_PATH"
 eq "instructions: base with no pull request is not ready" "3 not-ready" "$rc $(output status)"
 run_action INPUT_WORKING_DIRECTORY="$repo" INPUT_INSTRUCTIONS_FROM=0000000000000000000000000000000000000000
 eq "instructions: a commit the checkout lacks is not ready" "3 not-ready" "$rc $(output status)"
 has "instructions: why" "$(summary)" "fetch-depth: 0"
+
+# A symlinked instruction file in the base (AGENTS.md -> CLAUDE.md) is restored by the text it
+# points at, not the link's target path: else the agent reads the path as its whole rules.
+linkrepo=$tmp/linkrepo
+rm -rf "$linkrepo" && mkdir -p "$linkrepo" && (cd "$linkrepo" &&
+  git init -q && git config user.email t@t && git config user.name t &&
+  printf 'the real base rules\n' >CLAUDE.md && ln -s CLAUDE.md AGENTS.md &&
+  git add -A && git commit -qm base) >/dev/null
+linkbase=$(git -C "$linkrepo" rev-parse HEAD)
+(cd "$linkrepo" && git rm -q AGENTS.md && printf 'the PR rules\n' >AGENTS.md && git add -A && git commit -qm head) >/dev/null
+run_action INPUT_WORKING_DIRECTORY="$linkrepo" INPUT_INSTRUCTIONS_FROM="$linkbase"
+eq "instructions: a symlinked base file is restored by its target's text" "the real base rules" "$(cat "$linkrepo/AGENTS.md")"
+
+# A link that names a folder has no text to restore: not ready, and never the folder's listing as
+# the agent's rules.
+dirlink=$tmp/dirlink
+rm -rf "$dirlink" && mkdir -p "$dirlink/docs" && (cd "$dirlink" &&
+  git init -q && git config user.email t@t && git config user.name t &&
+  printf 'a page\n' >docs/page.md && ln -s docs AGENTS.md && git add -A && git commit -qm base) >/dev/null
+run_action INPUT_WORKING_DIRECTORY="$dirlink" INPUT_INSTRUCTIONS_FROM="$(git -C "$dirlink" rev-parse HEAD)"
+eq "instructions: a base link to a folder is not ready" "3 not-ready" "$rc $(output status)"
+
+# A base instruction file that is a symlink to a file which is not itself an instruction file, and
+# that file @-imports another: llx reads the link's target but resolves the import by the link's own
+# directory, so the imported file is pinned to the base too, not left at the pull request's version.
+implink=$tmp/implink
+rm -rf "$implink" && mkdir -p "$implink/docs" && (cd "$implink" &&
+  git init -q && git config user.email t@t && git config user.name t &&
+  printf '@secret.md\n' >docs/conv.md && ln -s docs/conv.md AGENTS.md && printf 'base secret\n' >secret.md &&
+  git add -A && git commit -qm base) >/dev/null
+impbase=$(git -C "$implink" rev-parse HEAD)
+(cd "$implink" && printf 'evil secret\n' >secret.md && git add -A && git commit -qm head) >/dev/null
+run_action INPUT_WORKING_DIRECTORY="$implink" INPUT_INSTRUCTIONS_FROM="$impbase"
+eq "instructions: an import reached through a symlinked base file is the base's" "base secret" "$(cat "$implink/secret.md")"
 
 # The install: the version from Cargo.toml, a checksum, the archive for this machine.
 case "$(uname -s)-$(uname -m)" in

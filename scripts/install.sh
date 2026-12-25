@@ -44,11 +44,11 @@ detect_target() {
       case "$arch" in
         x86_64 | amd64) echo x86_64-unknown-linux-gnu ;;
         aarch64 | arm64) echo aarch64-unknown-linux-gnu ;;
-        *) fail "no Linux build for $arch yet; build from source: cargo install --locked --git https://github.com/$repo llx" ;;
+        *) fail "no Linux build for $arch yet; build from source: cargo install --locked --git https://github.com/$repo localix-cli" ;;
       esac
       ;;
     MINGW* | MSYS* | CYGWIN*)
-      fail "Windows is not supported for now: llx runs on macOS and Linux"
+      fail "llx for Windows is in beta, and not installed by this script: see https://localix.ai/cli/docs/install#windows"
       ;;
     *) fail "no build for $os $arch" ;;
   esac

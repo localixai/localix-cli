@@ -78,8 +78,8 @@ impl Chat for ChatModel {
     }
 }
 
-/// The completion in a reply: its text, its calls, the reasoning that goes back with it, and the
-/// usage.
+/// The completion in a reply: its text or its refusal, its calls, the reasoning that goes back with
+/// it, and the usage.
 fn read(value: &Value, model: &str, millis: u64) -> Result<Completion, ChatError> {
     let message = value
         .pointer("/choices/0/message")
@@ -115,6 +115,9 @@ fn read(value: &Value, model: &str, millis: u64) -> Result<Completion, ChatError
         calls,
         carried: crate::carry::carried(message, model).into_iter().collect(),
         thought: readable(message),
+        // Blank, it declines nothing: the words beside it are an answer.
+        refusal: (message["refusal"].as_str().map(str::to_string))
+            .filter(|why| !why.trim().is_empty()),
         usage: crate::usage::read(value, model, millis),
         // `length`: the host's output limit stopped it, a call's arguments maybe midway.
         ending: match finish {

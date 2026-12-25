@@ -64,3 +64,23 @@ fn the_helps_columns_stay_apart() {
     }
     assert!(HELP.contains("\n\nKeys\n"), "a blank row between the lists");
 }
+
+#[test]
+fn a_message_that_begins_with_a_path_is_a_task() {
+    // The bug: a file dropped at the prompt's start is sent as its path, and was refused as an
+    // unknown command.
+    for text in [
+        "/Users/me/notes.md summarise this",
+        "/var/log/x.log\nwhy does it fail?",
+        "/api/users answers 500",
+        "/usr/local",
+    ] {
+        assert_eq!(entry(text), Some(Entry::Task(text.into())), "{text:?}");
+    }
+    // One name is a command's, known or not; a path after it is its own.
+    assert_eq!(entry("/hosts"), Some(Entry::Unknown("hosts".into())));
+    assert_eq!(
+        entry("/review /etc/hosts"),
+        Some(Entry::Unknown("review /etc/hosts".into()))
+    );
+}

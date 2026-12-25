@@ -7,11 +7,13 @@ use std::io::{self, BufRead, BufReader, Seek, Write};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
+use session::Sessions;
 
 use super::rpc::{Error, Result};
 use super::transport::Pipe;
 use super::wire::Version;
 use crate::clock::stamp;
+use crate::commands::sessions::called;
 
 const EXTENSION: &str = "acp";
 
@@ -124,7 +126,11 @@ pub(super) fn cwd(dir: &Path, id: &str) -> Result<PathBuf> {
     header(&mut BufReader::new(file)).map_err(Error::internal)
 }
 
-pub(super) fn list(dir: &Path, filter: Option<&Path>) -> Result {
+/// The sessions of `store` a client has prompted, newest first, those in `filter` alone when it
+/// is given. One never prompted (a client that only asked for the models opens it) is left out,
+/// and still opens by its id.
+pub(super) fn list(store: &Sessions, filter: Option<&Path>) -> Result {
+    let dir = &store.dir;
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(json!({"sessions":[]})),
@@ -138,13 +144,23 @@ pub(super) fn list(dir: &Path, filter: Option<&Path>) -> Result {
             if path.extension()? != EXTENSION {
                 return None;
             }
-            let cwd = cwd(dir, id).ok()?;
+            let mut journal = BufReader::new(File::open(&path).ok()?);
+            let cwd = header(&mut journal).ok()?;
             if filter.is_some_and(|filter| filter != cwd) {
+                return None;
+            }
+            if journal.fill_buf().ok()?.is_empty() {
                 return None;
             }
             let file = entry.metadata().ok()?;
             let updated = file.modified().ok()?;
-            let session = json!({"sessionId":id,"cwd":cwd,"updatedAt":stamp(updated)});
+            let mut session = json!({"sessionId":id,"cwd":cwd,"updatedAt":stamp(updated)});
+            let named = store
+                .named(id)
+                .map(|named| called(&named.title, &named.goal));
+            if let Some(title) = named.ok().filter(|title| !title.is_empty()) {
+                session["title"] = json!(title);
+            }
             Some((std::cmp::Reverse(updated), session))
         })
         .collect();

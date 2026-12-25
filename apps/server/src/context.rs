@@ -1,9 +1,9 @@
-//! What the agent knows of where it runs before its first call: the working directory, the
-//! system, the runtimes its shell has, the date, the mode it works in, the repository's state,
-//! the forms its answer is drawn with where an interface draws it, and the instructions it
-//! follows (see [`crate::instructions`]); for a resumed session, what it did before. Only the
-//! repository's state (`repository.rs`) changes between sessions; nothing in it changes during
-//! one, so the prompt cache keeps it.
+//! What the agent knows of where it runs before its first call. First what lasts from session to
+//! session, so each reads it from the prompt cache (C4): the forms its answer is drawn with where
+//! an interface draws it, the instructions it follows (see [`crate::instructions`]) and the
+//! plugins' skills. Then what is this session's: the working directory, the system, the runtimes
+//! its shell has, the date, the mode it works in, the repository's state (`repository.rs`); for a
+//! resumed session, what it did before. Nothing in it changes during a session.
 
 use std::path::{Path, PathBuf};
 
@@ -66,41 +66,38 @@ pub(crate) enum Answer {
     Plain,
 }
 
-/// The context as it was gathered.
+/// The context as it was gathered: `agent::context::Context`, owned.
 pub(crate) struct Gathered {
-    pub text: String,
+    pub lasting: String,
+    pub now: String,
     /// What the project's instructions asked for and did not get, as the person is told it.
     pub left_out: Option<String>,
 }
 
-/// The whole context: the environment, the answer's forms and the project's instructions.
+/// The whole context: the answer's forms, the instructions and the skills; the environment and
+/// the repository's state.
 pub(crate) fn gather(environment: &Environment) -> Gathered {
-    let mut parts = vec![describe(environment)];
-    if !environment.repository.is_empty() {
-        parts.push(environment.repository.to_string());
-    }
-    match environment.answer {
-        Answer::Drawn(sections) => parts.push(format!(
+    let forms = match environment.answer {
+        Answer::Drawn(sections) => format!(
             "<answer_format>\n{}\n</answer_format>",
             crate::components::prompt(sections)
-        )),
-        Answer::Plain => {}
-    }
+        ),
+        Answer::Plain => String::new(),
+    };
     let (instructions, left_out) = instructions(environment.root, environment.private);
-    if !instructions.is_empty() {
-        parts.push(instructions);
-    }
-    if !environment.skills.is_empty() {
-        parts.push(environment.skills.to_string());
-    }
+    let joined = |parts: &[&str]| {
+        let said = parts.iter().filter(|part| !part.is_empty());
+        said.copied().collect::<Vec<_>>().join("\n\n")
+    };
     Gathered {
-        text: parts.join("\n\n"),
+        lasting: joined(&[&forms, &instructions, environment.skills]),
+        now: joined(&[&describe(environment), environment.repository]),
         left_out,
     }
 }
 
-/// The context `fresh` going on from `session`, with what it did before: a resumed run, or a
-/// saved session opened in a lane of its own.
+/// What is a session's own in the context, `fresh`, going on from `session` with what it did
+/// before: a resumed run, or a saved session opened in a lane of its own.
 pub(crate) fn resumed(fresh: &str, session: &Session, root: &Path) -> String {
     match session.turns.is_empty() {
         true => fresh.to_string(),

@@ -36,7 +36,7 @@ pub(crate) struct Kit<'a> {
     /// Whether the task was stopped.
     pub stopped: &'a (dyn Fn() -> bool + Sync),
     /// The context with no earlier session: a fresh agent knows nothing of the parent's history.
-    pub context: &'a str,
+    pub context: agent::context::Context<'a>,
     pub max_turns: usize,
     /// The model's context window, set at each task (the model can change between them).
     pub window: &'a AtomicU64,
@@ -100,10 +100,10 @@ impl<'a> Tools<'a> {
         &self.bash
     }
 
-    /// Run `command`, which the model named in another call, as `bash` would for it: its gate and its
-    /// sandbox, the hooks around it (G5); what the model reads of it. It runs to its end (B9).
-    pub(crate) fn own(&self, hooks: Option<&dyn Hooks>, command: &str) -> String {
-        let call = own_call(command, LONGEST_MS);
+    /// Run `command`, which the model named in another call, as `bash` would for it, for `limit` ms at
+    /// most: its gate and its sandbox, the hooks around it (G5); what the model reads of it.
+    pub(crate) fn own(&self, hooks: Option<&dyn Hooks>, command: &str, limit: u64) -> String {
+        let call = own_call(command, limit);
         match self.hooked(hooks, &call) {
             Ok(output) => output.report,
             Err(error) => error.to_string(),

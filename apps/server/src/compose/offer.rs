@@ -49,8 +49,9 @@ impl<'a> Offers<'a> {
         }
     }
 
-    /// `work` done with the lane's `own` tools and the `rest` of the main agent's, in their order:
-    /// `mcp` and `ask` between them, `ask` where someone answers.
+    /// `work` done with the lane's `own` tools and the `rest` of the main agent's, which every session
+    /// has, in their order; then `ask`, where someone answers, and `mcp`, which each server makes
+    /// another: every session reads the prompt up to them from one cache (C4).
     pub(super) fn with<T>(
         &self,
         [own, rest]: [&[&dyn Tool]; 2],
@@ -79,14 +80,9 @@ impl<'a> Offers<'a> {
             Mcp::new(servers, lane.tools.shell(), &calls, llx, &asking)
         });
         let ask = base.shared.asks.then_some(base.ask as &dyn Tool);
-        let without: Vec<&dyn Tool> = own
-            .iter()
-            .copied()
-            .chain(ask)
-            .chain(rest.iter().copied())
-            .collect();
+        let without: Vec<&dyn Tool> = (own.iter().chain(rest).copied()).chain(ask).collect();
         let mut with = without.clone();
-        with.splice(own.len()..own.len(), mcp.iter().map(|mcp| mcp as &dyn Tool));
+        with.extend(mcp.iter().map(|mcp| mcp as &dyn Tool));
         work(Offer {
             mcp: mcp.as_ref(),
             with: &with,

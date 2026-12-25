@@ -1,5 +1,6 @@
-//! The prompt cache's key, for an API that routes requests by one (OpenAI's `prompt_cache_key`):
-//! a hash of what a session's requests all start with, so they go to where that start is cached.
+//! The prompt cache's name, for a host that keeps or routes its cache by one (OpenAI's
+//! `prompt_cache_key`, OpenRouter's `session_id`): a hash of the rules, which every session opens
+//! with, so each goes to where what they share is cached (C4).
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 

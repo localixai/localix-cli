@@ -207,8 +207,17 @@ llx reads instruction files, so a repository that already has them works as it i
 - the project's: in each directory from the git repository's root down to the workspace, the first of `AGENTS.override.md`, `AGENTS.md` and `CLAUDE.md`, root first, so a deeper file wins over a shallower one;
 - a directory below the workspace: its file is not in the context; the prompt tells the agent to read it before working there.
 
-A line that is only `@path` brings that file in (relative to the file, or `~/…`), three levels deep, each file once, as in CLAUDE.md. A project's file brings in nothing outside the repository, links followed; the session says what was left out (in an editor, llx's log does). Your own `~/.llx/AGENTS.md` brings in what it names. The task you give wins over every file. Each file is capped at 16 KiB, and the project's files at 32 KiB together, with a note when something was cut. They reach the agent in a context block with the environment: the workspace, the OS, the date and the mode.
+A line that is only `@path` brings that file in (relative to the file, or `~/…`), three levels deep, each file once, as in CLAUDE.md. A project's file brings in nothing outside the repository, links followed; the session says what was left out (in an editor, llx's log does). Your own `~/.llx/AGENTS.md` brings in what it names. The task you give wins over every file. Each file is capped at 16 KiB, and the project's files at 32 KiB together, with a note when something was cut. They reach the agent in the context, before its first task.
 
 ### The prompt cache
 
-The context is built so the prompt cache keeps working. It is a message of its own after the system prompt, the same for every task and session in a workspace on a day (the date has no time), and it is marked for the cache, so a new session reads it from there. Files are read once per session; a subdirectory's file comes in as the result of the call that reads it; a mode change is a note appended later; a picture you attach stays. Nothing earlier in the conversation is rewritten turn by turn.
+A provider reads the start of a prompt it has seen before from its cache, at a fraction of the price, up to where the prompt changes. So llx puts what lasts first, and each session goes on from the cache of the one before it:
+
+1. the system prompt and the tools, the same in every session, those only some have (`ask`, `mcp`) last;
+2. the instructions and your plugins' skills, the same in every session of a workspace;
+3. what is this session's own, a short message: the workspace, the OS, the date, the mode, and the repository's state;
+4. the task.
+
+A second session of a workspace, after a commit and with another task, read 97 % of its first request from the cache on DeepSeek V4.1 Flash and Claude Haiku 5.5, and as much on gpt-6.1-terra and gpt-6-luna in 21 sessions of 24 (2026-12-25). The cache is the provider's: it lasts minutes to hours, and now and then a request misses it. OpenRouter and OpenAI are given one name for all of llx's sessions, a hash of its system prompt, as they keep apart the cache of requests with other names.
+
+Within a session nothing earlier in the conversation is rewritten turn by turn. Files are read once per session; a subdirectory's file comes in as the result of the call that reads it; a mode change is a note appended later; a picture you attach stays. `/usage` and `llx spend` say what share was read from the cache.

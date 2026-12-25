@@ -7,7 +7,7 @@ use super::asked::Part;
 /// there for a part of a split.
 pub(super) fn brief(name: &str, forked: bool, part: Option<&Part>) -> String {
     match (part, forked) {
-        (Some(_), true) => part_brief(name),
+        (Some(part), true) => part_brief(name, &part.beside),
         (None, true) => fork_brief(name),
         (_, false) => fresh_brief(name),
     }
@@ -37,13 +37,14 @@ fn fork_brief(name: &str) -> String {
     )
 }
 
-/// What the one that does a part of a split is told: the split is the last thing the conversation
-/// above it did, so it knows what the others do.
-fn part_brief(name: &str) -> String {
+/// What the one that does a part of a split is told, the others doing the parts `beside` it: the
+/// conversation above it does not hold the split.
+fn part_brief(name: &str, beside: &[String]) -> String {
+    let beside = beside.join("`, `");
     format!(
-        "You are `{name}`, a copy of this conversation that does one part of the split above; other \
-         copies do the other parts at the same time. What your files hold and your check says is \
-         given below: read nothing more unless you must. Begin with one line on what you change \
+        "You are `{name}`, a copy of this conversation that does one part of its work, told below; \
+         other copies do the parts `{beside}` at the same time. What your files hold and your check \
+         says is given below: read nothing more unless you must. Begin with one line on what you change \
          and why, then make the whole change in the same reply. Your check is run for you after \
          each change, so do not run it yourself: once it passes you are done, and nothing more is \
          asked of you; without one, answer in a line or two when you are done. Change the files of \

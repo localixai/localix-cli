@@ -13,7 +13,12 @@ export type Spent = {
 /** Dollars a token, as the host asks them. */
 export type Price = { input: number; cached: number; output: number };
 
-export type Through = { key: string; model: string; host: string; effort: string };
+export type Through = {
+  key: string; model: string; host: string; effort: string;
+  /** Given each call once it has ended: whose, when, what was sent, and the host's count of it. */
+  each?: (call: Call) => void;
+};
+export type Call = Pick<Spent, "input" | "cached" | "output"> & { run: string; began: number; ended: number; status: number; body: any };
 
 const UPSTREAM = "https://openrouter.ai/api/v1";
 const none = (): Spent => ({ requests: 0, refused: 0, input: 0, cached: 0, output: 0, first_input: 0, model_ms: 0 });
@@ -79,16 +84,16 @@ export function meter(o: Through) {
       const asked = await request.json();
       // An estimate, as OpenRouter counts nothing ahead: four characters a token.
       if (path === "messages/count_tokens") return Response.json({ input_tokens: Math.round(JSON.stringify(asked).length / 4) });
-      const s = of(run), t0 = performance.now();
+      const s = of(run), t0 = performance.now(), body = same(path, asked, o), began = Date.now();
       const answer = await fetch(`${UPSTREAM}/${path}`, {
-        method: "POST", headers: { authorization: `Bearer ${o.key}`, "content-type": "application/json" },
-        body: JSON.stringify(same(path, asked, o)),
+        method: "POST", headers: { authorization: `Bearer ${o.key}`, "content-type": "application/json" }, body: JSON.stringify(body),
       });
       const [theirs, ours] = answer.body!.tee();
       void new Response(ours).text().catch(() => "").then((text) => {
         s.model_ms += performance.now() - t0;
+        const c = counted(answer.ok ? events(text) : []);
+        o.each?.({ run, began, ended: Date.now(), status: answer.status, ...c, body });
         if (!answer.ok) return void s.refused++;
-        const c = counted(events(text));
         if (!s.requests++) s.first_input = c.input;
         s.input += c.input;
         s.cached += c.cached;

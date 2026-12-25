@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **A new session starts from the cache of the one before it.** A provider reads the start of a
+  prompt it has seen from its cache, up to the first thing that changed. In llx that came early:
+  each session gave OpenRouter and OpenAI a cache name of its own, and the date and the repository's
+  state stood before your instructions. Now the rules, the tools and your instructions come first,
+  and what belongs to one session comes last, right before the task. In a workspace with this
+  repository's AGENTS.md a second session, after a commit and with another task, reads 97 % of its
+  first request from the cache on DeepSeek V4.1 Flash, where it read none, and 98 % on Claude Haiku
+  5.5, where it read 46 %. On gpt-6.1-terra it is 98 % in 11 sessions of 12, where it was 32 %
+  ([The prompt cache](docs/usage.md#the-prompt-cache)).
+- **Independent pieces done at the same time cost little more than one after another**: 1.1 to 1.25
+  times as much on DeepSeek V4.1 Flash, where it was up to 1.7. A model that had not seen which
+  tests fail named a part for every module, and the parts with nothing to mend read their files to
+  say so. Now llx runs the parts' checks first. Where some fail and others pass, it asks, in one
+  question, which of the passing ones need something a check cannot see, and begins only those
+  beside the failing ones. A part is also given less to read: the start and the failing places of a
+  long test instead of all of it, and once what its check repeats for every test
+  ([Tools](docs/tools.md#split)).
+- A part of a split that wrote an endless loop hears of it in a minute. Its check was waited for up
+  to ten.
+
 ## 0.15.0
 
 - **Independent pieces of a job are done at the same time.** A model writes one word after another,

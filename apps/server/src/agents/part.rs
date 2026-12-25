@@ -6,28 +6,30 @@
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use tools::shell::exit_code;
 use tools::workspace::{Stamp, Workspace};
 
 use super::asked::Part;
 use super::kit::LONGEST_MS;
+use super::{failing, report};
 use crate::sync::lock;
 
 /// How long a part waits for its check before it begins, in ms: what a turn that ran it instead would
 /// cost. One that takes longer (a build, others waiting for the same lock) is run once there is
 /// something to check.
-const PATIENCE_MS: u64 = 2_000;
+pub(super) const PATIENCE_MS: u64 = 2_000;
+/// How long a check that answered at once is waited for later, in ms: one that goes on and on then is
+/// caught in what was written, and its part has to know. Room for what it did not come to before.
+const STUCK_MS: u64 = 60_000;
 /// Files a part is given whole: the rest are named, for it to read what it needs of them.
 const MOST_FILES: usize = 12;
 /// Lines the conversation has read that are worth leaving out of a file.
 const WORTH: usize = 20;
-/// Characters of a file other parts name too that each is still given: past them, every part would
-/// pay for the whole of what it needs a page of.
+/// Characters of a file other parts name too, or of a test, that a part is still given whole: past
+/// them, it would pay for all of what it needs a page of.
 const SHORT: usize = 8_000;
-/// Characters of a check's report a part is told, two thirds of them its end, where the failures are
-/// counted: a check of what is not written yet fails at every step, and says little by it.
-const MOST_TOLD: usize = 12_000;
 /// How the report of a command ended at its limit begins.
 const TIMED_OUT: &str = "Timed out";
 
@@ -47,6 +49,8 @@ pub(super) struct Own<'a> {
     above: String,
     workspace: &'a Workspace,
     does: Does<'a>,
+    /// How long its check is waited for once there is something to check, in ms.
+    limit: AtomicU64,
     stands: Mutex<Stands>,
 }
 
@@ -55,6 +59,16 @@ pub(super) struct Own<'a> {
 struct Seen {
     files: Vec<Option<Stamp>>,
     patches: usize,
+}
+
+/// What of a file is for the part.
+#[derive(Clone, Copy, PartialEq)]
+enum Shows<'a> {
+    Whole,
+    /// Its name alone when it is long: other parts name it too.
+    Short,
+    /// Of a long one the places its check failed at, as this report of it names them.
+    Failing(&'a str),
 }
 
 /// Where a part stands by its check, and the work its check last looked at.
@@ -78,6 +92,7 @@ enum Stands {
 impl<'a> Own<'a> {
     pub(super) fn new(part: Part, above: String, workspace: &'a Workspace, does: Does<'a>) -> Self {
         Self {
+            limit: AtomicU64::new(limit(part.first.as_deref())),
             part,
             above,
             workspace,
@@ -127,12 +142,26 @@ impl<'a> Own<'a> {
     }
 
     fn begin(&self) -> (Stands, Option<String>) {
+        let seen = self.seen();
+        let first = self.part.check.as_ref().map(|check| {
+            let known = self.part.first.clone();
+            known.unwrap_or_else(|| (self.does.run)(check, PATIENCE_MS))
+        });
+        self.limit.store(limit(first.as_deref()), Ordering::SeqCst);
+        // What a check that failed says tells which lines of its test a part needs.
+        let fails = first
+            .as_deref()
+            .filter(|report| exit_code(report).is_some_and(|code| code != 0));
         let mut files = String::new();
         for path in &self.part.common {
-            self.file(path, SHORT, &mut files);
+            self.file(path, Shows::Short, &mut files);
         }
         for path in self.part.files.iter().take(MOST_FILES) {
-            self.file(path, usize::MAX, &mut files);
+            let shows = match fails.filter(|_| self.part.runs(path)) {
+                Some(report) => Shows::Failing(report),
+                None => Shows::Whole,
+            };
+            self.file(path, shows, &mut files);
         }
         if let Some(rest) = self.part.files.get(MOST_FILES..).filter(|r| !r.is_empty()) {
             let _ = writeln!(files, "=== read what you need of: {}", rest.join(", "));
@@ -142,9 +171,7 @@ impl<'a> Own<'a> {
             said.push(crate::arrivals::given("files", files.trim_end()));
         }
         let mut stands = Stands::Unchecked;
-        if let Some(check) = &self.part.check {
-            let seen = self.seen();
-            let report = (self.does.run)(check, PATIENCE_MS);
+        if let Some((check, report)) = self.part.check.as_ref().zip(first) {
             let (now, tells) = match exit_code(&report) {
                 Some(0) => (
                     Stands::Unchecked,
@@ -157,7 +184,7 @@ impl<'a> Own<'a> {
                     Stands::Fails(seen),
                     format!(
                         "Your check (`{check}`), as things are:\n{}",
-                        output(&report)
+                        self.told(&report)
                     ),
                 ),
                 None if report.starts_with(TIMED_OUT) => (
@@ -169,7 +196,10 @@ impl<'a> Own<'a> {
                 // Refused, or killed: the model reads why.
                 None => (
                     Stands::Unchecked,
-                    format!("Your check (`{check}`) did not run:\n{}", output(&report)),
+                    format!(
+                        "Your check (`{check}`) did not run:\n{}",
+                        self.told(&report)
+                    ),
                 ),
             };
             stands = now;
@@ -183,7 +213,7 @@ impl<'a> Own<'a> {
         let Some(check) = &self.part.check else {
             return (Stands::Unchecked, None);
         };
-        let report = (self.does.run)(check, LONGEST_MS);
+        let report = (self.does.run)(check, self.limit.load(Ordering::SeqCst));
         match (exit_code(&report), before) {
             (Some(0), Stands::Fails(_) | Stands::Proven(_)) => (Stands::Proven(now), None),
             (Some(0), _) => {
@@ -195,10 +225,15 @@ impl<'a> Own<'a> {
                 (Stands::Passes(now), Some(said))
             }
             (Some(_) | None, _) => {
-                let said = format!("Your check (`{check}`) after that:\n{}", output(&report));
+                let said = format!("Your check (`{check}`) after that:\n{}", self.told(&report));
                 (Stands::Fails(now), Some(said))
             }
         }
+    }
+
+    /// What its check said, `report`, as the part reads it.
+    fn told(&self, report: &str) -> String {
+        report::told(report, self.workspace.root())
     }
 
     fn seen(&self) -> Seen {
@@ -209,13 +244,11 @@ impl<'a> Own<'a> {
         }
     }
 
-    /// Say the file at `path` as it is now, but for what the conversation has read of it; its name
-    /// alone when that is more than `most` characters.
-    fn file(&self, path: &str, most: usize, said: &mut String) {
+    /// Say the file at `path` as it is now, but for what the conversation has read of it, and what of
+    /// a long one is not for the part (`shows`).
+    fn file(&self, path: &str, shows: Shows, said: &mut String) {
         let report = (self.does.run)(&format!("cat -- {}", word(path)), LONGEST_MS);
-        // Nothing follows `Output:` when nothing was printed.
-        let text = (report.split_once("\nOutput:")).map_or(report.as_str(), |(_, text)| text);
-        let text = text.strip_prefix('\n').unwrap_or(text);
+        let text = printed(&report);
         if exit_code(&report) != Some(0) {
             let _ = writeln!(said, "=== {path}: {}", text.trim());
             return;
@@ -226,14 +259,28 @@ impl<'a> Own<'a> {
         }
         let lines: Vec<&str> = text.lines().collect();
         let new = unread(&lines, &self.above);
+        let long = lines.len();
+        let failing = match shows {
+            Shows::Failing(report) if text.len() > SHORT => failing::shown(report, path, long),
+            Shows::Failing(_) | Shows::Short | Shows::Whole => None,
+        };
         let _ = if new.is_empty() {
             writeln!(said, "=== {path}: as it is above")
-        } else if text.len() > most {
-            let long = lines.len();
+        } else if shows == Shows::Short && text.len() > SHORT {
             writeln!(
                 said,
                 "=== {path}, {long} lines: read the ones you need, if any"
             )
+        } else if let Some(ranges) = failing {
+            let _ = writeln!(
+                said,
+                "=== {path}, {long} lines: its start, and where your check failed"
+            );
+            ranges.into_iter().try_for_each(|range| {
+                let (from, to) = (range.start + 1, range.end);
+                let shown = lines.get(range).unwrap_or_default().join("\n");
+                writeln!(said, "[lines {from} to {to}]\n{shown}")
+            })
         } else if new.len() == lines.len() {
             writeln!(said, "=== {path}\n{}", lines.join("\n"))
         } else {
@@ -247,38 +294,19 @@ impl<'a> Own<'a> {
     }
 }
 
-/// A check's `report` as the part reads it: data (C5), its start and its end when it is long.
-pub(super) fn output(report: &str) -> String {
-    crate::arrivals::given("check", &short(report))
+/// How long a check is waited for once there is something to check, in ms, by what it said `first`.
+pub(super) fn limit(first: Option<&str>) -> u64 {
+    match first.and_then(exit_code) {
+        Some(_) => STUCK_MS,
+        None => LONGEST_MS,
+    }
 }
 
-/// `report` whole, or its first and its last lines when it is long.
-fn short(report: &str) -> String {
-    if report.len() <= MOST_TOLD {
-        return report.to_string();
-    }
-    let lines: Vec<&str> = report.lines().collect();
-    // How many of `lines`, taken in their order, come to `most` characters.
-    let within = |lines: &mut dyn Iterator<Item = &&str>, most: usize| {
-        let mut left = most;
-        lines
-            .take_while(|line| {
-                let fits = line.len() < left;
-                left = left.saturating_sub(line.len() + 1);
-                fits
-            })
-            .count()
-    };
-    let start = within(&mut lines.iter(), MOST_TOLD / 3);
-    let end = lines.len() - within(&mut lines.iter().rev(), MOST_TOLD * 2 / 3);
-    let (first, last) = (lines.get(..start), lines.get(end..));
-    let (first, last) = (first.unwrap_or_default(), last.unwrap_or_default());
-    let cut = end.saturating_sub(start);
-    format!(
-        "{}\n[{cut} lines left out]\n{}",
-        first.join("\n"),
-        last.join("\n")
-    )
+/// What a command printed, of what the model reads of it.
+fn printed(report: &str) -> &str {
+    // Nothing follows `Output:` when nothing was printed.
+    let text = (report.split_once("\nOutput:")).map_or(report, |(_, text)| text);
+    text.strip_prefix('\n').unwrap_or(text)
 }
 
 /// `path` as a word of a command: quoted when the shell would read anything in it.

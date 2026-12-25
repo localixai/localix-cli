@@ -11,6 +11,8 @@ mod acp;
 #[cfg(unix)]
 mod advice;
 #[cfg(unix)]
+mod alike;
+#[cfg(unix)]
 mod aps;
 #[cfg(unix)]
 mod decide;

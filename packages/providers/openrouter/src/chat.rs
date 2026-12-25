@@ -166,9 +166,9 @@ fn body(host: Wire, selection: &Selection, request: &Request, switch: Switch) ->
                 body["reasoning"] = level::reasoning(selection.effort());
             }
             body["usage"] = json!({"include": true});
-            // One session a conversation: OpenRouter's logs show its requests together, and it
-            // routes them to the host that holds its cache.
-            body["session_id"] = json!(session(request.conversation));
+            // It routes the requests of a session to one host, and has that host keep their cache
+            // apart from the other sessions': all of llx's are one to it (C4).
+            body["session_id"] = json!(name(request));
         }
         Wire::OpenAi | Wire::Plain | Wire::Local => {
             if levels {
@@ -184,10 +184,9 @@ fn body(host: Wire, selection: &Selection, request: &Request, switch: Switch) ->
     if host != Wire::OpenRouter {
         body["stream_options"] = json!({"include_usage": true});
     }
-    // OpenAI routes by the key: one per conversation sends its requests to where its own start
-    // is cached, instead of every session to one machine.
+    // OpenAI keeps the cache apart by the key.
     if host == Wire::OpenAi {
-        body["prompt_cache_key"] = json!(session(request.conversation));
+        body["prompt_cache_key"] = json!(name(request));
     }
     if !request.tools.is_empty() {
         body["tools"] = request.tools.iter().map(function).collect();
@@ -209,11 +208,9 @@ fn body(host: Wire, selection: &Selection, request: &Request, switch: Switch) ->
     body
 }
 
-/// The session a conversation is: its first words (the session's context and first goal, or an
-/// agent's brief), the same at every later request of it, a follow-up's too. OpenRouter's
-/// `session_id`, and OpenAI's prompt cache's key.
-fn session(conversation: &[Message]) -> String {
-    provider_kit::cache::key(conversation.iter().filter_map(Message::said).take(2))
+/// The name its cache goes by: OpenRouter's `session_id`, and OpenAI's prompt cache's key.
+fn name(request: &Request) -> String {
+    provider_kit::cache::key(request.rules())
 }
 
 /// A message in the chat-completions wire format, for `model`: the reasoning another model wrote

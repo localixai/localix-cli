@@ -67,9 +67,9 @@ impl Programs {
 /// are the request's own: what they say is `context_tests.rs`' and `mode_tests.rs`' to hold.
 fn holds_the_context(home: &Home, model: &Model) {
     let request = &model.requests()[0];
-    let context = request["messages"][1]["content"][0]["text"]
-        .as_str()
-        .unwrap();
+    // What lasts between sessions, marked for the cache, then what is this one's.
+    let (lasting, now) = (&request["messages"][1], &request["messages"][2]);
+    let context = now["content"].as_str().unwrap();
     let line = |name: &str| {
         (context.lines())
             .find(|line| line.starts_with(name))
@@ -83,9 +83,7 @@ fn holds_the_context(home: &Home, model: &Model) {
          Search: `rg`\n{date}\n{mode}\n</environment>\n\n\
          <repository>\nBranch: main\n\
          Changes (`git status --short`, as the session began):\n M parser.rs\n\
-         Last commits:\nabc1234 The first commit\n</repository>\n\n\
-         <project_instructions path=\"{root}/AGENTS.md\">\nSay it plainly.\n\
-         </project_instructions>\n</context>",
+         Last commits:\nabc1234 The first commit\n</repository>\n</context>",
         root = root.display(),
         os = std::env::consts::OS,
         arch = std::env::consts::ARCH,
@@ -93,6 +91,12 @@ fn holds_the_context(home: &Home, model: &Model) {
         mode = line("Mode: default: "),
     );
     assert_eq!(context, expected);
+    let expected = format!(
+        "<context>\n<project_instructions path=\"{root}/AGENTS.md\">\nSay it plainly.\n\
+         </project_instructions>\n</context>",
+        root = root.display(),
+    );
+    assert_eq!(lasting["content"][0]["text"], json!(expected));
 }
 
 #[test]

@@ -7,6 +7,7 @@
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
+use agent::context::Context;
 use contracts::history::Session;
 
 use super::Gathered;
@@ -25,16 +26,20 @@ impl Late {
 
     /// A context already gathered, as a test gives one.
     #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn said(text: String) -> Self {
+    pub(crate) fn said(now: String) -> Self {
         Self::new(move || Gathered {
-            text,
+            lasting: String::new(),
+            now,
             left_out: None,
         })
     }
 
     /// The context: gathered now if no one read it yet (another reader waits for the same one).
-    pub(crate) fn get(&self) -> &str {
-        &self.0.text
+    pub(crate) fn get(&self) -> Context<'_> {
+        Context {
+            lasting: &self.0.lasting,
+            now: &self.0.now,
+        }
     }
 
     /// What was left out of it, as the person is told it: gathered as [`Late::get`] does.
@@ -50,7 +55,8 @@ impl Late {
         }
         let (fresh, session, root) = (self.clone(), session.clone(), root.to_path_buf());
         Self::new(move || Gathered {
-            text: super::resumed(fresh.get(), &session, &root),
+            lasting: fresh.get().lasting.to_string(),
+            now: super::resumed(fresh.get().now, &session, &root),
             left_out: fresh.left_out().map(str::to_string),
         })
     }

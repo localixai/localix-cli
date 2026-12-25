@@ -10,14 +10,17 @@
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::TryRecvError;
 
 use contracts::tool::{ToolError, ToolOutput};
 use tools::shell::exit_code;
 
 use super::asked::{Context, Part};
-use super::kit::Tools;
+use super::kit::{LONGEST_MS, Tools};
+use super::look::Asking;
+use super::part::limit;
 use super::tool::AgentsTool;
-use super::{Child, MAX_WORKING, POLL, State, part};
+use super::{Child, MAX_WORKING, POLL, State, report};
 
 /// A part begun: its session's id and its name.
 type Begun = (String, String);
@@ -35,6 +38,34 @@ struct Work {
     begun: Vec<Begun>,
     /// What of it could not be, and why.
     failed: Vec<String>,
+    /// Those whose checks pass already, until it is known whether they ask for more.
+    /// Let go with the split: nobody waits for the answer then.
+    asking: Option<Asking>,
+    /// What those that do not are called: they are not begun.
+    right: Vec<String>,
+}
+
+impl Work {
+    /// Take the answer about the parts whose checks pass, once it is there: those that ask for more
+    /// are to begin too.
+    fn hear(&mut self) {
+        let Some(asking) = &self.asking else {
+            return;
+        };
+        match asking.answer() {
+            Ok(answer) => {
+                self.left.extend(answer.more.into_iter().map(Next::Part));
+                self.right = answer.right;
+            }
+            Err(TryRecvError::Empty) => return,
+            // Whoever was to ask is gone.
+            Err(TryRecvError::Disconnected) => {
+                let names = asking.of.join("`, `");
+                (self.failed).push(format!("`{names}` were not begun: they are yours to do."));
+            }
+        }
+        self.asking = None;
+    }
 }
 
 /// How a wait for the parts ended.
@@ -53,10 +84,22 @@ impl AgentsTool<'_, '_> {
         then: Option<&str>,
     ) -> Result<ToolOutput, ToolError> {
         self.registry.split.store(true, Ordering::SeqCst);
+        let mut parts = parts;
+        let called: Vec<String> = parts.iter().map(Part::called).collect();
+        for (at, part) in parts.iter_mut().enumerate() {
+            let others = called.iter().enumerate().filter(|(other, _)| *other != at);
+            part.beside = others.map(|(_, name)| name.clone()).collect();
+        }
+        let (parts, asking) = self.look(parts);
+        if (self.kit.stopped)() {
+            return Err(ToolError::Failed(crate::gate::STOPPED.into()));
+        }
         let mut work = Work {
             begun: Vec::with_capacity(parts.len()),
             left: parts.into_iter().map(Next::Part).collect(),
             failed: vec![],
+            asking,
+            right: vec![],
         };
         let came = self.carry_out(&mut work, then);
         // However it ended: an agent left open would count against those of the next task.
@@ -65,7 +108,6 @@ impl AgentsTool<'_, '_> {
     }
 
     fn carry_out(&self, work: &mut Work, then: Option<&str>) -> Result<ToolOutput, ToolError> {
-        let count = work.left.len();
         let mut late = vec![];
         let mut waited = self.wait_out(work)?;
         if waited == Waited::Out {
@@ -83,30 +125,49 @@ impl AgentsTool<'_, '_> {
                 "\n\nNow that all are written, the check of `{names}` passes too."
             );
         }
+        if !work.right.is_empty() {
+            let _ = write!(
+                report,
+                "\n\nNot begun: `{}`. Their checks passed before any work, and they ask for nothing \
+                 more.",
+                work.right.join("`, `")
+            );
+        }
         if waited == Waited::Steered {
-            return Ok(steered(report, &work.left, then));
+            return Ok(steered(report, work, then));
         }
         report.push_str("\n\nAll the parts have ended.");
         if let Some(then) = then {
-            let said = self.checked(then);
+            let said = self.checked(then, LONGEST_MS);
             let _ = write!(report, " Then `{then}`:\n{said}");
         }
         Ok(ToolOutput {
             report,
-            shown: format!("{count} parts have ended"),
+            shown: match work.begun.len() {
+                1 => "1 part has ended".into(),
+                n => format!("{n} parts have ended"),
+            },
         })
     }
 
     /// Give each of the work's parts an agent as there is a place for one, and wait until all end.
     fn wait_out(&self, work: &mut Work) -> Result<Waited, ToolError> {
         loop {
+            work.hear();
             while self.registry.working() < MAX_WORKING
                 && let Some(next) = work.left.pop_front()
             {
                 self.go(next, work);
             }
+            // By the time there is a place for the rest, others have changed the files: their checks
+            // are asked anew.
+            for next in &mut work.left {
+                if let Next::Part(part) = next {
+                    part.begins_late();
+                }
+            }
             let busy = working(&self.registry.lock(), &work.begun);
-            if busy == 0 && work.left.is_empty() {
+            if busy == 0 && work.left.is_empty() && work.asking.is_none() {
                 return Ok(Waited::Out);
             }
             if (self.kit.stopped)() {
@@ -142,20 +203,21 @@ impl AgentsTool<'_, '_> {
     /// Run again the checks that had still to pass as their parts ended, now that all are written:
     /// the names of the parts whose check passes, those it still fails to go on with their part.
     fn check_again(&self, work: &mut Work) -> Vec<String> {
-        let owing: Vec<(Begun, String)> = {
+        let owing: Vec<(Begun, String, u64)> = {
             let state = self.registry.lock();
             (ours(&state, &work.begun))
                 .filter(|child| child.status == "done")
                 .filter_map(|child| {
                     let given = child.part.as_ref().filter(|given| given.owes)?;
                     let agent = (child.session.id.clone(), child.session.name.clone());
-                    Some((agent, given.part.check.clone()?))
+                    let limit = limit(given.part.first.as_deref());
+                    Some((agent, given.part.check.clone()?, limit))
                 })
                 .collect()
         };
         let mut pass = vec![];
-        for (agent, check) in owing {
-            let said = self.checked(&check);
+        for (agent, check, limit) in owing {
+            let said = self.checked(&check, limit);
             if exit_code(&said) == Some(0) {
                 pass.push(agent.1);
                 continue;
@@ -163,17 +225,18 @@ impl AgentsTool<'_, '_> {
             let message = format!(
                 "Every part is written now, and your check (`{check}`) still fails. Mend what of \
                  it is in your own files; where all of it is another part's, say so in a line.\n{}",
-                part::output(&said)
+                report::told(&said, self.kit.workspace.root())
             );
             work.left.push_back(Next::Again(agent, message));
         }
         pass
     }
 
-    /// `command`, which the model named, run as the main agent's own: what it reads of it.
-    fn checked(&self, command: &str) -> String {
+    /// `command`, which the model named, run as the main agent's own for `limit` ms at most: what it
+    /// reads of it.
+    fn checked(&self, command: &str, limit: u64) -> String {
         let tools = Tools::new(self.kit, self.kit.gate, self.kit.stopped);
-        let said = tools.own(self.hooks, command);
+        let said = tools.own(self.hooks, command, limit);
         self.kit.output.substep(format!("Ran {command}"));
         said
     }
@@ -208,16 +271,18 @@ impl AgentsTool<'_, '_> {
 
 /// The person wrote while the parts were at work: the main agent reads it at once. The parts begun
 /// go on, and their answers come to it by themselves; nothing else of the split is done.
-fn steered(mut report: String, left: &VecDeque<Next>, then: Option<&str>) -> ToolOutput {
+fn steered(mut report: String, work: &Work, then: Option<&str>) -> ToolOutput {
     report.push_str(
         "\n\nThe person wrote to you: read it. The parts that have not answered go on, and their \
          answers come to you by themselves.",
     );
-    let names: Vec<&str> = (left.iter())
+    let asked = (work.asking.iter()).flat_map(|asking| asking.of.iter().map(String::as_str));
+    let names: Vec<&str> = (work.left.iter())
         .map(|next| match next {
             Next::Part(part) => part.name.as_deref().unwrap_or(&part.task),
             Next::Again((_, name), _) => name,
         })
+        .chain(asked)
         .collect();
     if !names.is_empty() {
         let _ = write!(report, " Left as they are: {}.", names.join(", "));

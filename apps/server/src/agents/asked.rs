@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use serde_json::Value;
+use tools::shell::exit_code;
 
 use crate::printable::{clipped, one_line};
 
@@ -16,6 +17,8 @@ const MAX_WAIT_MS: u64 = 600_000;
 const MAX_PARTS: usize = 32;
 /// Characters of an agent's name.
 const NAME_CHARS: usize = 24;
+/// Characters of its task a part with no name is called by.
+const CALLED_CHARS: usize = 60;
 
 /// What a call asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +59,33 @@ pub(super) struct Part {
     pub(super) common: Vec<String>,
     /// The command that fails until the part is done.
     pub(super) check: Option<String>,
+    /// What it said before any part began.
+    pub(super) first: Option<String>,
+    /// What the parts done beside it are called.
+    pub(super) beside: Vec<String>,
+}
+
+impl Part {
+    /// Other parts have changed the files since its check said it failed: it is asked anew. That it
+    /// passed before any work stays so, and proves as little then.
+    pub(super) fn begins_late(&mut self) {
+        let passed = |first: &String| exit_code(first) == Some(0);
+        self.first = self.first.take().filter(passed);
+    }
+
+    /// What the others call it.
+    pub(super) fn called(&self) -> String {
+        let named = self.name.clone();
+        named.unwrap_or_else(|| clipped(&one_line(&self.task), CALLED_CHARS))
+    }
+
+    /// Whether its check runs the file at `path` itself: a test, whose failures it then tells.
+    pub(super) fn runs(&self, path: &str) -> bool {
+        let words = self.check.iter().flat_map(|check| check.split_whitespace());
+        let around = ['"', '\'', ';', '(', ')'];
+        let mut words = words.map(|word| word.trim_matches(around).trim_start_matches("./"));
+        words.any(|word| word == path.trim_start_matches("./"))
+    }
 }
 
 /// What a spawned agent starts with.
@@ -173,6 +203,8 @@ fn parts(arguments: &Value) -> Result<Vec<Part>, String> {
                 files,
                 common,
                 check: given(part, "check"),
+                first: None,
+                beside: vec![],
             })
         })
         .collect();

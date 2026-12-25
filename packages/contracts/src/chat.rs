@@ -213,6 +213,17 @@ pub struct Request<'a> {
 }
 
 impl<'a> Request<'a> {
+    /// The rules it opens with, the same in every session: a host that keeps its cache by a name is
+    /// given one of these (C4).
+    #[must_use]
+    pub fn rules(&self) -> Option<&str> {
+        let first = self.conversation.first()?;
+        if let Message::System(rules) = first {
+            return Some(rules);
+        }
+        None
+    }
+
     /// `conversation` asked on its own: no tool, deadline, level or task, nobody reading along.
     #[must_use]
     pub fn of(conversation: &'a [Message]) -> Self {

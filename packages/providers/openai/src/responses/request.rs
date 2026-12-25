@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use super::offer::Offer;
 
 /// The request body for `request`, its tools offered as `offer` says, the prompt cache keyed by
-/// `session` (the conversation's, [`super::route::session`]).
-pub(super) fn body(selection: &Selection, request: Request, offer: &Offer, session: &str) -> Value {
+/// `name` ([`super::route::name`]).
+pub(super) fn body(selection: &Selection, request: Request, offer: &Offer, name: &str) -> Value {
     let input: Vec<Value> = (request.conversation.iter())
         .flat_map(|message| items(message, &selection.model().id, offer))
         .collect();
@@ -18,7 +18,7 @@ pub(super) fn body(selection: &Selection, request: Request, offer: &Offer, sessi
         "store": false,
         "stream": true,
         "include": [],
-        "prompt_cache_key": session,
+        "prompt_cache_key": name,
     });
     // Moved, not copied: `json!` of a value serializes a second tree of it.
     body["input"] = Value::Array(input);

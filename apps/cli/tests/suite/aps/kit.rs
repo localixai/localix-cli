@@ -339,6 +339,14 @@ impl Started {
     }
 }
 
+/// The lines that add what `say` prints to `file`, as one record. The hooks of calls made at once
+/// run side by side, so a record goes in with one write (`cat`'s): the shell's own printing takes
+/// several, and two records would be torn into each other.
+fn record(say: &str, file: &Path) -> String {
+    let file = quoted(file.to_str().unwrap());
+    format!("{{\n{say}\nprintf '\\036'\n}} > {file}.$$\ncat {file}.$$ >> {file}\n")
+}
+
 /// The records of a file the scripts append to, one per `\x1e`.
 fn records(path: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(path).unwrap_or_default();
@@ -373,8 +381,10 @@ fn record_start(file: &Path, env: &[&str]) -> String {
          if [ -n \"$PLUGIN_DATA\" ] && [ -d \"$PLUGIN_DATA\" ]; then\n\
          [ -f \"$PLUGIN_DATA/state\" ] && s=yes\n\
          ( printf x > \"$PLUGIN_DATA/state\" ) 2>/dev/null && w=yes\n\
-         fi\n{\n\
-         printf 'pid=%s\\n' \"$$\"\n\
+         fi\n",
+    );
+    let mut say = String::from(
+        "printf 'pid=%s\\n' \"$$\"\n\
          printf 'cwd=%s\\n' \"$(pwd -P)\"\n\
          printf 'root=%s\\n' \"${PLUGIN_ROOT-<unset>}\"\n\
          printf 'data=%s\\n' \"${PLUGIN_DATA-<unset>}\"\n\
@@ -383,11 +393,10 @@ fn record_start(file: &Path, env: &[&str]) -> String {
          printf 'argc=%s\\n' \"$#\"\n",
     );
     for name in env {
-        writeln!(sh, "printf 'env.{name}=%s\\n' \"${{{name}-<unset>}}\"").unwrap();
+        writeln!(say, "printf 'env.{name}=%s\\n' \"${{{name}-<unset>}}\"").unwrap();
     }
-    sh.push_str("for a in \"$@\"; do printf 'arg=%s\\n' \"$a\"; done\nprintf '\\036'\n} >> ");
-    sh.push_str(&quoted(file.to_str().unwrap()));
-    sh.push('\n');
+    say.push_str("for a in \"$@\"; do printf 'arg=%s\\n' \"$a\"; done");
+    sh.push_str(&record(&say, file));
     sh
 }
 
@@ -405,7 +414,7 @@ impl Handler {
             "#!/bin/sh\ninput=''\n\
              while IFS= read -r line || [ -n \"$line\" ]; do input=\"$input$line\n\"; done\n",
         );
-        writeln!(sh, "printf '%s\\036' \"$input\" >> {}", log("inputs")).unwrap();
+        sh.push_str(&record("printf '%s' \"$input\"", &self.log.join("inputs")));
         writeln!(
             sh,
             "n=0; [ -f {c} ] && read -r n < {c}; n=$((n+1)); printf '%s\\n' \"$n\" > {c}",

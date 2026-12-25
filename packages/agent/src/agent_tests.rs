@@ -346,8 +346,21 @@ fn with_a_schema_a_reply_that_is_not_the_call_leaves_the_run_without_data() {
 
 #[test]
 fn the_context_opens_a_new_conversation_only_when_given() {
-    let cases: [(&str, &[&str]); 2] = [
+    // What lasts from session to session comes first, a message of its own, as a host's cache holds
+    // a prompt up to where it changes (C4).
+    let cases: [(&str, &str, &[&str]); 3] = [
         (
+            "Say it plainly.",
+            "Working directory: /work\n",
+            &[
+                "<context>\nSay it plainly.\n</context>",
+                "<context>\nWorking directory: /work\n</context>",
+                "Goal: First",
+                "Goal: Second",
+            ],
+        ),
+        (
+            "",
             "Working directory: /work\n",
             &[
                 "<context>\nWorking directory: /work\n</context>",
@@ -355,9 +368,10 @@ fn the_context_opens_a_new_conversation_only_when_given() {
                 "Goal: Second",
             ],
         ),
-        ("", &["Goal: First", "Goal: Second"]),
+        ("", "", &["Goal: First", "Goal: Second"]),
     ];
-    for (context, expected) in cases {
+    for (lasting, now, expected) in cases {
+        let context = Context { lasting, now };
         let chat = Scripted::new(vec![done("A."), done("B.")]);
         let agent = Agent {
             context,
@@ -441,7 +455,10 @@ fn a_note_goes_at_the_end_with_open_calls_closed_and_the_next_goal_follows() {
 fn a_note_before_any_goal_opens_with_the_context() {
     let chat = Scripted::new(vec![done("A.")]);
     let agent = Agent {
-        context: "Working directory: /work",
+        context: Context {
+            lasting: "",
+            now: "Working directory: /work",
+        },
         ..agent(&chat, &[], None, &Silent)
     };
     let told = agent.tell(None, "<note>changed</note>");

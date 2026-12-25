@@ -149,6 +149,25 @@ pub(crate) fn composed(
 }
 
 /// [`composed`], around `chat`.
+/// As [`composed_with`] in the mode `bypass`, its lane shown in `ui`.
+pub(crate) fn composed_in(
+    ui: crate::server::Ui,
+    chat: &dyn Chat,
+    work: impl FnOnce(&mut Rig) -> i32,
+) {
+    let scratch = Scratch::new();
+    let (shared, mut seat) = setup(&scratch, crate::modes::built("bypass"), true);
+    seat.ui = Some(ui.clone());
+    let models = Models {
+        chat,
+        live: None,
+        adviser: None,
+        namer: None,
+    };
+    let output = quiet().in_ui(Some(ui));
+    assemble(&shared, seat, models, &output, &Interrupt::new(), work);
+}
+
 pub(crate) fn composed_with(
     mode: Mode,
     asks: bool,

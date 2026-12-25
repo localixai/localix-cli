@@ -8,7 +8,8 @@ fn a_context_is_gathered_when_first_read_and_once() {
     let late = Late::new(|| {
         GATHERED.fetch_add(1, Ordering::SeqCst);
         Gathered {
-            text: "the context".into(),
+            lasting: "the rules".into(),
+            now: "the place".into(),
             left_out: None,
         }
     });
@@ -18,8 +19,11 @@ fn a_context_is_gathered_when_first_read_and_once() {
         0,
         "set up, and not gathered"
     );
-    assert_eq!(late.get(), "the context");
-    assert_eq!(shared.get(), "the context");
+    assert_eq!(
+        (late.get().lasting, late.get().now),
+        ("the rules", "the place")
+    );
+    assert_eq!(shared.get().now, "the place");
     assert_eq!(
         GATHERED.load(Ordering::SeqCst),
         1,
@@ -28,8 +32,22 @@ fn a_context_is_gathered_when_first_read_and_once() {
 }
 
 #[test]
-fn a_session_that_did_nothing_goes_on_with_the_same_context() {
+fn a_session_goes_on_after_the_same_context_with_what_it_did() {
     let fresh = Late::said("fresh".into());
     let root = std::env::temp_dir();
-    assert_eq!(fresh.resumed(&Session::default(), &root).get(), "fresh");
+    let nothing = fresh.resumed(&Session::default(), &root);
+    assert_eq!((nothing.get().lasting, nothing.get().now), ("", "fresh"));
+    let turn = contracts::history::Turn {
+        goal: "fix it".into(),
+        answer: "Fixed.".into(),
+        status: "done".into(),
+        at: 1,
+        steps: vec![],
+    };
+    let session = Session {
+        turns: vec![turn],
+        ..Session::default()
+    };
+    let said = fresh.resumed(&session, &root);
+    assert!(said.get().now.starts_with("fresh\n\n<previous_session"));
 }

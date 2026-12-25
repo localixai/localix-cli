@@ -494,6 +494,7 @@ mod dialogue {
 
     use super::*;
     use crate::agent::Agent;
+    use crate::context::Context;
 
     const TURNS: usize = 300;
     /// Real tokens per estimated one, as the model reports them.
@@ -607,7 +608,10 @@ mod dialogue {
         let tools: [&dyn Tool; 1] = [&Shell];
         let pipeline = Pipeline::default();
         let agent = Agent {
-            context,
+            context: Context {
+                lasting: "",
+                now: context,
+            },
             max_turns: TURNS + 5,
             window: WINDOW,
             strategy: &pipeline,

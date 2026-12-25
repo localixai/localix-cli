@@ -37,6 +37,7 @@ use contracts::shape::Shape;
 use contracts::tool::{Image, Tool, ToolSpec};
 use serde_json::Value;
 
+use crate::context::Context;
 use crate::conversation::Conversation;
 use crate::history::Strategy;
 use crate::observer::Observer;
@@ -58,10 +59,9 @@ static TASKS: AtomicU64 = AtomicU64::new(1);
 pub struct Agent<'a> {
     pub chat: &'a dyn Chat,
     pub tools: &'a [&'a dyn Tool],
-    /// What the app knows of where the run happens (the working directory, the system, the date,
-    /// the project's instructions): it opens a new conversation, before the first goal. Empty for
-    /// none.
-    pub context: &'a str,
+    /// What the app knows of where the run happens (the project's instructions, the working
+    /// directory, the system, the date): it opens a new conversation, before the first goal.
+    pub context: Context<'a>,
     /// Model turns for one goal.
     pub max_turns: usize,
     /// Sees each call, its result and each turn as they happen (the live trace).
@@ -156,14 +156,13 @@ impl Agent<'_> {
     /// Say `message` at the end of `conversation` (its open calls closed first), or open a new one
     /// with it after the context: a goal, or something the app says between goals (a setting).
     ///
-    /// The context is a message of its own, before the first goal: it is the same for every task
-    /// and session in a workspace, so the prompt cache keeps it, while each goal comes after it.
+    /// The context comes before the first goal, so each goal comes after what the prompt cache
+    /// keeps.
     pub fn tell(&self, conversation: Option<Conversation>, message: &str) -> Conversation {
         let mut conversation = conversation.unwrap_or_else(|| {
             let mut opened = Conversation::new(SYSTEM);
-            let context = self.context.trim();
-            if !context.is_empty() {
-                opened.push(Message::User(format!("<context>\n{context}\n</context>")));
+            for part in self.context.messages() {
+                opened.push(part);
             }
             opened
         });
@@ -178,7 +177,7 @@ impl Agent<'_> {
         // and a list that changed at the data's request would cost the whole prompt cache.
         let mut specs: Vec<ToolSpec> = self.tools.iter().map(|tool| tool.spec()).collect();
         specs.extend(self.schema.map(|shape| schema::spec(shape.schema())));
-        self.observer.offered(SYSTEM, self.context.trim(), &specs);
+        (self.observer).offered(SYSTEM, &self.context.whole(), &specs);
         let mut run = Run::begun(conversation);
         let mut fit = Fit::new(self.window, &specs, &run.conversation);
         self.advise_start(goal, &mut run.conversation);

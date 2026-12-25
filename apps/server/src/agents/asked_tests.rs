@@ -52,6 +52,8 @@ fn a_split_is_two_parts_or_more_each_with_what_all_are_to_do() {
                     files: vec!["src/cart.ts".into()],
                     common: vec!["README.md".into()],
                     check: Some("bun test cart".into()),
+                    first: None,
+                    beside: vec![],
                 },
                 Part {
                     name: Some("docs".into()),
@@ -59,6 +61,8 @@ fn a_split_is_two_parts_or_more_each_with_what_all_are_to_do() {
                     files: vec![],
                     common: vec!["README.md".into()],
                     check: None,
+                    first: None,
+                    beside: vec![],
                 },
             ],
             then: Some("bun test".into()),

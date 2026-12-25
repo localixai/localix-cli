@@ -12,7 +12,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
-import { type Price, type Spent, cost, meter, price } from "./lib/meter";
+import { type Call, type Price, type Spent, cost, meter, price } from "./lib/meter";
 import { NAMES, RIVALS, type Rival, setup } from "./lib/setups";
 import { plugin, prepare, restore, score, sh, tampered, task } from "./lib/task";
 
@@ -89,7 +89,7 @@ async function main() {
       repeat: { type: "string", default: "5" }, parallel: { type: "string", default: "5" }, limit: { type: "string", default: "600" },
       model: { type: "string", default: "deepseek/deepseek-v4.1-flash-1214" }, host: { type: "string", default: "deepseek" },
       effort: { type: "string", default: "low" }, far: { type: "string", default: "200" },
-      keep: { type: "string" }, out: { type: "string" }, logs: { type: "string" },
+      keep: { type: "string" }, out: { type: "string" }, logs: { type: "string" }, record: { type: "string" },
       table: { type: "string" }, help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -107,7 +107,8 @@ async function main() {
   --limit S             a run's limit (600)
   --table FILE          only print a file's runs as the README shows them
   --keep FILE           an earlier run's file: its rows stand for the agents that are not run now, and its price for all
-  --out FILE            where the runs are written (benchmark/compare/<date>.json); --logs DIR keeps what each printed`);
+  --out FILE            where the runs are written (benchmark/compare/<date>.json); --logs DIR keeps what each printed
+  --record FILE         every call of the model's, a line each: whose, when, what was sent, what the host read from its cache`);
     return;
   }
   const key = process.env.OPENROUTER_API_KEY;
@@ -121,7 +122,8 @@ async function main() {
   const earlier = v.keep ? JSON.parse(fs.readFileSync(v.keep, "utf8")) : { agents: [], rows: [] };
   // One table, one price: a host may ask twice as much by day as the rows kept were counted at.
   const asked: Price = earlier.price ?? (await price(v.model!, v.host!));
-  const door = meter({ key, model: v.model!, host: v.host!, effort: v.effort! });
+  const each = v.record ? (call: Call) => fs.appendFileSync(v.record!, `${JSON.stringify(call)}\n`) : undefined;
+  const door = meter({ key, model: v.model!, host: v.host!, effort: v.effort!, each });
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "llx-compare-"))), logs = v.logs ? path.resolve(v.logs) : path.join(scratch, "logs");
   fs.mkdirSync(logs, { recursive: true });
   // The MCP job's too, though it be left out: each agent does it first.

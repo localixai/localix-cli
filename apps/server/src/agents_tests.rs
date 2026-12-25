@@ -54,6 +54,10 @@ struct Router {
     stops: Vec<&'static str>,
     /// Agents whose model fails (after thinking a while, when slow).
     fails: Vec<&'static str>,
+    /// Agents whose model answers only once nobody wants the answer.
+    endless: Vec<&'static str>,
+    /// The task each conversation's first request was part of.
+    tasks: Mutex<HashMap<String, contracts::chat::TaskId>>,
     /// Agents whose thread panics as they think.
     panics: Vec<&'static str>,
     /// The main agent's turn after one of these agents started waits until it is thinking.
@@ -215,6 +219,12 @@ impl Chat for Router {
             count(1);
             std::thread::sleep(self.think);
             count(-1);
+        }
+        (self.tasks.lock().unwrap().entry(key.clone())).or_insert(request.task);
+        let until = std::time::Instant::now() + Duration::from_secs(20);
+        while self.endless.contains(&key.as_str()) && !request.words.unwanted() {
+            assert!(std::time::Instant::now() < until, "asked for ever");
+            std::thread::sleep(Duration::from_millis(10));
         }
         assert!(!self.panics.contains(&key.as_str()), "a panic of a test");
         if self.fails.contains(&key.as_str()) {
@@ -571,7 +581,7 @@ fn split(id: &str, names: &[&str]) -> Completion {
 fn a_split_does_its_parts_at_the_same_time_and_gives_what_each_did_as_its_result() {
     let reply = split("c1", &["cart", "money"]);
     let mut chat = Router::new(&[
-        ("main", vec![reply.clone(), says("Both are written.")]),
+        ("main", vec![reply, says("Both are written.")]),
         ("cart", vec![says("cart.ts written, its tests pass.")]),
         ("money", vec![says("money.ts written, its tests pass.")]),
     ]);
@@ -588,15 +598,17 @@ fn a_split_does_its_parts_at_the_same_time_and_gives_what_each_did_as_its_result
         assert_eq!(delivered(rig), 0, "in the result, never said again");
         let asked = chat.asked.lock().unwrap();
         assert_eq!(asked["main"].len(), 2, "no turn goes on waiting");
-        // Each goes on from this conversation, with the split above it, which says what the
-        // others do: the provider's prompt cache holds all of it.
+        // Each goes on from what the main agent was last asked, which the provider's prompt cache
+        // holds: the split itself, not in it yet, each would pay for. It is told what the others do.
         let (main, cart) = (&asked["main"][0], &asked["cart"][0]);
         assert_eq!(&cart[..main.len()], &main[..]);
-        assert_eq!(cart[main.len()], reply.message());
-        assert_eq!(
-            cart.last(),
-            Some(&Message::User("Goal: write src/cart.ts".into()))
-        );
+        let own: Vec<&str> = cart[main.len()..]
+            .iter()
+            .filter_map(Message::said)
+            .collect();
+        assert_eq!(own.len(), cart.len() - main.len());
+        assert!(own[0].starts_with("You are `cart`,") && own[0].contains("`money`"));
+        assert_eq!(own.last(), Some(&"Goal: write src/cart.ts"));
         0
     });
 }
@@ -652,6 +664,211 @@ fn a_part_whose_check_passes_is_done_with_no_turn_more_and_the_whole_is_checked_
         );
         0
     });
+}
+
+/// A split of `b`, `a` and `c`, where only the check of `a` fails, and a copy asked of the others
+/// answers `said`: what the model read of it, and who was asked anything.
+fn split_where_two_pass(said: Result<&str, ()>) -> (String, Vec<String>) {
+    let part = |name: &str| {
+        let (file, check) = (format!("{name}.txt"), format!("grep -q done {name}.txt"));
+        json!({"name": name, "files": [file], "check": check})
+    };
+    let patch = "*** Begin Patch\n*** Add File: a.txt\n+done\n*** End Patch";
+    let split = json!({
+        "action": "split", "task": "mend it", "parts": [part("b"), part("a"), part("c")],
+    });
+    let writes = crate::testing::calls(&[("p1", "apply_patch", json!(patch))]);
+    let mut chat = Router::new(&[
+        ("main", vec![call("c1", split), says("All is mended.")]),
+        ("a", vec![writes]),
+        ("split", vec![says(said.unwrap_or_default())]),
+        ("b", vec![says("b is as asked.")]),
+        ("c", vec![says("c is as asked.")]),
+    ]);
+    if said.is_err() {
+        chat.fails = vec!["split"];
+    }
+    let mut out = (String::new(), vec![]);
+    composed_with(crate::modes::built("bypass"), true, &chat, |rig| {
+        let root = rig.shared.workspace.root();
+        for right in ["b.txt", "c.txt"] {
+            std::fs::write(root.join(right), "done\n").unwrap();
+        }
+        rig.task("mend what fails");
+        let (failed, came) = results(rig).swap_remove(0);
+        assert!(!failed, "{came}");
+        assert!(
+            came.contains("Its check passes: `grep -q done a.txt`."),
+            "{came}"
+        );
+        let asked = chat.asked.lock().unwrap();
+        let question = asked["split"][0].last().and_then(Message::said).unwrap();
+        assert!(
+            question.contains("- `b` (b.txt), `c` (c.txt): mend it"),
+            "{question}"
+        );
+        let mut who: Vec<String> = asked.keys().cloned().collect();
+        who.sort();
+        out = (came, who);
+        0
+    });
+    out
+}
+
+#[test]
+fn a_part_whose_check_passes_is_begun_only_where_it_asks_for_more() {
+    // A model that has not seen which modules fail names a part for each: 10 of them in 4 runs of 5
+    // where 4 failed (DeepSeek V4.1 Flash, 2026-12-25). The others are asked about in one question.
+    let (came, who) = split_where_two_pass(Ok("None."));
+    assert_eq!(who, ["a", "main", "split"]);
+    assert!(came.contains("Not begun: `b`, `c`."), "{came}");
+    // What a check cannot see is done, by a part of its own.
+    let (came, who) = split_where_two_pass(Ok("`c`"));
+    assert_eq!(who, ["a", "c", "main", "split"]);
+    assert!(
+        came.contains("Not begun: `b`.") && came.contains("c is as asked."),
+        "{came}"
+    );
+}
+
+#[test]
+fn a_part_begun_late_is_not_ended_by_a_check_that_passed_before_any_work() {
+    // `c` is begun once it is known to ask for more, when `a` has broken what they share: its check
+    // fails then, and passes again after the first of its two changes.
+    let part = |name: &str, check: &str| json!({"name": name, "files": [format!("{name}.txt")], "check": check});
+    let patch = |body: &str| {
+        let patch = format!("*** Begin Patch\n{body}\n*** End Patch");
+        crate::testing::calls(&[("p1", "apply_patch", json!(patch))])
+    };
+    let split = json!({"action": "split", "task": "write it", "parts": [
+        part("a", "grep -q done a.txt"), part("c", "test ! -e broken"),
+    ]});
+    let mut chat = Router::new(&[
+        ("main", vec![call("c1", split), says("Both are written.")]),
+        (
+            "a",
+            vec![patch(
+                "*** Add File: broken\n+x\n*** Add File: a.txt\n+done",
+            )],
+        ),
+        ("split", vec![says("c")]),
+        (
+            "c",
+            vec![
+                patch("*** Delete File: broken\n*** Add File: c.txt\n+one"),
+                patch("*** Add File: d.txt\n+two"),
+                says("Both changes are made."),
+            ],
+        ),
+    ]);
+    chat.slow = vec!["split"];
+    composed_with(crate::modes::built("bypass"), true, &chat, |rig| {
+        rig.task("write two files");
+        let came = &results(rig)[0].1;
+        assert!(came.contains("Both changes are made."), "{came}");
+        assert!(rig.shared.workspace.root().join("d.txt").exists());
+        // It is asked where the main agent's own cache is.
+        let tasks = chat.tasks.lock().unwrap();
+        assert_eq!(tasks["split"], tasks["main"]);
+        assert_ne!(tasks["c"], tasks["main"]);
+        0
+    });
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test waits, bounded, for the question to be asked: there is no event to wait on"
+)]
+fn a_question_ends_with_the_split_it_is_of() {
+    // The person writes while it is asked: the main agent reads that at once, and nobody waits for
+    // the answer, nor does the session as it ends.
+    let part = |name: &str| {
+        let (file, check) = (format!("{name}.txt"), format!("grep -q done {name}.txt"));
+        json!({"name": name, "files": [file], "check": check})
+    };
+    let split = json!({"action": "split", "task": "mend it", "parts": [part("b"), part("a")]});
+    let patch = "*** Begin Patch\n*** Add File: a.txt\n+done\n*** End Patch";
+    let mut chat = Router::new(&[
+        ("main", vec![call("c1", split), says("Heard you.")]),
+        (
+            "a",
+            vec![crate::testing::calls(&[(
+                "p1",
+                "apply_patch",
+                json!(patch),
+            )])],
+        ),
+    ]);
+    chat.endless = vec!["split"];
+    let (ui, peer, _frames) = crate::testing::fake_peer();
+    let started = protocol::Event::LaneStarted {
+        id: "s1".into(),
+        name: "x".into(),
+    };
+    ui.send(started);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let asked = || chat.asked.lock().unwrap().contains_key("split");
+            for _ in 0..1_000 {
+                if asked() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let said = protocol::Input {
+                session: "s1".into(),
+                text: "wait".into(),
+                ..Default::default()
+            };
+            peer.inputs.input(said, true);
+        });
+        crate::testing::composed_in(ui.for_lane("s1"), &chat, |rig| {
+            std::fs::write(rig.shared.workspace.root().join("b.txt"), "done\n").unwrap();
+            rig.task("mend what fails");
+            let came = &results(rig)[0].1;
+            assert!(came.contains("Left as they are: b."), "{came}");
+            0
+        });
+    });
+}
+
+#[test]
+fn a_part_is_told_what_else_the_reply_that_split_the_work_said_and_did() {
+    let patch =
+        "*** Begin Patch\n*** Add File: types.ts\n+export type Money = number;\n*** End Patch";
+    let parts = json!([{"name": "a", "files": ["a.ts"]}, {"name": "b", "files": ["b.ts"]}]);
+    let split = json!({"action": "split", "task": "write it", "parts": parts});
+    let reply = Completion {
+        text: Some("Money is in cents everywhere.".into()),
+        ..crate::testing::calls(&[("p1", "apply_patch", json!(patch)), ("c1", "agents", split)])
+    };
+    let chat = Router::new(&[("main", vec![reply, says("Both are written.")])]);
+    composed_with(crate::modes::built("bypass"), true, &chat, |rig| {
+        rig.task("write two modules");
+        let asked = chat.asked.lock().unwrap();
+        let brief = asked["a"][0].iter().filter_map(Message::said);
+        let mut brief = brief.filter(|said| said.starts_with("You are `a`"));
+        let brief = brief.next_back().unwrap();
+        assert!(
+            brief.contains("this was said: Money is in cents everywhere."),
+            "{brief}"
+        );
+        assert!(
+            brief.contains("this was done:\n- ") && brief.contains("types.ts"),
+            "{brief}"
+        );
+        0
+    });
+}
+
+#[test]
+fn a_question_with_no_clear_answer_loses_no_work() {
+    for said in [Ok(""), Ok("Both look fine to me."), Err(())] {
+        let (came, who) = split_where_two_pass(said);
+        assert_eq!(who, ["a", "b", "c", "main", "split"], "{said:?}");
+        assert!(!came.contains("Not begun"), "{came}");
+    }
 }
 
 #[test]

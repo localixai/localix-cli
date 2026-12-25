@@ -95,7 +95,8 @@ through a meter on this machine (`lib/meter.ts`), which puts the same model, hos
 each, counts the tokens by the host's own word, and keeps the key: no agent is given it. Each agent
 has a clean home of its own with the settings it comes with (`lib/setups.ts`), so nobody's sign-in,
 instructions or plugins take part, and does the MCP job once, uncounted, before the runs that count.
-Every run is written to `compare/<date>.json` as it ends. `--keep` takes an earlier file's rows for the
+Every run is written to `compare/<date>.json` as it ends. `--record FILE` keeps every call of the
+model's too: what was sent, and what of it the host read from its cache. `--keep` takes an earlier file's rows for the
 agents that are not run now. A host is not as fast at every hour, so the build of llx that ran beside
 those agents is run again beside the new one, and what it took at both hours is kept too
 (`compare/<date>-before-split-<hour>.json`, in UTC) and told under the table.

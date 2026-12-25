@@ -18,24 +18,27 @@ fn environment(root: &Path) -> Environment<'_> {
 }
 
 #[test]
-fn the_repositorys_state_comes_right_after_where_the_run_happens() {
+fn what_lasts_between_sessions_holds_nothing_that_changes_with_one() {
+    // The prompt cache holds a prompt up to where it changes: a commit, a day or a mode apart, two
+    // sessions of a workspace open with the same instructions, word for word (C4).
     let scratch = Scratch::new();
-    let said = gather(&Environment {
+    scratch.file("AGENTS.md", "Say it plainly.");
+    let first = gather(&environment(scratch.path()));
+    let later = gather(&Environment {
         repository: "<repository>\nBranch: main\n</repository>",
+        now: 1_792_627_200 + 86_400,
+        mode: "plan: nothing is changed",
         ..environment(scratch.path())
-    })
-    .text;
-    let (place, repository, instructions) = (
-        said.find("</environment>").unwrap(),
-        said.find("<repository>").unwrap(),
-        said.find("No project instructions").unwrap(),
+    });
+    assert_eq!(first.lasting, later.lasting);
+    assert!(first.lasting.contains("Say it plainly."));
+    let (place, repository) = (
+        later.now.find("</environment>").unwrap(),
+        later.now.find("<repository>").unwrap(),
     );
-    assert!(place < repository && repository < instructions, "{said}");
-    assert!(
-        !gather(&environment(scratch.path()))
-            .text
-            .contains("<repository>")
-    );
+    assert!(place < repository, "{}", later.now);
+    assert!(!later.now.contains("Say it plainly."), "said once");
+    assert!(!first.now.contains("<repository>"));
 }
 
 #[test]
@@ -43,19 +46,17 @@ fn an_answer_the_interface_draws_is_told_the_forms_it_draws_and_a_plain_one_is_n
     let scratch = Scratch::new();
     let drawn = gather(&Environment {
         answer: Answer::Drawn(flowdown_widgets::Sections::none()),
-        skills: "",
         ..environment(scratch.path())
     })
-    .text;
-    let (place, forms, instructions) = (
-        drawn.find("</environment>").unwrap(),
+    .lasting;
+    let (forms, instructions) = (
         drawn.find("<answer_format>\n# Answer format").unwrap(),
         drawn.find("No project instructions").unwrap(),
     );
     // Before the instructions: the person's own say how they want an answer, and come last.
-    assert!(place < forms && forms < instructions, "{drawn}");
+    assert!(forms < instructions, "{drawn}");
     assert!(drawn.contains("> [!STEPS]") && drawn.contains("\n</answer_format>\n\n"));
-    let plain = gather(&environment(scratch.path())).text;
+    let plain = gather(&environment(scratch.path())).lasting;
     assert!(
         !plain.contains("answer_format") && !plain.contains("[!"),
         "{plain}"
@@ -200,7 +201,7 @@ fn a_cut_never_splits_a_character() {
 #[test]
 fn the_environment_says_where_when_and_how() {
     let scratch = Scratch::new();
-    let text = gather(&environment(scratch.path())).text;
+    let text = gather(&environment(scratch.path())).now;
     assert!(text.starts_with("<environment>\n"));
     assert!(text.contains(&format!("Working directory: {}", written(scratch.path()))));
     assert!(text.contains("Date: 2026-10-22 (UTC)"));
@@ -278,23 +279,21 @@ fn a_session_from_another_workspace_says_where_it_ran() {
 }
 
 #[test]
-fn a_saved_session_resumed_from_the_fresh_context_follows_the_instructions() {
+fn a_saved_session_resumed_goes_on_after_the_fresh_context() {
     let scratch = Scratch::new();
-    scratch.file("AGENTS.md", "rules");
     let session = Session {
         id: "1-ab".into(),
         turns: vec![turn("fix the parser", "Fixed it.")],
         ..Session::default()
     };
-    let fresh = gather(&environment(scratch.path())).text;
+    let fresh = gather(&environment(scratch.path())).now;
     let text = resumed(&fresh, &session, scratch.path());
-    assert!(text.starts_with(&fresh));
-    assert!(text.find("rules") < text.find("<previous_session"));
+    assert!(text.starts_with(&fresh) && text.contains("<previous_session"));
     let empty = Session::default();
     assert_eq!(resumed(&fresh, &empty, scratch.path()), fresh);
 }
 
 /// The context of a run that resumes `session`.
 fn going_on(root: &Path, session: &Session) -> String {
-    resumed(&gather(&environment(root)).text, session, root)
+    resumed(&gather(&environment(root)).now, session, root)
 }

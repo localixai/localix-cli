@@ -25,9 +25,9 @@ use crate::sync::lock;
 use protocol::Event;
 
 /// The chat model, stopped when this agent is.
-struct Stoppable<'a> {
-    inner: &'a dyn Chat,
-    stop: &'a (dyn Fn() -> bool + Sync),
+pub(super) struct Stoppable<'a> {
+    pub(super) inner: &'a dyn Chat,
+    pub(super) stop: &'a (dyn Fn() -> bool + Sync),
 }
 
 impl Chat for Stoppable<'_> {

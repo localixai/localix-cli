@@ -161,10 +161,11 @@ impl ChatModel {
 impl Chat for ChatModel {
     fn complete(&self, request: Request) -> Result<Completion, ChatError> {
         let session = route::session(request.conversation);
+        let name = route::name(&request);
         let task = (session.clone(), request.task);
         let offer = offer::Offer::new(request.tools, self.texts, request.conversation);
         let selection = self.selection.or_at(request.effort);
-        let body = body(&selection, request, &offer, &session).to_string();
+        let body = body(&selection, request, &offer, &name).to_string();
         let address = format!("{}/responses", self.base);
         let host = self.host();
         let started = Instant::now();
@@ -196,14 +197,14 @@ impl Chat for ChatModel {
                 ("Content-Type", "application/json"),
                 ("Accept", "text/event-stream"),
             ];
-            // The backend's own: the account, who calls, the session, and the machine a task's
-            // first reply named (sticky routing).
+            // The backend's own: the account, who calls, where the cache is, and the machine a
+            // task's first reply named (sticky routing).
             let routed = account.as_ref().and_then(|_| self.routes.token(&task));
             if let Some(account) = &account {
                 headers.extend([
                     ("chatgpt-account-id", account.as_str()),
                     ("originator", self.app.slug),
-                    ("session-id", session.as_str()),
+                    ("session-id", name.as_str()),
                 ]);
             }
             if let Some(token) = &routed {

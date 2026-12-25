@@ -13,6 +13,7 @@ use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
 use serde_json::{Value, json};
 
 use crate::agent::Agent;
+use crate::context::Context;
 use crate::conversation::Conversation;
 use crate::history::{Limits, Report, Strategy};
 use crate::observer::Observer;
@@ -23,7 +24,7 @@ pub(crate) fn agent<'a>(chat: &'a dyn Chat, tools: &'a [&'a dyn Tool]) -> Agent<
     Agent {
         chat,
         tools,
-        context: "",
+        context: Context::default(),
         max_turns: 5,
         observer: &Silent,
         schema: None,

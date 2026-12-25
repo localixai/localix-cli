@@ -185,8 +185,9 @@ fn no_data_exits_one_and_out_of_turns_exits_two() {
 fn a_message_with_no_call_ends_the_run_and_nothing_invites_the_model_to_stop() {
     let home = Home::new();
     // No tool ends the task and nothing invites the model to stop: its first message with no
-    // call is the answer, and the only user messages it ever saw are the context, the goal and,
-    // once its work had begun, the question how many pieces it is.
+    // call is the answer, and the only user messages it ever saw are the context (what lasts, then
+    // what is this session's), the goal and, once its work had begun, the question how many pieces
+    // it is.
     let model = Model::start(vec![
         Reply::call("bash", json!({"command": "echo hi"})),
         Reply::done("Done, I think."),
@@ -201,13 +202,14 @@ fn a_message_with_no_call_ends_the_run_and_nothing_invites_the_model_to_stop() {
         .filter(|message| message["role"] == "user")
         .map(|message| message["content"].to_string())
         .collect();
-    assert_eq!(users.len(), 3, "{users:#?}");
+    assert_eq!(users.len(), 4, "{users:#?}");
     assert!(
-        users[0].contains("<context>") && users[1].contains("Goal: x"),
+        users[0].contains("No project instructions") && users[1].contains("<environment>"),
         "{users:#?}"
     );
+    assert!(users[2].contains("Goal: x"), "{users:#?}");
     assert!(
-        users[2].contains("how many pieces is the work"),
+        users[3].contains("how many pieces is the work"),
         "{users:#?}"
     );
     let last: Value = serde_json::from_str(text(&out.stdout).lines().last().unwrap()).unwrap();

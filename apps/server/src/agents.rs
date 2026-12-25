@@ -12,10 +12,13 @@
 pub(crate) mod asked;
 mod brief;
 mod child;
+mod failing;
 pub(crate) mod fork;
 pub(crate) mod inbox;
 pub(crate) mod kit;
+mod look;
 mod part;
+mod report;
 pub(crate) mod spec;
 mod split;
 mod tool;

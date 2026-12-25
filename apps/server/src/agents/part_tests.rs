@@ -1,5 +1,5 @@
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use contracts::gate::Open;
 use contracts::tool::Tool as _;
@@ -18,6 +18,8 @@ struct Shell {
     dir: Scratch,
     workspace: Workspace,
     ran: Mutex<Vec<String>>,
+    /// How long the last command was given, in ms.
+    given: AtomicU64,
     patches: AtomicUsize,
     /// The files other parts name too.
     common: Vec<String>,
@@ -36,6 +38,7 @@ impl Shell {
             dir,
             workspace,
             ran: Mutex::default(),
+            given: AtomicU64::new(0),
             patches: AtomicUsize::new(0),
             common: vec![],
             // A quick check stays quick to a part, however long a busy machine takes to start a shell.
@@ -45,6 +48,7 @@ impl Shell {
 
     fn run(&self, command: &str, limit: u64) -> String {
         self.ran.lock().unwrap().push(command.into());
+        self.given.store(limit, Ordering::SeqCst);
         let bash = BashTool {
             workspace: &self.workspace,
             gate: &Open,
@@ -61,6 +65,19 @@ impl Shell {
         ran.map_or_else(|error| error.to_string(), |output| output.report)
     }
 
+    /// A part of `files` and `check`, as the model asks for one.
+    fn asked(&self, files: &[&str], check: Option<&str>) -> Part {
+        Part {
+            name: None,
+            task: "finish it".into(),
+            files: files.iter().map(ToString::to_string).collect(),
+            common: self.common.clone(),
+            check: check.map(str::to_string),
+            first: None,
+            beside: vec![],
+        }
+    }
+
     /// Work with a part of `files` and `check`, after a conversation that read `above`.
     fn part<T>(
         &self,
@@ -69,13 +86,7 @@ impl Shell {
         above: &str,
         work: impl FnOnce(&Own) -> T,
     ) -> T {
-        let part = Part {
-            name: None,
-            task: "finish it".into(),
-            files: files.iter().map(ToString::to_string).collect(),
-            common: self.common.clone(),
-            check: check.map(str::to_string),
-        };
+        let part = self.asked(files, check);
         let does = Does {
             run: &|command, limit| self.run(command, limit),
             patches: &|| self.patches.load(Ordering::SeqCst),
@@ -216,6 +227,78 @@ fn a_patch_to_a_file_the_part_did_not_name_is_checked_too() {
 }
 
 #[test]
+fn a_long_test_is_shown_where_its_check_failed() {
+    let long = |word: &str| {
+        let lines: Vec<String> = (1..=900).map(|n| format!("{word} {n}\n")).collect();
+        lines.concat()
+    };
+    let (code, test) = (long("code"), long("wants"));
+    let shell = Shell::new(&[("a.txt", &code), ("a.test.txt", &test)]);
+    let files = ["a.txt", "a.test.txt"];
+    let fails = "grep -q no a.test.txt || { echo 'at a.test.txt:500:3'; false; }";
+    shell.part(&files, Some(fails), "", |own| {
+        let begun = told(own);
+        assert!(
+            begun.contains("=== a.test.txt, 900 lines: its start, and where your check failed"),
+            "{begun}"
+        );
+        assert!(begun.contains("wants 1\n") && begun.contains("wants 500\n"));
+        assert!(!begun.contains("wants 400\n"), "{begun}");
+        // What it is to change it has to see whole.
+        assert!(begun.contains("code 900\n"), "{begun}");
+    });
+    // One that names no place leaves the test itself to tell.
+    shell.part(&files, Some("grep -q no a.test.txt"), "", |own| {
+        assert!(told(own).contains("wants 400\n"));
+    });
+}
+
+#[test]
+fn a_check_that_answered_at_once_is_not_waited_for_when_it_goes_on_and_on() {
+    // What a part wrote may never end, and its check with it: ten minutes of nothing, once in 72
+    // runs of six modules (2026-12-25). A slow one, a build's, is given its time.
+    let mut shell = Shell::new(&[("a.txt", "to do\n")]);
+    shell.part(&["a.txt"], Some(CHECK), "", |own| {
+        told(own);
+        shell.dir.file("a.txt", "still to do\n");
+        told(own);
+        assert_eq!(shell.given.load(Ordering::SeqCst), STUCK_MS);
+    });
+    shell.patience = 200;
+    shell.dir.file("a.txt", "to do\n");
+    shell.part(&["a.txt"], Some("sleep 0.4; grep done a.txt"), "", |own| {
+        told(own);
+        shell.dir.file("a.txt", "still to do\n");
+        told(own);
+        assert_eq!(shell.given.load(Ordering::SeqCst), LONGEST_MS);
+        // Known by now to fail, it is slow all the same.
+        shell.dir.file("a.txt", "to do again\n");
+        told(own);
+        assert_eq!(shell.given.load(Ordering::SeqCst), LONGEST_MS);
+    });
+}
+
+#[test]
+fn a_check_known_before_the_part_began_is_not_run_again() {
+    let shell = Shell::new(&[("a.txt", "to do\n")]);
+    let first = shell.run(CHECK, LONGEST_MS);
+    let part = Part {
+        first: Some(first),
+        ..shell.asked(&["a.txt"], Some(CHECK))
+    };
+    let does = Does {
+        run: &|command, limit| shell.run(command, limit),
+        patches: &|| 0,
+    };
+    let own = Own::new(part, String::new(), &shell.workspace, does);
+    assert!(told(&own).contains("Exit code: 1"));
+    assert_eq!(shell.runs(CHECK), 1, "by whoever asked first");
+    shell.dir.file("a.txt", "done\n");
+    assert_eq!(told(&own), "");
+    assert!(own.over().is_some(), "it was seen to fail");
+}
+
+#[test]
 fn a_check_that_may_not_run_leaves_the_part_its_own_word() {
     let part = Part {
         name: None,
@@ -223,6 +306,8 @@ fn a_check_that_may_not_run_leaves_the_part_its_own_word() {
         files: vec![],
         common: vec![],
         check: Some(CHECK.into()),
+        first: None,
+        beside: vec![],
     };
     let dir = Scratch::new();
     let workspace = Workspace::new(dir.path()).unwrap();
@@ -339,18 +424,4 @@ fn a_file_that_is_not_there_is_said_so_and_one_with_an_odd_name_is_read() {
         assert_eq!(told(own), "");
         assert!(own.over().is_some());
     });
-}
-
-#[test]
-fn a_check_that_prints_much_is_told_by_its_start_and_its_end() {
-    let lines: Vec<String> = (0..2_000).map(|n| format!("failure {n} é")).collect();
-    let told = short(&lines.join("\n"));
-    assert!(told.len() < MOST_TOLD + 100, "{}", told.len());
-    assert!(told.starts_with("failure 0 é\nfailure 1 é\n"), "{told}");
-    assert!(told.ends_with("failure 1998 é\nfailure 1999 é"), "{told}");
-    // How much is left out is said, between whole lines.
-    let kept = told.matches("failure").count();
-    let cut = format!("\n[{} lines left out]\n", 2_000 - kept);
-    assert!(told.contains(&cut), "{cut} is not in {told}");
-    assert_eq!(short("Exit code: 1\n1 fail"), "Exit code: 1\n1 fail");
 }

@@ -15,6 +15,7 @@
 
 pub mod agent;
 mod calls;
+pub mod context;
 pub mod conversation;
 pub mod history;
 pub mod observer;

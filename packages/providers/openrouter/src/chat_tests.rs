@@ -278,44 +278,61 @@ fn another_host_is_sent_reasoning_effort_by_name_and_no_openrouter_fields() {
     assert_eq!(off["reasoning_effort"], "none");
 }
 
-#[test]
-fn openai_itself_is_sent_a_cache_key_per_conversation_and_others_none() {
-    // OpenAI routes by the key: one shared by every session puts them all on one machine, past
-    // what it takes, and the rest read the conversation afresh. Each conversation keys its own.
-    let key = |wire: Wire, conversation: &[Message]| {
-        let request = Request::of(conversation);
-        body(
-            wire,
-            &selection(vec![], Effort::Off),
-            &request,
-            Switch::Named,
-        )["prompt_cache_key"]
-            .clone()
+/// The field `name` of the body `wire` is sent for a session, for its later request, for another
+/// session with another goal, place and tools, and for one with other rules.
+fn named(wire: Wire, name: &str) -> [Value; 4] {
+    let selection = selection_of("lab/model", vec![], Effort::Off);
+    let tool = |name: &str| ToolSpec {
+        name: name.into(),
+        description: "A tool".into(),
+        input: Input::Json(json!({"type": "object"})),
     };
-    let opened = |goal: &str| {
-        vec![
-            Message::System("rules".into()),
-            Message::User("context".into()),
+    let read = [tool("read")];
+    let field = |rules: &str, goal: &str, more: Option<&str>, tools: &[ToolSpec]| {
+        let mut conversation = vec![
+            Message::System(rules.into()),
+            Message::User(format!("where to {goal}")),
             Message::User(goal.into()),
-        ]
+        ];
+        conversation.extend(more.map(|more| Message::User(more.into())));
+        let request = Request {
+            tools,
+            ..Request::of(&conversation)
+        };
+        body(wire, &selection, &request, Switch::Named)[name].clone()
     };
-    let first = opened("one goal");
-    let own = key(Wire::OpenAi, &first);
-    assert!(own.is_string(), "{own}");
-    let mut later = first.clone();
-    later.extend([
-        Message::Assistant {
-            text: Some("Done.".into()),
-            calls: vec![],
-            carried: vec![],
-        },
-        Message::User("and the tests".into()),
-    ]);
-    assert_eq!(key(Wire::OpenAi, &later), own, "a follow-up keeps it");
-    assert_ne!(key(Wire::OpenAi, &opened("another goal")), own);
-    // A host that may refuse a field it does not know is sent none; OpenRouter has its marks.
-    assert_eq!(key(Wire::Plain, &first), Value::Null);
-    assert_eq!(key(Wire::OpenRouter, &first), Value::Null);
+    [
+        field("rules", "fix the parser", None, &read),
+        field("rules", "fix the parser", Some("and the tests"), &read),
+        field("rules", "write the docs", None, &[tool("write")]),
+        field("other rules", "fix the parser", None, &read),
+    ]
+}
+
+#[test]
+fn a_host_that_keeps_its_cache_by_a_name_gets_one_for_all_sessions() {
+    // A name a session would have each pay for the same rules and tools anew: with one of its own
+    // a new session read none of them on DeepSeek's host, and with one for all 90 %; one with other
+    // tools at the end of its list read what stands before them (2026-12-25).
+    for (wire, field) in [
+        (Wire::OpenRouter, "session_id"),
+        (Wire::OpenAi, "prompt_cache_key"),
+    ] {
+        let [first, later, another, other_rules] = named(wire, field);
+        let fits = |name: &str| !name.is_empty() && name.len() <= 256;
+        assert!(first.as_str().is_some_and(fits), "{first}");
+        assert_eq!(later, first, "a follow-up's");
+        assert_eq!(another, first, "another session's, with other tools");
+        assert_ne!(other_rules, first, "nothing to share");
+    }
+    // A host that may refuse a field it does not know is sent none.
+    for (wire, field) in [
+        (Wire::Plain, "session_id"),
+        (Wire::Plain, "prompt_cache_key"),
+        (Wire::OpenRouter, "prompt_cache_key"),
+    ] {
+        assert_eq!(named(wire, field)[0], Value::Null, "{field}");
+    }
 }
 
 #[test]
@@ -522,43 +539,6 @@ fn a_reply_cut_at_the_output_limit_says_so() {
     assert_eq!(cut.ending, Ending::Cut);
     assert_eq!(cut.text.as_deref(), Some("The fix is"));
     assert_eq!(read(&reply("stop"), "m", 0).unwrap().ending, Ending::Whole);
-}
-
-#[test]
-fn openrouter_groups_a_conversations_requests_into_one_session() {
-    // OpenRouter's sessions: its logs show them together, and it routes them where the cache is.
-    let selection = selection_of("lab/model", vec![], Effort::Off);
-    let session = |wire: Wire, conversation: &[Message]| {
-        let request = Request::of(conversation);
-        body(wire, &selection, &request, Switch::Named)["session_id"].clone()
-    };
-    let opened = |goal: &str| {
-        vec![
-            Message::System("rules".into()),
-            Message::User("context".into()),
-            Message::User(goal.into()),
-        ]
-    };
-    let first = opened("Goal: fix the parser");
-    let id = session(Wire::OpenRouter, &first);
-    assert!(
-        id.as_str()
-            .is_some_and(|id| !id.is_empty() && id.len() <= 256),
-        "{id}"
-    );
-    let mut later = first.clone();
-    later.extend([
-        Message::Assistant {
-            text: Some("Fixed.".into()),
-            calls: vec![],
-            carried: vec![],
-        },
-        Message::User("Goal: now test it".into()),
-    ]);
-    assert_eq!(session(Wire::OpenRouter, &later), id, "a follow-up's too");
-    assert_ne!(session(Wire::OpenRouter, &opened("Goal: another")), id);
-    // Another host may refuse a field it does not know.
-    assert_eq!(session(Wire::Plain, &first), Value::Null);
 }
 
 #[test]

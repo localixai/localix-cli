@@ -1,11 +1,13 @@
 //! A fork: an agent that starts with the main session's conversation as its last request sent
-//! it, and the turn that started the agent. Its first request then begins as that one did, so the
-//! provider's prompt cache holds all of it, and it reads nothing again the main agent has read.
+//! it, and with the turn that started the agent, but for a part of a split. Its first request then
+//! begins as that one did, so the provider's prompt cache holds all of it, and it reads nothing
+//! again the main agent has read.
 
 use agent::conversation::Conversation;
 use contracts::catalog::Effort;
-use contracts::chat::{Chat, ChatError, Completion, Message, Request};
+use contracts::chat::{Chat, ChatError, Completion, Message, Request, TaskId, ToolCall};
 
+use crate::server::label::label;
 use crate::sync::lock;
 
 /// How the calls of the turn that started the agent read in its copy of the conversation: their
@@ -13,22 +15,75 @@ use crate::sync::lock;
 const BRANCHED: &str = "Not carried out in this copy of the conversation: it is the agent \
                         this turn started, and its task follows.";
 
-/// The main session's latest exchange that calls `agents`: its request's messages and the reply,
-/// and the level the main conversation thinks at, which a fork keeps (C9). One lock: a fork reads
-/// both of one exchange (R7).
+/// The main session's latest exchange that calls `agents`: its request's messages, the reply, and
+/// the level the main conversation thinks at, which a fork keeps (C9).
+#[derive(Default, Clone)]
+struct Exchange {
+    asked: Vec<Message>,
+    reply: Option<Message>,
+    effort: Option<Effort>,
+    task: TaskId,
+    /// What the reply said and had done before the call.
+    besides: Option<String>,
+}
+
+/// One request to make beside the main agent's.
+pub(super) struct Beside {
+    pub(super) conversation: Vec<Message>,
+    pub(super) effort: Option<Effort>,
+    /// The main agent's task, whose requests go where its cache is.
+    pub(super) task: TaskId,
+}
+
+/// One lock: a fork reads all of one exchange (R7).
 #[derive(Default)]
 pub(crate) struct Forks {
-    last: std::sync::Mutex<(Vec<Message>, Option<Effort>)>,
+    last: std::sync::Mutex<Exchange>,
 }
 
 impl Forks {
     /// The conversation a fork starts with; none before the main session's first reply that
     /// calls `agents`.
     pub(super) fn conversation(&self) -> Option<Conversation> {
-        let (messages, effort) = lock(&self.last).clone();
+        Self::of(lock(&self.last).clone())
+    }
+
+    /// The same without the reply, for a part of a split: the parts begin as it ends, when no cache
+    /// holds it yet, so each would pay for what all of them were asked. What else the reply said and
+    /// did is told beside it ([`Forks::besides`]).
+    pub(super) fn asked(&self) -> Option<Conversation> {
+        let last = lock(&self.last).clone();
+        Self::of(Exchange {
+            reply: None,
+            ..last
+        })
+    }
+
+    /// What the reply said and had done before it called `agents`.
+    pub(super) fn besides(&self) -> Option<String> {
+        lock(&self.last).besides.clone()
+    }
+
+    /// `question` after what the main agent was last asked.
+    pub(super) fn question(&self, question: String) -> Option<Beside> {
+        let last = lock(&self.last).clone();
+        let mut conversation = last.asked;
+        (!conversation.is_empty()).then(|| {
+            conversation.push(Message::User(question));
+            Beside {
+                conversation,
+                effort: last.effort,
+                task: last.task,
+            }
+        })
+    }
+
+    fn of(exchange: Exchange) -> Option<Conversation> {
+        let mut messages = exchange.asked;
+        messages.extend(exchange.reply);
         (!messages.is_empty()).then(|| {
             let mut conversation = Conversation::of(messages, BRANCHED);
-            conversation.set_effort(effort);
+            conversation.set_effort(exchange.effort);
             conversation
         })
     }
@@ -46,11 +101,32 @@ impl Chat for Recording<'_> {
         // A spawn runs while the calls of the reply that holds it are carried out, before the
         // main model is asked again: only that exchange is ever forked, and keeping every other
         // one would hold a second copy of the conversation for nothing.
-        if (completion.calls.iter()).any(|call| call.name == super::spec::NAME) {
-            let mut kept = request.conversation.to_vec();
-            kept.push(completion.message());
-            *lock(&self.forks.last) = (kept, request.effort);
+        let called = |call: &ToolCall| call.name == super::spec::NAME;
+        if let Some(at) = completion.calls.iter().position(called) {
+            *lock(&self.forks.last) = Exchange {
+                asked: request.conversation.to_vec(),
+                reply: Some(completion.message()),
+                effort: request.effort,
+                task: request.task,
+                besides: besides(&completion, at),
+            };
         }
         Ok(completion)
     }
+}
+
+/// What the reply `completion` said, and the calls before its call `at`, which are carried out in
+/// their order and so have ended by then; none when that call is all it holds.
+fn besides(completion: &Completion, at: usize) -> Option<String> {
+    let said = completion.text.as_deref().map(str::trim);
+    let said = said.filter(|said| !said.is_empty());
+    let did = completion.calls.iter().take(at).map(|call| {
+        let label = label(&call.name, &call.arguments);
+        format!("- {} {}", label.done, label.subject)
+    });
+    let did: Vec<String> = did.collect();
+    let said = said.map(|said| format!("As the work was split, this was said: {said}"));
+    let did = (!did.is_empty()).then(|| format!("And this was done:\n{}", did.join("\n")));
+    let all: Vec<String> = said.into_iter().chain(did).collect();
+    (!all.is_empty()).then(|| all.join("\n"))
 }

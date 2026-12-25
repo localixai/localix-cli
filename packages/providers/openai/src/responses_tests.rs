@@ -47,8 +47,8 @@ fn asking<'a>(conversation: &'a [Message], calling: Calling<'a>) -> Request<'a> 
 /// The request body as `complete` builds it, its tools offered as `texts` says.
 fn request_body(selection: &Selection, request: Request, texts: Texts) -> Value {
     let offer = Offer::new(request.tools, texts, request.conversation);
-    let session = route::session(request.conversation);
-    body(selection, request, &offer, &session)
+    let name = route::name(&request);
+    body(selection, request, &offer, &name)
 }
 
 const APP: App = App {
@@ -680,57 +680,45 @@ fn a_request_that_never_went_out_is_sent_again() {
 }
 
 #[test]
-fn each_conversation_is_a_session_of_its_own_at_the_backend_all_its_requests_one() {
-    // The backend sends a session's requests where its cache is by the `session-id` header (a
-    // proxy may drop `session_id`) and the prompt cache's key; one shared by every session puts
-    // them all on one machine, past what it takes, and the rest read the conversation afresh.
+fn every_session_goes_where_what_they_all_start_with_is_cached() {
+    // The backend sends requests where their cache is by the `session-id` header (a proxy may drop
+    // `session_id`) and the prompt cache's key. With one of its own a new session read the rules and
+    // the tools from the cache 8 times of 18, with one for all 16, and three splits at once lost
+    // nothing by it (2026-12-25).
     let (model, http, _) = model(vec![(200, streamed(&[completed()])); 4], tokens(LATER));
-    let start = |goal: &str| {
+    let start = |rules: &str, goal: &str| {
         vec![
-            Message::System("rules".into()),
-            Message::User("<context>".into()),
+            Message::System(rules.into()),
+            Message::User(format!("where to {goal}")),
             Message::User(goal.into()),
         ]
     };
-    let ask = |conversation: &[Message]| {
-        let request = asking(conversation, Calling::Any);
+    let ask = |conversation: &[Message], tools: &[ToolSpec]| {
+        let request = Request {
+            tools,
+            ..asking(conversation, Calling::Any)
+        };
         model.complete(request).unwrap();
     };
-    let mut later = start("fix the parser");
-    ask(&later);
-    later.push(Message::Assistant {
-        text: Some("Looking.".into()),
-        calls: vec![],
-        carried: vec![],
-    });
+    let patch = [patch_spec()];
+    let mut later = start("rules", "fix the parser");
+    ask(&later, &patch);
     later.push(Message::User("and the tests".into()));
-    ask(&later);
-    ask(&start("write the docs"));
-    ask(&start("You are `scout`, an agent: map the code"));
+    ask(&later, &patch);
+    ask(&start("rules", "write the docs"), &[]);
+    ask(&start("other rules", "fix the parser"), &patch);
     let sent = http.sent();
-    let session = |at: usize| {
+    let name = |at: usize| {
         let body: Value = serde_json::from_str(&sent[at].body).unwrap();
         let header = sent[at].header("session-id").unwrap().to_string();
-        assert_eq!(body["prompt_cache_key"], json!(header), "one key for both");
-        assert!(
-            sent[at]
-                .headers
-                .iter()
-                .all(|(name, _)| name != "session_id")
-        );
+        assert_eq!(body["prompt_cache_key"], json!(header), "one name for both");
+        let dropped = |(name, _): &(String, String)| name == "session_id";
+        assert!(!sent[at].headers.iter().any(dropped));
         header
     };
-    assert_eq!(
-        session(0),
-        session(1),
-        "a session's later task stays where it was"
-    );
-    assert_ne!(
-        session(0),
-        session(2),
-        "another session goes where its own cache is"
-    );
-    assert_ne!(session(2), session(3), "and so does an agent");
+    assert_eq!(name(1), name(0), "a session's later request");
+    assert_eq!(name(2), name(0), "another session, with other tools");
+    assert_ne!(name(3), name(0), "nothing to share");
 }
 
 #[test]

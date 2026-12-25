@@ -7,7 +7,7 @@
 
 use std::sync::Mutex;
 
-use contracts::chat::{Message, TaskId};
+use contracts::chat::{Message, Request, TaskId};
 use provider_kit::http::Reply;
 
 /// The header both ways.
@@ -65,10 +65,13 @@ pub(super) fn trace(session: &str, sent: Option<&str>, reply: &Reply) {
     );
 }
 
-/// The session a conversation is, as the backend keeps it apart: its first words (the session's
-/// context and first goal, or an agent's brief), the same at every later request of it. Its
-/// requests go where its cache is (`session-id`, the prompt cache's key); another session, an
-/// agent's too, to where its own is, so no one machine takes every session's requests.
+/// The name the backend keeps a cache by, and sends requests where it is (`session-id`, the prompt
+/// cache's key): one for all sessions (C4). A task's own machine is named by its token.
+pub(super) fn name(request: &Request) -> String {
+    provider_kit::cache::key(request.rules())
+}
+
+/// The conversation a token is kept for: its first words, the same at every later request of it.
 pub(super) fn session(conversation: &[Message]) -> String {
     provider_kit::cache::key(conversation.iter().filter_map(Message::said).take(2))
 }

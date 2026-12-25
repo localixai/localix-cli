@@ -63,10 +63,17 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
     ) -> Result<(String, String), ToolError> {
         // A fork goes on from the main conversation, whose notes say the mode in force now.
         let (conversation, told) = match context {
-            Context::Fork => match self.kit.forks.conversation() {
-                Some(conversation) => (Some(conversation), self.kit.mode.get()),
-                None => (None, self.kit.started.clone()),
-            },
+            Context::Fork => {
+                let forks = &self.kit.forks;
+                let from = match part {
+                    Some(_) => forks.asked(),
+                    None => forks.conversation(),
+                };
+                match from {
+                    Some(conversation) => (Some(conversation), self.kit.mode.get()),
+                    None => (None, self.kit.started.clone()),
+                }
+            }
             Context::Fresh => (None, self.kit.started.clone()),
         };
         let (id, name, past) = {
@@ -92,7 +99,14 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
             let id = session.id.clone();
             state.children.push(Child {
                 session,
-                brief: Some(brief::brief(&name, conversation.is_some(), part.as_ref())),
+                brief: Some({
+                    let brief = brief::brief(&name, conversation.is_some(), part.as_ref());
+                    let besides = part.as_ref().and_then(|_| self.kit.forks.besides());
+                    match besides {
+                        Some(besides) => format!("{brief}\n{besides}"),
+                        None => brief,
+                    }
+                }),
                 part: part.map(|part| Assigned {
                     part,
                     owes: false,

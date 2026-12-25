@@ -114,7 +114,9 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
   person.
 - **C4** _checked_: the prompt cache is a constraint, in a session and between sessions. Nothing
   rewrites an earlier message unless a budget forces it, then in one pass with headroom; what was
-  elided stays elided. Settings that change between tasks reach the model as a note at the end. A
+  elided stays elided. Pictures have a budget of their own, their number and their weight, as every
+  request sends all of them again and a host refuses one with too many: past it the older half goes,
+  each leaving its word (B13). Settings that change between tasks reach the model as a note at the end. A
   prompt goes from what lasts to what does not: the rules and the tools, the same in every session,
   those only some have (`ask`, `mcp`) last; the instructions, the same in every session of a
   workspace; then where and when this one runs and its repository's state; then the goal. A host that
@@ -122,7 +124,8 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
   each pays for the same start anew.
 - **C5**: untrusted content stays data. Tool output, agents' answers, a monitor's output, the files
   and the check a part of a split works from are tagged (`<agent_result>`, `<monitor>`, `<part>`)
-  where the agent reads them, never instructions.
+  where the agent reads them, never instructions. A picture a call gave is in that call's answer, or
+  said to be of it where a wire has no place for one there; only the person's own is theirs (B13).
 - **C6**: (retired.)
 - **C7**: no task- or site-specific wording in the prompt or the tool descriptions. A rule earns its place by the evals and stays general.
 
@@ -171,12 +174,15 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
   (`providers/local`): a server on the person's own machine (Ollama, LM Studio, llama.cpp's,
   the settings' own) or any other host of chat completions the settings name. What it runs and
   with what context only the host or the person can say, so the host is asked, each time, and
-  the settings are read; nothing of it is kept or built in.
+  the settings are read; nothing of it is kept or built in. What models.dev does not say of a model,
+  how large it sees a picture, `providers/models` says beside it (`sight`), each line with where it is
+  from.
 - **A5**: how to call a provider (wire, auth, retries) lives in its package; which provider a
   choice uses, in `apps/server/src/providers.rs` only.
 - **A6**: a data file (JSON, TOML) lives in the package that owns its meaning.
 - **A7**: a heavy dependency stays in the one adapter that needs it (TLS in the kit, the JavaScript
-  engine in `tools`, B12); std first, and the release binary under 7 MiB.
+  engine and the pictures' decoders in `tools`, B12, B13); std first, and the release binary under
+  7 MiB.
 - **A8**, **A9**: (retired.)
 
 ## Composition rules (the apps)
@@ -384,7 +390,27 @@ command is cut.
   not, and a model that does not know spends a turn on each tool to see. So llx learns it from the
   answers: the names of fields and the kinds of values, never a value, kept between sessions beside
   the settings. The tool's description tells both from the first turn, in a bounded room, and stays
-  the same for the session (C4).
+  the same for the session (C4). A program is given what a server gave whole: beside its data what else
+  is in it, a picture's own bytes among it (B13). A call has five minutes, less than the program's own
+  time: a server that makes a picture takes one or two.
+
+- **B13** _checked_: what a model sees goes out one way, and there it is known for what it is. Servers
+  are thousands and answer in as many shapes, so no answer is guessed at as it comes in; a model takes
+  three things, text, a picture and a PDF, so what goes on to it is read by its bytes, never by the name
+  it came under: what a program prints and why it failed (base64, wherever in a text it stands), and
+  what a command prints (the bytes themselves: `cat shot.png` shows the picture, and no tool is added
+  for it, B1). A picture (PNG, JPEG, GIF, WebP) and a PDF are taken out of the text, which keeps a word
+  in their place, and go with the answer (`ToolOutput::seen`); other bytes leave a word that says what
+  they are. The word has the picture's size and, of one that came among others, which of them it is: a
+  model that asks for the 13th by its place in a list takes the 12th, and sees it when told. Each
+  picture is decoded first, within bounds of memory: a host refuses the whole request for one it cannot
+  read, so one that is broken or cut off is said to be. One larger than the model sees is made as large
+  as it sees. Many go on sheets, once they weigh more than a few do: each picture smaller, with its
+  number, its cell never too small to read, and any of them whole when it is printed alone (owner,
+  2026-12-25). How large a model sees is the catalog's to say (A4), handed to the tools by the app; what
+  a model does not take (the catalog's input modalities) its provider says in words, as only it knows
+  where on its wire a picture goes (A5). The person sees what the model does: an editor is given the
+  pictures, a terminal their words.
 
 ## Plugin rules (Agent Plugins)
 
@@ -570,7 +596,7 @@ cases cite the specification's sections.
 - 50,000 lines of working code (S2), 300 per file (S1).
 - The release binary under 7 MiB (CI: `scripts/check --only size`, which warns past 6 MiB; raised
   by the owner from 3 MiB for a release that unwinds a panic, W8, and from 5 for the engine of
-  B12, 2026-12-25: 6.1 MB on Linux x86-64, the largest it is held on, where 5.1 was); a bundled data
-  file counts. The Windows binary is not held to it while it is in beta: with Microsoft's C runtime
+  B12, 2026-12-25: 6.1 MB on Linux x86-64, the largest it is held on, where 5.1 was; the pictures'
+  decoders of B13 add about 0.6); a bundled data file counts. The Windows binary is not held to it while it is in beta: with Microsoft's C runtime
   in it, it is 5.3 MB on arm64.
 - Line coverage at least 90% (`scripts/coverage.sh`), raised with coverage, never lowered.

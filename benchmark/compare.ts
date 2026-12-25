@@ -104,7 +104,7 @@ async function main() {
   --far MS              how long each call of the MCP server takes (200)
   --limit S             a run's limit (600)
   --table FILE          only print a file's runs as the README shows them
-  --keep FILE           an earlier run's file: its rows stand for the agents that are not run now
+  --keep FILE           an earlier run's file: its rows stand for the agents that are not run now, and its price for all
   --out FILE            where the runs are written (benchmark/compare/<date>.json); --logs DIR keeps what each printed`);
     return;
   }
@@ -116,7 +116,9 @@ async function main() {
     if (!RIVALS.includes(rival) || !binary) throw new Error(`--agent ${spec}: one of ${RIVALS.join(", ")}, on the PATH or by its path`);
     return { rival, binary, version: sh([binary, "--version"]).out.match(/\d+\.\d+\.\d+/)?.[0] ?? "" };
   });
-  const asked: Price = await price(v.model!, v.host!);
+  const earlier = v.keep ? JSON.parse(fs.readFileSync(v.keep, "utf8")) : { agents: [], rows: [] };
+  // One table, one price: a host may ask twice as much by day as the rows kept were counted at.
+  const asked: Price = earlier.price ?? (await price(v.model!, v.host!));
   const door = meter({ key, model: v.model!, host: v.host!, effort: v.effort! });
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "llx-compare-"))), logs = v.logs ? path.resolve(v.logs) : path.join(scratch, "logs");
   fs.mkdirSync(logs, { recursive: true });
@@ -150,7 +152,6 @@ async function main() {
 
   const when = new Date().toISOString().slice(0, 10), out = v.out ?? path.join(HERE, "compare", `${when}.json`);
   const run_now = agents.map(({ rival, version }) => ({ rival, version, when }));
-  const earlier = v.keep ? JSON.parse(fs.readFileSync(v.keep, "utf8")) : { agents: [], rows: [] };
   const others = (of: Rival) => !agents.some((a) => a.rival === of);
   const listed = [...run_now, ...earlier.agents.filter((a: { rival: Rival }) => others(a.rival))];
   const rows: Row[] = earlier.rows.filter((r: Row) => others(r.agent));

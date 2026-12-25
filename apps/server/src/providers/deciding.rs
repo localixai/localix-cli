@@ -11,7 +11,7 @@ use openrouter::client::OpenRouter;
 
 use super::routes::Routing;
 use super::{DECISION_DEFAULT, Provider, Vars, key_from, openrouter_client};
-use crate::compose::APP;
+use crate::app::APP;
 
 /// How long a task waits on its advisor's decision: a few of its usual half second.
 const ADVICE_PATIENCE: Duration = Duration::from_secs(4);

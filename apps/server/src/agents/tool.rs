@@ -1,16 +1,19 @@
-//! The `agents` tool: `spawn`, `send`, `list` and `close`, each an action on the registry.
+//! The `agents` tool: `spawn`, `send`, `list` and `close`, each an action on the registry (`split`
+//! and `wait` have files of their own).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::Scope;
 
+use contracts::hooks::Hooks;
 use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
 use serde_json::Value;
 
+use super::asked::{self, Action, Context};
 use super::kit::Kit;
-use super::spec::{self, Action, Context};
+use super::spec::Splits;
 use super::wait::find;
-use super::{Child, MAX_OPEN, MAX_WORKING, Registry, child, unique};
+use super::{Assigned, Child, MAX_OPEN, MAX_WORKING, Registry, brief, child, spec, unique};
 use protocol::Event;
 
 /// What the person reads of an agent given a task: its row under the prompt says the rest.
@@ -20,6 +23,8 @@ pub(crate) struct AgentsTool<'scope, 'env> {
     pub(crate) kit: &'env Kit<'env>,
     pub(crate) registry: &'env Registry,
     pub(crate) scope: &'scope Scope<'scope, 'env>,
+    /// The plugins' hooks around the main session's calls (G5).
+    pub(crate) hooks: Option<&'env dyn Hooks>,
 }
 
 impl<'scope, 'env> AgentsTool<'scope, 'env> {
@@ -29,6 +34,33 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
         name: Option<String>,
         context: Context,
     ) -> Result<ToolOutput, ToolError> {
+        let open = (self.registry.lock().children.iter())
+            .filter(|child| child.open)
+            .count();
+        if open >= MAX_OPEN {
+            return Err(ToolError::Failed(format!(
+                "{open} agents are open: close one you no longer need first"
+            )));
+        }
+        let (id, name) = self.add(name, context, None)?;
+        self.start(&id, task)?;
+        Ok(ToolOutput {
+            report: format!(
+                "Started `{name}` (session {id}): it works in the background. Its answer comes to \
+                 you by itself once it is done; go on with other work, or `wait` when you need it."
+            ),
+            shown: WORKS.into(),
+        })
+    }
+
+    /// One agent more, with nothing to do yet: its session's id and its name. Only the main agent's
+    /// own calls, one at a time, add any.
+    pub(super) fn add(
+        &self,
+        name: Option<String>,
+        context: Context,
+        part: Option<asked::Part>,
+    ) -> Result<(String, String), ToolError> {
         // A fork goes on from the main conversation, whose notes say the mode in force now.
         let (conversation, told) = match context {
             Context::Fork => match self.kit.forks.conversation() {
@@ -37,21 +69,17 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
             },
             Context::Fresh => (None, self.kit.started.clone()),
         };
-        let (id, name) = {
+        let (id, name, past) = {
             let mut state = self.registry.lock();
             // A closed agent that has stopped is let go: its session stays saved, and the
             // registry holds only what can still act.
             state.children.retain(|child| child.open || child.working);
+            let past = state.children.is_empty() && state.listed;
+            state.listed = true;
             let working = state.children.iter().filter(|child| child.working).count();
             if working >= MAX_WORKING {
                 return Err(ToolError::Failed(format!(
                     "{working} agents are working: wait for one to answer first"
-                )));
-            }
-            let open = state.children.iter().filter(|child| child.open).count();
-            if open >= MAX_OPEN {
-                return Err(ToolError::Failed(format!(
-                    "{open} agents are open: close one you no longer need first"
                 )));
             }
             let name = unique(name, &state.children);
@@ -64,6 +92,12 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
             let id = session.id.clone();
             state.children.push(Child {
                 session,
+                brief: Some(brief::brief(&name, conversation.is_some(), part.as_ref())),
+                part: part.map(|part| Assigned {
+                    part,
+                    owes: false,
+                    leaves: false,
+                }),
                 conversation,
                 told,
                 status: String::new(),
@@ -73,23 +107,20 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
                 _known: known,
                 letters: Arc::default(),
             });
-            (id, name)
+            (id, name, past)
         };
-        // Sent once the registry is let go (R6).
+        // Sent once the registry is let go (R6). What the agents before did stays in the list until
+        // new ones begin, all of them gone.
         if let Some(ui) = self.kit.output.ui() {
+            if past {
+                ui.send(Event::AgentsCleared);
+            }
             ui.send(Event::Started {
                 id: id.clone(),
                 name: name.clone(),
             });
         }
-        self.start(&id, task)?;
-        Ok(ToolOutput {
-            report: format!(
-                "Started `{name}` (session {id}): it works in the background. Its answer comes to \
-                 you by itself once it is done; go on with other work, or `wait` when you need it."
-            ),
-            shown: WORKS.into(),
-        })
+        Ok((id, name))
     }
 
     /// Give the agent with session `id` its next task, on a thread of its own. When the OS
@@ -200,13 +231,17 @@ impl Tool for AgentsTool<'_, '_> {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: spec::NAME.into(),
-            description: spec::DESCRIPTION.into(),
-            input: Input::Json(spec::parameters()),
+            description: spec::description(self.kit.splits),
+            input: Input::Json(spec::parameters(self.kit.splits)),
         }
     }
 
     fn call(&self, arguments: &Value) -> Result<ToolOutput, ToolError> {
-        match spec::action(arguments).map_err(ToolError::Failed)? {
+        match asked::action(arguments).map_err(ToolError::Failed)? {
+            Action::Split { .. } if self.kit.splits == Splits::No => Err(ToolError::Failed(
+                "the person has turned splitting off: do the pieces yourself".into(),
+            )),
+            Action::Split { parts, then } => self.split(parts, then.as_deref()),
             Action::Spawn {
                 task,
                 name,

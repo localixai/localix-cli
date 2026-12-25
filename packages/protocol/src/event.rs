@@ -72,7 +72,8 @@ pub enum Event {
     /// What the session spent in all so far, its agents included: sent whole,
     /// never as a change, so nothing need track one.
     Total(Total),
-    /// The lane's conversation went back or began again: its agents are gone.
+    /// The lane's agents are gone: its conversation went back or began again, or new ones begin,
+    /// those before them let go.
     AgentsCleared,
     /// Words put in the composer for the person to change and send (a rewound task).
     Prefill(String),

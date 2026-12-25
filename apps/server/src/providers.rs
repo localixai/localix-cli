@@ -12,7 +12,7 @@ use std::time::Duration;
 use contracts::catalog::{Effort, ModelEntry};
 use models::{CHAT_COMPLETIONS, Catalog, RESPONSES};
 
-use crate::compose::APP;
+use crate::app::APP;
 
 mod adding;
 mod chat;

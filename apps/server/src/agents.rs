@@ -5,12 +5,19 @@
 //! `agents`, `ask` nor `jobs`: one level, and nobody to answer it) behind the same gate, and it
 //! stops with the task or with `x` on its row. Its tasks are recorded in its own session, which
 //! names its parent. A task does not end while its agents work, and what they spend is the task's.
+//!
+//! `split` is the same for the pieces of the work itself: each is done by a fork of its own, all at
+//! the same time, and the call returns once all are done (`split.rs`, `part.rs`).
 
+pub(crate) mod asked;
+mod brief;
 mod child;
 pub(crate) mod fork;
 pub(crate) mod inbox;
 pub(crate) mod kit;
+mod part;
 pub(crate) mod spec;
+mod split;
 mod tool;
 mod wait;
 pub(crate) mod watch;
@@ -47,6 +54,8 @@ pub(crate) struct Registry {
     changed: Condvar,
     /// The main agent's waiting line last said in its task: it is not said again until it changes.
     said: Mutex<String>,
+    /// The main agent split the work of its task: it is not asked whether to.
+    split: AtomicBool,
 }
 
 #[derive(Default)]
@@ -54,11 +63,27 @@ struct State {
     /// The session the agents belong to.
     parent: String,
     children: Vec<Child>,
+    /// The interface lists agents of it, let go or not.
+    listed: bool,
     spent: Spend,
+}
+
+/// A part of a split, given to an agent.
+#[derive(Clone)]
+struct Assigned {
+    part: asked::Part,
+    /// Its check had still to pass as the agent ended.
+    owes: bool,
+    /// The split it is of is over: the agent is let go as it ends.
+    leaves: bool,
 }
 
 struct Child {
     session: Session,
+    /// What it is told before its first task, until then: who it answers to, and how.
+    brief: Option<String>,
+    /// The part of a split it is there for.
+    part: Option<Assigned>,
     /// Away while it works.
     conversation: Option<Conversation>,
     /// The mode it last heard of.
@@ -98,6 +123,7 @@ impl Registry {
             queue,
             changed: Condvar::new(),
             said: Mutex::default(),
+            split: AtomicBool::new(false),
         }
     }
 
@@ -105,6 +131,13 @@ impl Registry {
     fn wait_change(&self, timeout: Duration) {
         let state = self.lock();
         let _ = self.changed.wait_timeout(state, timeout);
+    }
+
+    /// Wait up to `timeout`, or until `over` says so of the agents: asked again as each ends a task.
+    fn wait_until(&self, timeout: Duration, over: impl Fn(&State) -> bool) {
+        // Asked and waited under one lock: an agent that ends in between is not missed (R7).
+        let state = self.lock();
+        let _ = (self.changed).wait_timeout_while(state, timeout, |state| !over(state));
     }
 
     /// Work for session `parent` from now on: the agents of another one are let go.
@@ -122,7 +155,7 @@ impl Registry {
     pub(crate) fn forget(&self, output: &Output) {
         let had = {
             let mut state = self.lock();
-            let had = !state.children.is_empty();
+            let had = std::mem::take(&mut state.listed);
             for child in &state.children {
                 child.stop.store(true, Ordering::SeqCst);
             }
@@ -151,6 +184,7 @@ impl Registry {
             (self.changed.wait_while(state, working)).unwrap_or_else(PoisonError::into_inner);
         drop(state);
         lock(&self.said).clear();
+        self.split.store(false, Ordering::SeqCst);
     }
 
     /// What the agents spent since this was last asked.

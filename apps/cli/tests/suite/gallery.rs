@@ -20,6 +20,7 @@ mod agents;
 mod jobs;
 mod plugins;
 mod session;
+mod split;
 mod typing;
 mod working;
 

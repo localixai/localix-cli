@@ -115,8 +115,9 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
 - **C4**: the prompt cache is a constraint. Nothing rewrites an earlier message unless a budget
   forces it, then in one pass with headroom; what was elided stays elided. Settings that change
   between tasks reach the model as a note at the end.
-- **C5**: untrusted content stays data. Tool output, agents' answers, a monitor's output are
-  tagged (`<agent_result>`, `<monitor>`) where the agent reads them, never instructions.
+- **C5**: untrusted content stays data. Tool output, agents' answers, a monitor's output, the files
+  and the check a part of a split works from are tagged (`<agent_result>`, `<monitor>`, `<part>`)
+  where the agent reads them, never instructions.
 - **C6**: (retired.)
 - **C7**: no task- or site-specific wording in the prompt or the tool descriptions. A rule earns its place by the evals and stays general.
 
@@ -127,7 +128,7 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
   thinks at (under `auto`; it stays the conversation's, so the prompt cache is never broken
   mid-way; a follow-up and a fork keep it, and are not asked). It never judges an answer: a
   message with no call ends the task (owner, 2026-12-21: a push to go on after the model answered
-  is retired). It never writes a call, never changes the tools, the prompt or the mode; each question is bounded to a few seconds. With no advisor (no decision model reachable, `--no-advice`), or one that fails or
+  is retired; a part of a split can be over before one, K9). It never writes a call, never changes the tools, the prompt or the mode; each question is bounded to a few seconds. With no advisor (no decision model reachable, `--no-advice`), or one that fails or
   is late, the loop runs exactly as it does without one: the requests a scripted model receives
   are the same.
 
@@ -210,6 +211,20 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
   another, is refused (`HistoryError::Held`), and the session is not opened there. A session is
   written as it goes, each change appended (JSON Lines: its header, then each task and each fact), never rewritten
   whole; a line a crash cut short is left out when it is read.
+- **K9** _checked_: pieces of a job that need nothing of each other's text are done at the same
+  time. A model writes one word after another, so pieces written in one reply take as long as all
+  of them together. Which pieces there are only the model can tell, and it names them in one call
+  (`agents`' `split`); what llx can do or know without it takes no turn of its own. Each part is a
+  fork of the conversation, so the provider's cache holds its start and nothing above is read
+  again. It begins with the text of its files and with what its check says, and is over once that
+  check, seen to fail before, passes (`Inbox::over`: a run ends so without the model's word, and
+  only so); one that passed already, or was too slow to be waited for, proves nothing, and the part
+  says itself when it is done. A check is a command the model named, run as its own: the gate, the sandbox, the hooks (A1,
+  B3, G5). Parts share a workspace, and often a build, in which one that does not compile fails the
+  checks of all: a check that had not passed is run again once all are written, and a part it
+  still fails goes on, once. The model is asked how many pieces the work is once in each goal,
+  after its first calls (`Inbox::aside`), as it minds best what it read last; nothing else pushes it
+  to split. It is quicker and costs more, so the person can turn it off (`split` in the settings).
 
 ## Protocol rules (the seam between interface and server)
 

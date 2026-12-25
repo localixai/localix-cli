@@ -136,8 +136,8 @@ pub(super) fn parameters(session: bool) -> Value {
 /// The action `arguments` ask for, or what is wrong with them, naming the actions offered where a
 /// session is (`session`) or is not.
 pub(super) fn action(arguments: &Value, session: bool) -> Result<Action, String> {
-    let text = |key: &str| crate::agents::spec::given(arguments, key);
-    let name = text("name").and_then(|name| crate::agents::spec::tidy(&name));
+    let text = |key: &str| crate::agents::asked::given(arguments, key);
+    let name = text("name").and_then(|name| crate::agents::asked::tidy(&name));
     // Only the schema's names, in any case: another is told the ones there are.
     let action = text("action").unwrap_or_default().to_ascii_lowercase();
     match action.as_str() {

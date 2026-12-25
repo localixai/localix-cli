@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use contracts::gate::Open;
+use contracts::gate::{Effect, Gate, Open, Verdict};
 use contracts::inbox::Inbox;
 
 use super::*;
@@ -22,6 +22,8 @@ fn with_inbox(output: &Output, work: impl FnOnce(&MainInbox, &Registry, &Jobs)) 
             plugins: Plugins::none(),
             session: "s".into(),
             cwd: "/w".into(),
+            splits: Splits::Yes,
+            gate: &Open,
         };
         work(&inbox, &registry, jobs);
     });
@@ -81,4 +83,59 @@ fn the_waiting_line_is_said_once_until_the_task_ends() {
         assert_eq!(inbox.wait(), [rendered("three")]);
         assert_eq!(said.text().matches("Waiting").count(), 2, "{}", said.text());
     });
+}
+
+/// A gate that settles a patch and a command as told, and asks the person where it is told nothing.
+struct Settles(Option<Verdict>, Option<Verdict>);
+
+impl Gate for Settles {
+    fn check(&self, _: Effect) -> Verdict {
+        Verdict::Allow
+    }
+
+    fn settled(&self, effect: Effect) -> Option<Verdict> {
+        match effect.tool {
+            "apply_patch" => self.0.clone(),
+            _ => self.1.clone(),
+        }
+    }
+}
+
+#[test]
+fn the_model_is_asked_how_many_pieces_there_are_only_where_parts_can_work_with_nobody_asked() {
+    let output = quiet();
+    let asked = |gate: &dyn Gate, splits: Splits| {
+        let mut said = None;
+        with_inbox(&output, |inbox, registry, jobs| {
+            let inbox = MainInbox {
+                registry,
+                jobs,
+                output: &output,
+                stopped: &|| false,
+                plugins: Plugins::none(),
+                session: inbox.session.clone(),
+                cwd: inbox.cwd.clone(),
+                splits,
+                gate,
+            };
+            said = inbox.aside();
+        });
+        said.is_some()
+    };
+    let workspace = || Some(Verdict::Workspace);
+    assert!(asked(&Settles(workspace(), workspace()), Splits::Yes));
+    // Where commands may only read, a part still reads its files and changes them with patches.
+    assert!(asked(
+        &Settles(workspace(), Some(Verdict::ReadOnly)),
+        Splits::Yes
+    ));
+    // Every command of every part would be a question (no sandbox, a mode that asks).
+    assert!(!asked(&Settles(workspace(), None), Splits::Yes));
+    assert!(!asked(&Settles(None, workspace()), Splits::Yes));
+    // Nothing may be written (`plan`), or the person wants no split.
+    assert!(!asked(
+        &Settles(Some(Verdict::ReadOnly), Some(Verdict::ReadOnly)),
+        Splits::Yes
+    ));
+    assert!(!asked(&Settles(workspace(), workspace()), Splits::No));
 }

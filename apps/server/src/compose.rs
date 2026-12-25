@@ -24,12 +24,12 @@ use std::sync::{Arc, Mutex};
 use contracts::gate::Gate;
 use contracts::hooks::Hooks;
 use contracts::person::{Person, Question, Reply};
-use provider_kit::App;
 use tools::ask::AskTool;
 
 use crate::agents::Registry;
 use crate::agents::inbox::MainInbox;
 use crate::agents::kit::{Kit, Tools};
+use crate::agents::spec::Splits;
 use crate::brake::Brake;
 use crate::gate::{Asker, Stoppable, TerminalGate, Tty};
 use crate::interrupt::Interrupt;
@@ -40,14 +40,6 @@ use crate::output::Output;
 use crate::server::Ui;
 use crate::server::asking::{UiGate, UiPerson};
 use crate::sync::lock;
-
-/// Who calls the providers: attribution, the sign-in pages, the folder sign-ins are saved in.
-pub(crate) const APP: App = App {
-    name: "llx",
-    slug: "llx",
-    version: env!("CARGO_PKG_VERSION"),
-    site: "https://llx.sh",
-};
 
 /// Build a lane's agent from `seat` over `shared`, around `models`, reporting on `output` and
 /// stopped by `interrupt`, and run `work` with it: here the brake, the mode's gate and the
@@ -183,6 +175,7 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         forks: crate::agents::fork::Forks::default(),
         advice: advice.as_ref(),
         hooks: shared.plugins.any().then_some(&agents_hooks as &dyn Hooks),
+        splits: Splits::chosen(crate::settings::now().get("split")),
     };
     // The main session's tools are an agent's, on the session's own gate and stop.
     let main_tools = Tools::new(&kit, base.gate, base.stopped);
@@ -204,6 +197,8 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         plugins: shared.plugins,
         session: seat.session.id.clone(),
         cwd: workspace.root().display().to_string(),
+        splits: kit.splits,
+        gate: base.gate,
     };
     let lane = Lane {
         kit: &kit,

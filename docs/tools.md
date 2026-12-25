@@ -13,7 +13,7 @@ working tree (`git status --short`, 20 rows at most) and its last five commits, 
 | [`bash`](#bash) | Commands: reading, searching, running checks; a long one goes on in the background |
 | [`apply_patch`](#apply_patch) | Files added, changed, deleted or moved, with a patch |
 | [`ask`](#ask) | A question to you |
-| [`agents`](#agents) | Other agents, in parallel |
+| [`agents`](#agents) | Pieces of a job done at the same time; other agents, in parallel |
 | [`jobs`](#jobs) | Monitors, schedules, and the commands `bash` runs in the background |
 | [`mcp`](#mcp) | Only with MCP servers: a program that calls their tools |
 | [`result`](#result) | Only with `--schema`, once the work is done: the data in your shape |
@@ -53,13 +53,28 @@ One to three questions to you, in a session only (not in `exec`). Each is shown 
 
 ## agents
 
-Starts other agents and works with them, in parallel. The model starts one only when you, or the project's instructions (AGENTS.md), ask for agents, delegation or parallel work: on its own it reads and works itself, which costs less for the same result.
+Does independent pieces of a job at the same time, and starts other agents and works with them.
+
+### split
+
+A model writes one word after another, so six modules written in one reply take as long as all six together. When what is to be written or mended comes to two or more pieces that need nothing of each other's text (modules, failing test files, pages), the model names them in one call, `split`, and llx has each done by a copy of the conversation, all at the same time. On DeepSeek V4.1 Flash six modules take 18 s so, where they took 38 to 47.
+
+- A part names the `files` it has to see whole and its `check`, the project's own command that fails now and passes once that part is done. It begins with the text of those files and with what its check says, so its first turn is the work itself; its check is run again each time its files change, and once it passes the part is done, with no turn spent on looking or on saying so. A part with no check (a page of documentation), or with one that proves nothing, as it passed before the work or took more than 2 s to say, says itself when it is done.
+- What the conversation has read is not given again, and a copy's first request starts where the provider's prompt cache already holds the conversation's. A long file that several parts name is given to none of them: each reads the lines it needs.
+- Once all are written, a check that had not passed is run again, as one part that does not compile yet fails the checks of all; a part whose check still fails goes on once more. Then `then`, the check of the whole, is run, and the model answers.
+- Up to 8 parts work at once and the rest wait; a split has 32 at most. Each is listed under the prompt with what it does now, has a view of its own, stops with `x` on its row, and asks the same gate as any agent. The commands a part and `then` name pass your rules and [plugin hooks](usage.md#plugins) as any command does.
+- It is quicker and it costs more, as each part reads its own files at the full price: 1.4 to 1.7 times as much on DeepSeek V4.1 Flash, 1.4 to 2.4 times on gpt-6.1-terra. What a part writes should be worth that: six modules took gpt-6.1-terra 37 s instead of 77, four small ones in Rust 26 s instead of 48, nine faults in four files 15 s instead of 22, and six pages of documentation, which each part checks by itself, 41 s where they took 34.
+- The model is asked once in a task, after its first calls, how many pieces the work is. In 36 such moments with one piece, or with steps that build on each other, it split none. It is asked only where the parts can work with no question to you at each step: not in `plan`, nor on Windows, which has no sandbox, but in `bypass`. `"split": false` in `~/.config/llx/settings.json` turns it off.
+
+### Other agents
+
+The model starts one only when you, or the project's instructions (AGENTS.md), ask for agents, delegation or parallel work.
 
 - `spawn` (a task, a short name, and `context`) starts one on a thread of its own and returns at once; `send` tells one more (read at its next step while it works, or a new task once it is done); `wait` (some or all, `timeout_ms`: 30 s by default, 600 s at most) returns the answers that came; `list` shows them; `close` ends one. At most 6 are open and 8 working, a closed one that has not stopped yet among them.
 - An agent's answer, its final message, reaches the main agent by itself at its next step as an `<agent_result>` message; a task does not end while its agents work.
 - An agent is a session of its own whose parent is the main one: it has the same tools but `agents`, `ask`, `jobs` and `mcp` (one level, and nobody to answer it), offered the same way, and asks the same gate, its approvals marked `[agent name]` and asked one at a time.
 - By default an agent is a fork: its conversation is the main one as the last request sent it, then the turn that started it, so it reads nothing again and its first request starts where the provider's prompt cache already holds the main session's. With `context: "fresh"` it opens with the context alone and sees nothing of the main conversation.
-- It stops with the task (Ctrl-C, the time limit) or alone (`x` on its row), and what it spends counts in the task's turns and cost (and in `--json`'s `turn` events and `usage`).
+- It stops with the task (Ctrl-C, the time limit) or alone (`x` on its row), and what it spends counts in the task's turns and cost (and in `--json`'s `usage`).
 - Its tasks are saved as a session that names its parent; `llx sessions` lists the main ones with how many agents each started, and `resume` never picks an agent's.
 
 ## jobs

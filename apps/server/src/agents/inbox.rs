@@ -1,12 +1,18 @@
 //! What reaches a run between its turns. The main agent's: what the person sent while it worked
 //! (first: the person comes before what they started), each a request the plugins'
-//! `UserPromptSubmit` takes first (G5), then the lane's queue, oldest first. An agent's own: what
-//! the main agent sent it while it worked.
+//! `UserPromptSubmit` takes first (G5), then the lane's queue, oldest first; and, once its work has
+//! begun, that pieces of it can be done at the same time. An agent's own: what the main agent sent
+//! it while it worked, and for a part of a split what its files and its check say.
 
 use std::sync::Mutex;
+use std::sync::atomic::Ordering;
 
+use contracts::gate::{Effect, Gate, Needs, Subject, Verdict};
 use contracts::inbox::Inbox;
 
+use super::kit::{BASH, PATCH};
+use super::part::Own;
+use super::spec::{ASIDE, Splits};
 use super::watch::Watch;
 use super::{POLL, Registry};
 use crate::output::Output;
@@ -24,6 +30,9 @@ pub(crate) struct MainInbox<'a> {
     /// The session's id and its workspace, as the plugins' hooks are told them.
     pub session: String,
     pub cwd: String,
+    /// Whether the main agent may split its work of its own accord.
+    pub splits: Splits,
+    pub gate: &'a dyn Gate,
 }
 
 impl MainInbox<'_> {
@@ -40,6 +49,33 @@ impl MainInbox<'_> {
                 None
             }
         }
+    }
+}
+
+impl MainInbox<'_> {
+    /// Whether the parts of a split could work with the person asked nothing: their files changed
+    /// with patches, their commands run. Else each part would bring up a question for each.
+    fn unasked(&self) -> bool {
+        let settled = |tool, subject, needs| {
+            self.gate.settled(Effect {
+                tool,
+                subject,
+                summary: "",
+                needs,
+            })
+        };
+        // Where nothing confines a command, each is asked as one that runs as it is (B3).
+        let needs = match tools::shell::confines() {
+            true => Needs::Sandbox,
+            false => Needs::Open,
+        };
+        let writes = settled(PATCH, Subject::Path("a"), Needs::Sandbox);
+        let runs = settled(BASH, Subject::Command("cat a"), needs);
+        matches!(writes, Some(Verdict::Allow | Verdict::Workspace))
+            && matches!(
+                runs,
+                Some(Verdict::Allow | Verdict::Workspace | Verdict::ReadOnly)
+            )
     }
 }
 
@@ -62,6 +98,11 @@ impl Inbox for MainInbox<'_> {
 
     fn expecting(&self) -> bool {
         self.registry.working() > 0 || self.jobs.expecting()
+    }
+
+    fn aside(&self) -> Option<String> {
+        let may = self.splits == Splits::Yes && !self.registry.split.load(Ordering::SeqCst);
+        (may && self.unasked()).then(|| ASIDE.into())
     }
 
     fn wait(&self) -> Vec<String> {
@@ -104,10 +145,12 @@ impl Letters {
     }
 }
 
-/// An agent's inbox: its letters, shown in its view as they are read.
-pub(crate) struct AgentInbox<'a> {
-    pub letters: &'a Letters,
-    pub watch: &'a Watch<'a>,
+/// An agent's inbox: its letters, shown in its view as they are read, and its part's news.
+pub(super) struct AgentInbox<'a> {
+    pub(super) letters: &'a Letters,
+    pub(super) watch: &'a Watch<'a>,
+    /// The part of a split it does.
+    pub(super) part: Option<&'a Own<'a>>,
 }
 
 impl Inbox for AgentInbox<'_> {
@@ -119,7 +162,12 @@ impl Inbox for AgentInbox<'_> {
         letters
             .into_iter()
             .map(|letter| format!("The agent that started you says: {letter}"))
+            .chain(self.part.and_then(Own::news))
             .collect()
+    }
+
+    fn over(&self) -> Option<String> {
+        self.part.and_then(Own::over)
     }
 
     fn expecting(&self) -> bool {

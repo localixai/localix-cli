@@ -10,7 +10,7 @@ use local::{Host, Kind, Unsaid};
 use provider_kit::store;
 use serde_json::{Value, json};
 
-use crate::compose::APP;
+use crate::app::APP;
 
 use super::{Provider, catalog, hosts};
 

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use contracts::tool::{ToolError, ToolOutput};
 
 use super::tool::AgentsTool;
-use super::{POLL, State, spec};
+use super::{POLL, State, asked};
 
 impl AgentsTool<'_, '_> {
     /// Wait for one of `agents` (any agent working, when none is named) to answer.
@@ -95,7 +95,7 @@ impl AgentsTool<'_, '_> {
 /// The agent `agent` names, among those `state` holds: its name, or its session id. The index is
 /// good while the caller keeps the guard (R7).
 pub(super) fn find(state: &State, agent: &str) -> Result<usize, ToolError> {
-    let wanted = spec::tidy(agent).unwrap_or_default();
+    let wanted = asked::tidy(agent).unwrap_or_default();
     let at = (state.children.iter())
         .position(|child| child.session.id == agent.trim() || child.session.name == wanted);
     at.ok_or_else(|| {

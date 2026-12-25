@@ -58,6 +58,9 @@ struct Router {
     panics: Vec<&'static str>,
     /// The main agent's turn after one of these agents started waits until it is thinking.
     after: Vec<&'static str>,
+    /// Every agent thinks this long, and how many did at once: now, and at the most.
+    think: Duration,
+    thinking: Mutex<(usize, usize)>,
 }
 
 impl Router {
@@ -202,6 +205,16 @@ impl Chat for Router {
                 std::thread::sleep(Duration::from_millis(10));
             }
             std::thread::sleep(self.slow_for);
+        }
+        if key != "main" && !self.think.is_zero() {
+            let count = |by: isize| {
+                let mut thinking = self.thinking.lock().unwrap();
+                thinking.0 = thinking.0.saturating_add_signed(by);
+                thinking.1 = thinking.1.max(thinking.0);
+            };
+            count(1);
+            std::thread::sleep(self.think);
+            count(-1);
         }
         assert!(!self.panics.contains(&key.as_str()), "a panic of a test");
         if self.fails.contains(&key.as_str()) {
@@ -542,6 +555,307 @@ fn agents_started_together_think_at_the_same_time() {
         together.sort();
         assert_eq!(together, ["x", "y"]);
         assert_eq!(delivered(rig), 2, "the task waited for both");
+        0
+    });
+}
+
+/// A split into parts of these names, each its file.
+fn split(id: &str, names: &[&str]) -> Completion {
+    let parts: Vec<_> = (names.iter())
+        .map(|name| json!({"name": name, "task": format!("write src/{name}.ts")}))
+        .collect();
+    call(id, json!({"action": "split", "parts": parts}))
+}
+
+#[test]
+fn a_split_does_its_parts_at_the_same_time_and_gives_what_each_did_as_its_result() {
+    let reply = split("c1", &["cart", "money"]);
+    let mut chat = Router::new(&[
+        ("main", vec![reply.clone(), says("Both are written.")]),
+        ("cart", vec![says("cart.ts written, its tests pass.")]),
+        ("money", vec![says("money.ts written, its tests pass.")]),
+    ]);
+    chat.meet = vec!["cart", "money"];
+    composed_with(crate::modes::built("bypass"), true, &chat, |rig| {
+        rig.task("write the modules");
+        let mut together = chat.together.lock().unwrap().clone();
+        together.sort();
+        assert_eq!(together, ["cart", "money"], "written at the same time");
+        let (failed, did) = &results(rig)[0];
+        assert!(!failed, "{did}");
+        assert!(did.contains("cart.ts written, its tests pass."), "{did}");
+        assert!(did.contains("money.ts written, its tests pass."), "{did}");
+        assert_eq!(delivered(rig), 0, "in the result, never said again");
+        let asked = chat.asked.lock().unwrap();
+        assert_eq!(asked["main"].len(), 2, "no turn goes on waiting");
+        // Each goes on from this conversation, with the split above it, which says what the
+        // others do: the provider's prompt cache holds all of it.
+        let (main, cart) = (&asked["main"][0], &asked["cart"][0]);
+        assert_eq!(&cart[..main.len()], &main[..]);
+        assert_eq!(cart[main.len()], reply.message());
+        assert_eq!(
+            cart.last(),
+            Some(&Message::User("Goal: write src/cart.ts".into()))
+        );
+        0
+    });
+}
+
+#[test]
+fn a_part_whose_check_passes_is_done_with_no_turn_more_and_the_whole_is_checked_at_once() {
+    let part = |name: &str| {
+        let (file, check) = (format!("{name}.txt"), format!("grep -q done {name}.txt"));
+        json!({"name": name, "files": [file], "check": check})
+    };
+    let write = |name: &str| {
+        let patch = format!("*** Begin Patch\n*** Add File: {name}.txt\n+done\n*** End Patch");
+        Completion {
+            text: Some(format!("Writes {name} whole.")),
+            ..crate::testing::calls(&[("p1", "apply_patch", json!(patch))])
+        }
+    };
+    let split = json!({
+        "action": "split", "task": "write it", "parts": [part("a"), part("b")], "then": "cat a.txt b.txt",
+    });
+    let never = || says("Asked for nothing.");
+    let chat = Router::new(&[
+        ("main", vec![call("c1", split), says("Both are written.")]),
+        ("a", vec![write("a"), never()]),
+        ("b", vec![write("b"), never()]),
+    ]);
+    composed_with(crate::modes::built("bypass"), true, &chat, |rig| {
+        rig.task("write two files");
+        let (failed, came) = &results(rig)[0];
+        assert!(!failed, "{came}");
+        let a = "Writes a whole.\nIts check passes: `grep -q done a.txt`.\n</agent_result>";
+        assert!(came.contains(a), "{came}");
+        assert!(
+            came.contains("Then `cat a.txt b.txt`:\nExit code: 0"),
+            "{came}"
+        );
+        assert!(came.ends_with("done\ndone"), "{came}");
+        let asked = chat.asked.lock().unwrap();
+        assert_eq!(
+            (asked["a"].len(), asked["b"].len()),
+            (1, 1),
+            "one turn each"
+        );
+        // It began with its file, not there yet, and with what its check says.
+        let begun = asked["a"][0].last().and_then(Message::said).unwrap();
+        assert!(
+            begun.contains("=== a.txt: cat: a.txt: No such file"),
+            "{begun}"
+        );
+        assert!(
+            begun.contains("Your check (`grep -q done a.txt`), as things are:"),
+            "{begun}"
+        );
+        0
+    });
+}
+
+#[test]
+fn a_part_whose_check_waits_on_the_others_is_checked_again_once_all_are_written() {
+    // As where one build holds them all: `a`'s check fails until `b` is written too, and `c` is
+    // wrong still. Nothing of `a` is asked again, and `c` goes on where it was.
+    let part = |name: &str, check: &str| json!({"name": name, "files": [format!("{name}.txt")], "check": check});
+    let write = |name: &str, text: &str| {
+        let patch = format!("*** Begin Patch\n*** Add File: {name}.txt\n+{text}\n*** End Patch");
+        crate::testing::calls(&[("p1", "apply_patch", json!(patch))])
+    };
+    let mend = "*** Begin Patch\n*** Update File: c.txt\n@@\n-wrong\n+right\n*** End Patch";
+    let split = json!({"action": "split", "task": "write it", "then": "cat a.txt b.txt c.txt", "parts": [
+        part("a", "cat a.txt b.txt"), part("b", "sleep 0.3; cat b.txt"), part("c", "grep right c.txt"),
+    ]});
+    let mut chat = Router::new(&[
+        (
+            "main",
+            vec![call("c1", split), says("All three are written.")],
+        ),
+        (
+            "a",
+            vec![write("a", "a"), says("a is written; b is not there yet.")],
+        ),
+        ("b", vec![write("b", "b")]),
+        (
+            "c",
+            vec![
+                write("c", "wrong"),
+                says("c is written."),
+                crate::testing::calls(&[("p2", "apply_patch", json!(mend))]),
+            ],
+        ),
+    ]);
+    // `b` is written last.
+    chat.slow = vec!["b"];
+    composed_with(crate::modes::built("bypass"), true, &chat, |rig| {
+        rig.task("write three files");
+        let (failed, came) = &results(rig)[0];
+        assert!(!failed, "{came}");
+        assert!(
+            came.contains("Now that all are written, the check of `a` passes too."),
+            "{came}"
+        );
+        assert!(
+            came.contains("Its check passes: `grep right c.txt`."),
+            "{came}"
+        );
+        assert!(came.ends_with("a\nb\nright"), "{came}");
+        let asked = chat.asked.lock().unwrap();
+        assert_eq!((asked["a"].len(), asked["c"].len()), (2, 3));
+        // `c` reads what its check says now, and not its file again.
+        let told = asked["c"][2].last().and_then(Message::said).unwrap();
+        assert!(
+            told.contains("(`grep right c.txt`)") && !told.contains("==="),
+            "{told}"
+        );
+        assert_eq!(
+            rig.agents.lock().children.iter().filter(|c| c.open).count(),
+            0
+        );
+        0
+    });
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test waits, bounded, for the parts to be at work: there is no event to wait on"
+)]
+fn a_split_the_person_stops_leaves_no_agent_open() {
+    let mut chat = Router::new(&[("main", vec![split("c1", &["a", "b"])])]);
+    chat.slow = vec!["a", "b"];
+    composed_with(crate::modes::built("bypass"), true, &chat, |rig| {
+        let interrupt = rig.interrupt;
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let thinking = || chat.asked.lock().unwrap().contains_key("b");
+                for _ in 0..500 {
+                    if thinking() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                interrupt.stop();
+            });
+            rig.task("write two files");
+        });
+        let state = rig.agents.lock();
+        let left: Vec<&str> = (state.children.iter())
+            .filter(|child| child.open || child.working)
+            .map(|child| child.session.name.as_str())
+            .collect();
+        assert!(
+            left.is_empty(),
+            "{left:?} would count against the agents of the next task"
+        );
+        0
+    });
+}
+
+/// A split into parts of these names, each with `check`.
+fn checked_by(names: &[&str], check: &str) -> Completion {
+    let parts: Vec<_> = (names.iter())
+        .map(|name| json!({"name": name, "files": [format!("{name}.txt")], "check": check}))
+        .collect();
+    call(
+        "c1",
+        json!({"action": "split", "task": "write it", "parts": parts}),
+    )
+}
+
+#[test]
+fn eight_parts_work_at_most_the_second_time_too() {
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+    let mut chat = Router::new(&[("main", vec![checked_by(&names, "false"), says("Done.")])]);
+    chat.think = Duration::from_millis(60);
+    composed_with(crate::modes::built("bypass"), true, &chat, |rig| {
+        rig.task("write ten files");
+        let asked = chat.asked.lock().unwrap();
+        let turns: Vec<usize> = names.iter().map(|name| asked[*name].len()).collect();
+        assert_eq!(turns, [2; 10], "each went on once: its check fails still");
+        let most = chat.thinking.lock().unwrap().1;
+        assert!((2..=8).contains(&most), "{most} at once");
+        0
+    });
+}
+
+#[test]
+fn a_check_that_passed_before_any_work_is_no_proof_of_it() {
+    let chat = Router::new(&[("main", vec![checked_by(&["a", "b"], "true"), says("Done.")])]);
+    composed_with(crate::modes::built("bypass"), true, &chat, |rig| {
+        rig.task("write two files");
+        let came = &results(rig)[0].1;
+        assert!(came.contains("<agent_result agent=\"a\""), "{came}");
+        assert!(
+            !came.contains("passes too") && !came.contains("Its check passes"),
+            "{came}"
+        );
+        0
+    });
+}
+
+#[test]
+fn how_many_pieces_there_are_is_asked_once_a_task_and_not_after_the_answer() {
+    let look = || crate::testing::calls(&[("b1", "bash", json!({"command": "true"}))]);
+    let chat = Router::new(&[(
+        "main",
+        vec![
+            // Split at once, with nothing looked at: there is nothing left to ask.
+            checked_by(&["a", "b"], "true"),
+            says("Both are written."),
+            look(),
+            look(),
+            says("Nothing to do."),
+        ],
+    )]);
+    composed_with(crate::modes::built("bypass"), true, &chat, |rig| {
+        let asked = |rig: &Rig| {
+            let asks = |said: &&String| said.contains("how many pieces is the work");
+            users(rig).iter().filter(asks).count()
+        };
+        rig.task("write two files");
+        assert_eq!(asked(rig), 0);
+        rig.task("and check them");
+        assert_eq!(asked(rig), 1, "once, after the first of its calls");
+        0
+    });
+}
+
+#[test]
+fn a_part_that_stopped_is_told_as_such_beside_the_others() {
+    let mut chat = Router::new(&[
+        (
+            "main",
+            vec![split("c1", &["down", "well"]), says("One is left.")],
+        ),
+        ("well", vec![says("Written.")]),
+    ]);
+    chat.fails = vec!["down"];
+    composed_with(crate::modes::built("bypass"), true, &chat, |rig| {
+        rig.task("write two files");
+        let (failed, came) = &results(rig)[0];
+        assert!(!failed && came.contains("Written."), "{came}");
+        assert!(came.contains("It stopped: the model is down."), "{came}");
+        // It is gone: nothing invites the model to go on with it.
+        assert!(!came.contains("`send`"), "{came}");
+        0
+    });
+}
+
+#[test]
+fn a_split_of_more_parts_than_may_work_at_once_does_them_all_and_leaves_none_open() {
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+    let spawn = call("c2", json!({"task": "t", "name": "later"}));
+    let chat = Router::new(&[("main", vec![split("c1", &names), spawn, says("Done.")])]);
+    composed_with(crate::modes::built("bypass"), true, &chat, |rig| {
+        rig.task("write ten files");
+        let results = results(rig);
+        for name in names {
+            let came = format!("<agent_result agent=\"{name}\"");
+            assert!(results[0].1.contains(&came), "{name}: {}", results[0].1);
+        }
+        assert!(!results[1].0, "ten were let go: {}", results[1].1);
         0
     });
 }

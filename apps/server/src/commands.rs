@@ -19,7 +19,7 @@ use clap::Parser;
 
 use crate::cli::{Cli, Command, ExecCommand, ResumeArgs, joined};
 use crate::error::{self, Failure};
-use crate::{compose, exit, logs};
+use crate::{exit, logs};
 use run::{Front, Kind};
 
 /// The process's command line parsed and its command run, a session shown at this terminal
@@ -29,7 +29,7 @@ pub fn main(front: &'static dyn Front) -> i32 {
     if std::env::args_os().nth(1).as_deref() == Some(tools::mcp::ENGINE.as_ref()) {
         return tools::mcp::engine();
     }
-    if let Some(config) = provider_kit::store::dir(compose::APP) {
+    if let Some(config) = provider_kit::store::dir(crate::app::APP) {
         // On Windows a file is as private as the folder it is in: the keys' own is made the
         // person's alone before anything is kept there.
         #[cfg(windows)]

@@ -68,6 +68,62 @@ fn core_7_3_6_deny_refuses_the_call_and_the_model_reads_why() {
 }
 
 #[test]
+fn host_7_3_6_the_commands_a_split_names_are_calls_the_hooks_see() {
+    // §7.3.6: "before every tool call". Host choice: the commands named in a `split` (a part's
+    // check, the check of the whole) and those that read a part's files run as `bash` calls of
+    // their own, so a hook that judges commands judges these too, and what it denies does not run.
+    let lab = Lab::new();
+    let plugin = lab.plugin("probe");
+    let pre = lab.handler("pre");
+    let whole = r#""command":"touch whole""#;
+    plugin.on(&[(
+        "PreToolUse",
+        &pre,
+        &Says::when(whole, &deny("Not the whole.")),
+    )]);
+    let part = |name: &str| {
+        let (file, check) = (format!("{name}.txt"), format!("grep done {name}.txt"));
+        json!({"name": name, "files": [file], "check": check})
+    };
+    let write = |name: &str| {
+        let reply = Reply::create(&format!("{name}.txt"), "done");
+        Reply::only_for(&format!("You are `{name}`,"), reply)
+    };
+    let split = json!({
+        "action": "split", "task": "write it", "parts": [part("a"), part("b")], "then": "touch whole",
+    });
+    let ends = Reply::only_for("All the parts have ended", Reply::done("Done."));
+    let model = Model::start(vec![
+        Reply::call("agents", split),
+        write("a"),
+        write("b"),
+        ends,
+    ]);
+    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+    let inputs = pre.inputs();
+    let mut commands: Vec<&str> = (inputs.iter())
+        .filter(|input| input["tool_name"] == "bash")
+        .map(|input| input["tool_input"]["command"].as_str().unwrap())
+        .collect();
+    commands.sort_unstable();
+    let twice = ["grep done a.txt"; 2]
+        .into_iter()
+        .chain(["grep done b.txt"; 2]);
+    let seen: Vec<&str> = ["cat -- a.txt", "cat -- b.txt"]
+        .into_iter()
+        .chain(twice)
+        .chain(["touch whole"])
+        .collect();
+    assert_eq!(commands, seen);
+    assert!(!lab.work.join("whole").exists());
+    assert!(
+        said(&model, 3).contains("Not the whole."),
+        "{}",
+        said(&model, 3)
+    );
+}
+
+#[test]
 fn core_7_3_6_a_denied_patch_changes_nothing() {
     // §7.3.6: "If any handler returns `deny`, the tool call is denied."
     let lab = Lab::new();

@@ -5,6 +5,7 @@
 
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::time::SystemTime;
 
 use contracts::tool::ToolError;
 
@@ -18,6 +19,11 @@ pub struct Workspace {
     /// The environment commands run with, when it is not this process's: one a test gives.
     env: Option<Vec<(String, String)>>,
 }
+
+/// A file as it is on disk, by when it was last written and how long it is: one that was changed
+/// has another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp(SystemTime, u64);
 
 impl Workspace {
     /// The workspace at `root`, which must exist.
@@ -84,6 +90,12 @@ impl Workspace {
             self.allowed(&wanted, &followed(&wanted)?)?;
         }
         Ok(wanted)
+    }
+
+    /// The file at `path` as it is now; `None` when there is none that may be read.
+    pub fn stamp(&self, path: &str) -> Option<Stamp> {
+        let meta = std::fs::metadata(self.readable(path).ok()?).ok()?;
+        Some(Stamp(meta.modified().ok()?, meta.len()))
     }
 
     /// Where `path` points, for changing: as [`Self::readable`], but only inside the root once

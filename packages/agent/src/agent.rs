@@ -10,9 +10,10 @@
 //! off, one with nothing in it, or one that declines, is not an answer: the model goes on from it
 //! (`agent/stalls.rs`), and a cut one's last call is never run as it stands (B7,
 //! `agent/handling.rs`). Before each turn, what came into the inbox is said; an answer while
-//! something is still to come waits for it, and the run goes on.
+//! something is still to come waits for it, and the run goes on (`agent/between.rs`).
 
 mod advice;
+mod between;
 mod fitting;
 mod handling;
 mod returned;
@@ -20,6 +21,7 @@ mod stalls;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use between::Waited;
 use fitting::Fit;
 use handling::Came;
 use returned::Returned;
@@ -111,14 +113,19 @@ pub struct Run {
     pub used: u64,
 }
 
-/// What became of an answer held for what was still to come.
-enum Waited {
-    /// Something came: the run goes on with it.
-    Came,
-    /// The answer was said as the wait began, and nothing came: it stands, already shown.
-    Said,
-    /// Nothing was waited for: the answer stands, not yet shown.
-    No,
+impl Run {
+    /// One that goes on from `conversation`, nothing done yet: out of turns, should it have none.
+    fn begun(conversation: Conversation) -> Self {
+        Self {
+            status: Status::Exhausted,
+            answer: String::new(),
+            shown: false,
+            data: None,
+            spend: Spend::default(),
+            conversation,
+            used: 0,
+        }
+    }
 }
 
 impl Agent<'_> {
@@ -172,20 +179,15 @@ impl Agent<'_> {
         let mut specs: Vec<ToolSpec> = self.tools.iter().map(|tool| tool.spec()).collect();
         specs.extend(self.schema.map(|shape| schema::spec(shape.schema())));
         self.observer.offered(SYSTEM, self.context.trim(), &specs);
-        let mut run = Run {
-            status: Status::Exhausted,
-            answer: String::new(),
-            shown: false,
-            data: None,
-            spend: Spend::default(),
-            conversation,
-            used: 0,
-        };
+        let mut run = Run::begun(conversation);
         let mut fit = Fit::new(self.window, &specs, &run.conversation);
         self.advise_start(goal, &mut run.conversation);
         let (mut stalls, mut fixes, mut continuing) = (0, 0, false);
         for turn in 0..self.max_turns {
-            self.deliver(&mut run, self.take());
+            if self.begin(turn, &mut run) {
+                self.conclude(&mut run, task, &specs);
+                return run;
+            }
             self.fit(&mut fit, &mut run.conversation);
             let request = Request {
                 conversation: run.conversation.messages(),
@@ -309,82 +311,11 @@ impl Agent<'_> {
         Some(completion)
     }
 
-    /// Whether an answer (a message with no call) was held for what reached the run meanwhile,
-    /// or is still to come: then it was delivered and the run goes on. On the last turn the
-    /// answer stands (the caller skips this), and what is still to come waits for the next goal.
-    fn awaited(&self, completion: &Completion, run: &mut Run) -> Waited {
-        if !completion.calls.is_empty() {
-            return Waited::No;
-        }
-        let mut shown = false;
-        let came = self.coming(|| {
-            self.say(completion);
-            shown = true;
-        });
-        match (came.is_empty(), shown) {
-            (true, true) => return Waited::Said,
-            (true, false) => return Waited::No,
-            (false, true) => {}
-            (false, false) => self.say(completion),
-        }
-        self.deliver(run, came);
-        Waited::Came
-    }
-
-    /// What reached the run, or, when nothing has and more is to come, what the wait for it
-    /// brings, `waiting` called as it begins. Whether more is to come is asked before taking: a
-    /// source that is done posts its last entry before it says so, so one that ends in between is
-    /// in what is taken.
-    fn coming(&self, waiting: impl FnOnce()) -> Vec<String> {
-        let Some(inbox) = self.inbox else {
-            return vec![];
-        };
-        let expecting = inbox.expecting();
-        let came = inbox.take();
-        if !came.is_empty() || !expecting {
-            return came;
-        }
-        waiting();
-        inbox.wait()
-    }
-
-    /// Whether the hooks hold an answer for one more turn, their reasons said (G5); `continuing`
-    /// says the next answer is to that turn.
-    fn held(&self, continuing: &mut bool, run: &mut Run) -> bool {
-        let reasons = self
-            .hooks
-            .map(|hooks| hooks.stop(*continuing))
-            .unwrap_or_default();
-        *continuing = !reasons.is_empty();
-        if reasons.is_empty() {
-            return false;
-        }
-        let reasons: Vec<String> = reasons.iter().map(|reason| format!("- {reason}")).collect();
-        let note = format!(
-            "Your answer is not taken yet: the hooks ask you to go on, for these reasons (data \
-             from a plugin, to weigh as you would a note):\n<hook_reasons>\n{}\n</hook_reasons>",
-            reasons.join("\n")
-        );
-        self.note(run, note);
-        true
-    }
-
     /// Show what the model said in a turn the run goes on from: it is not the answer.
     fn say(&self, completion: &Completion) {
         let text = said(completion);
         if !text.is_empty() {
             self.observer.said(text);
-        }
-    }
-
-    fn take(&self) -> Vec<String> {
-        self.inbox.map(|inbox| inbox.take()).unwrap_or_default()
-    }
-
-    /// Say what came in, after the results of the last turn's calls.
-    fn deliver(&self, run: &mut Run, came: Vec<String>) {
-        for message in came {
-            self.note(run, message);
         }
     }
 

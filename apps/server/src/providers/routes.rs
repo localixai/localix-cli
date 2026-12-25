@@ -10,7 +10,7 @@ use contracts::chat::Chat;
 use models::CHAT_COMPLETIONS;
 
 use super::{MESSAGES_HOSTS, Provider, Vars, catalog};
-use crate::compose::APP;
+use crate::app::APP;
 use crate::sync::lock;
 
 /// The wire a route speaks, by the name ACP gives it (`LlmProtocol`).

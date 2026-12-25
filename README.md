@@ -50,7 +50,9 @@ Six agents did three jobs on DeepSeek V4.1 Flash (the December 14 release), on D
 
 Every run was solved. On the six modules Claude Code, llx and OpenCode are even, as there the model does nothing but write. On the bugs llx took 7 steps, the others 11 to 20.
 
-<sub>llx is the build of `3e870c82`: six runs of the MCP job, five of each of the others. The other agents: three runs of each job, but two of the MCP job for OpenCode and five for pi, which took 9 to 38 s. Every agent had a clean home with the settings it comes with. The MCP server took 200 ms a call, as one across the network does. The price is the host's. On its own GPT models Codex calls MCP servers from a program, as llx, OpenCode and pi do here; on this one it does not. Every run: [benchmark/compare](benchmark/compare/2026-12-25.json); the script and how it is kept fair: [benchmark](benchmark/README.md#popular-agents-one-model).</sub>
+llx has since learnt to do [independent pieces at the same time](docs/tools.md#split): four runs of the six modules took 16 to 22 s, and seven of the nine bugs 12 to 21 s, at 1.4 to 1.7 times the price of those jobs above.
+
+<sub>llx is a build of that morning, before it split work: six runs of the MCP job, five of each of the others. The other agents: three runs of each job, but two of the MCP job for OpenCode and five for pi, which took 9 to 38 s. Every agent had a clean home with the settings it comes with. The MCP server took 200 ms a call, as one across the network does. The price is the host's. On its own GPT models Codex calls MCP servers from a program, as llx, OpenCode and pi do here; on this one it does not. Every run: [benchmark/compare](benchmark/compare/2026-12-25.json); the script and how it is kept fair: [benchmark](benchmark/README.md#popular-agents-one-model).</sub>
 
 ## Measured
 
@@ -98,6 +100,7 @@ Run `/login` for a ChatGPT sign-in, OpenRouter, or a compatible provider from th
 
 llx is a model in a loop over five tools: `bash`, `apply_patch`, `ask`, `agents` and `jobs`, and a sixth, `mcp`, where it has MCP servers to call. It reads, searches and runs your checks through the shell, and changes files with patches.
 
+- **Independent pieces at the same time.** A model writes one word after another. When a job is several modules, failing test files or pages, llx has copies of the conversation do them all at once, each held to its own test, then checks the whole ([split](docs/tools.md#split)).
 - **Fast and small.** One Rust binary, about 3 MB compressed, with no runtime to install. Each agent it starts is a thread of the same process and adds about 1 MB ([measured](#what-each-more-agent-costs)).
 - **Built from the ground up.** The core pieces run on Rust libraries built specifically for agents: [flowdown](https://github.com/localixai/flowdown) streams Markdown and terminal widgets with zero parser dependencies, [flowschema](https://github.com/localixai/flowschema) validates JSON Schema without allocating, and [flowapi](https://github.com/localixai/flowapi) generates typed ACP and MCP schemas. CI fails if the release binary for macOS or Linux grows past its limit.
 - **Sandboxed by default.** Commands run in the OS sandbox with no network. On macOS they write only inside the project (never `.git`); on Linux commands only read while file changes go through patches; on Windows, which has no sandbox for them, each command asks first. Anything outside asks first ([modes and trust](docs/modes.md)).
@@ -132,7 +135,7 @@ llx is a model in a loop over five tools: `bash`, `apply_patch`, `ask`, `agents`
 
 ## At your terminal
 
-Finished output goes to your terminal's scrollback. Up to six parallel agents run as threads of one `llx` process, and up to eight sessions run side by side in a project (`←` to switch). Answers stream through [flowdown](https://github.com/localixai/flowdown) with diffs, tables, code under file names, and optional keyboard widgets.
+Finished output goes to your terminal's scrollback. Up to eight agents work at once as threads of one `llx` process, and up to eight sessions run side by side in a project (`←` to switch). Answers stream through [flowdown](https://github.com/localixai/flowdown) with diffs, tables, code under file names, and optional keyboard widgets.
 
 <p align="center">
   <img src="docs/assets/files-dark.svg" alt="An answer as llx draws it in a terminal: a file tree, code under its file's name, a diff, a formula, a quote with its source and a footnote" width="49%">

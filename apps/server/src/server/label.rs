@@ -46,7 +46,7 @@ pub(crate) fn label(name: &str, args: &Value) -> protocol::Label {
             what(("Asking", "Asked"), count(n, "question"))
         }
         "agents" => {
-            let (verb, subject) = crate::agents::spec::describe(args);
+            let (verb, subject) = crate::agents::asked::describe(args);
             what(verb, one_line(&subject))
         }
         "jobs" => {

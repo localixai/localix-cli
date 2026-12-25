@@ -3,11 +3,14 @@
 //! main session; its turns count in the trace and in `--json` as the task's. Its approvals name
 //! it, so the person knows which agent asks.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use agent::observer::Observer;
 use contracts::chat::{Ending, ToolCall, Usage, Words};
 use contracts::gate::{Effect, Gate, Verdict};
 use contracts::tool::{ToolError, ToolOutput, ToolSpec};
 
+use super::kit::PATCH;
 use crate::output::{Output, Written, logged};
 use crate::server::label::{label, works_on};
 use protocol::Event;
@@ -20,6 +23,8 @@ pub(crate) struct Watch<'a> {
     pub name: &'a str,
     /// The words of its reply being written, sent to its view.
     pub written: Written,
+    /// How many patches it has made.
+    pub patches: AtomicUsize,
 }
 
 impl Watch<'_> {
@@ -67,6 +72,9 @@ impl Observer for Watch<'_> {
     }
 
     fn result(&self, call: &ToolCall, outcome: &Result<ToolOutput, ToolError>) {
+        if call.name == PATCH && outcome.is_ok() {
+            self.patches.fetch_add(1, Ordering::SeqCst);
+        }
         logged::result(self.id, call, outcome);
         self.output.recorded_result(self.name, call, outcome);
         let label = label(&call.name, &call.arguments);

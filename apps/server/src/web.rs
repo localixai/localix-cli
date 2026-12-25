@@ -11,7 +11,7 @@ use provider_kit::exchange::{Piece, Verb};
 use provider_kit::http::HttpError;
 use provider_kit::sse::Feed;
 
-use crate::compose::APP;
+use crate::app::APP;
 
 /// The longest any one request may take, whatever its deadline: each is held to its own.
 const LONGEST: Duration = Duration::from_secs(600);

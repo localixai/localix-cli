@@ -128,6 +128,22 @@ impl Conversation {
         &self.messages
     }
 
+    /// What the model said in its last turn, beside its calls: empty when it only called.
+    pub(crate) fn last_said(&self) -> &str {
+        let last = self
+            .messages
+            .iter()
+            .rev()
+            .find_map(|message| match message {
+                Message::Assistant { text, .. } => Some(text.as_deref()),
+                Message::System(_)
+                | Message::User(_)
+                | Message::ToolResult { .. }
+                | Message::Image { .. } => None,
+            });
+        last.flatten().unwrap_or_default()
+    }
+
     /// The conversation as it was when it had `len` messages: a rewind to before a task.
     pub fn truncate(&mut self, len: usize) {
         self.messages.truncate(len.max(1));

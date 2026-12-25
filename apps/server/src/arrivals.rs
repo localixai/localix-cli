@@ -66,6 +66,13 @@ pub(crate) fn report(name: &str, id: &str, status: &str, answer: &str) -> Entry 
         .keyed(id)
 }
 
+/// What a part of a split works from, as its agent reads it: data (C5), `what` it is told (its
+/// `files`, what its `check` says). Said to it as it begins and between its turns, never queued.
+pub(crate) fn given(what: &str, text: &str) -> String {
+    let given = Entry::new(REPORT, "part", text).attr("gives", what);
+    given.render()
+}
+
 /// The tag a monitor's end is read in, its attribute that names the job and the one that says
 /// how it ended.
 const MONITOR_TAG: &str = "monitor";

@@ -7,7 +7,7 @@ use std::time::Duration;
 use protocol::Event;
 use provider_kit::http::{Reply, Web};
 
-use crate::compose::APP;
+use crate::app::APP;
 use crate::error::{self, Failure};
 use crate::exit;
 use crate::server::Ui;

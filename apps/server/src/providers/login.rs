@@ -7,8 +7,8 @@ use std::time::Duration;
 use provider_kit::store::masked;
 
 use super::{Provider, Vars};
+use crate::app::APP;
 use crate::commands::sessions::home_relative;
-use crate::compose::APP;
 
 /// A browser sign-in begun.
 pub(crate) enum Login {

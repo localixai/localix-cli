@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use crate::compose::APP;
+use crate::app::APP;
 
 /// What the file holds, by its fields' names.
 pub(crate) type Settings = Map<String, Value>;

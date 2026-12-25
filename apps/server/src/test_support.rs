@@ -304,6 +304,7 @@ pub fn said_by_agent(id: &str, name: &str, text: &str) -> Vec<ToClient> {
         id,
         name,
         written: crate::output::Written::default(),
+        patches: AtomicUsize::new(0),
     };
     watch.said(text);
     frames.try_iter().collect()

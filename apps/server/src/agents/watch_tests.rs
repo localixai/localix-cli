@@ -31,6 +31,7 @@ fn a_command_of_an_agents_is_said_to_have_run_once_it_did() {
         id: "s1",
         name: "scout",
         written: Written::default(),
+        patches: AtomicUsize::new(0),
     };
     let call = ToolCall {
         id: "c1".into(),

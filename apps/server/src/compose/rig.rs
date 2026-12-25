@@ -126,6 +126,7 @@ pub(super) fn drive(
             kit: lane.kit,
             registry: lane.registry,
             scope,
+            hooks,
         };
         lane.registry.adopt(&session.id, base.output);
         let jobs_tool = JobsTool {

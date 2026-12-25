@@ -80,6 +80,8 @@ llx exec --provider deepseek -m deepseek-flash "找出 src/ 中没有测试的�
 
 所有运行都成功完成。编写六个模块时，Claude Code、llx 和 OpenCode 不相上下。修复错误时，llx 用了 7 步，其他智能体用了 11 到 20 步。
 
+此后，llx 学会了[同时完成互不依赖的部分](docs/tools.md#split)：六个模块运行四次，用时 16 到 22 秒；九个错误运行七次，用时 12 到 21 秒；费用是上表中这两项的 1.4 到 1.7 倍。
+
 <sub>每个智能体都使用全新目录和自带的默认设置。MCP 服务器每次调用需要 200 毫秒。运行次数、方法和全部原始数据见 [benchmark/compare](benchmark/compare/2026-12-25.json) 和 [benchmark](benchmark/README.md#popular-agents-one-model)。</sub>
 
 ## 实测数据
@@ -104,8 +106,9 @@ Apple M5（macOS 26），启动十次取中位数，2026-12-21，llx 0.12.0，�
 
 llx 让模型循环使用五个工具：`bash`、`apply_patch`、`ask`、`agents` 和 `jobs`；有 MCP 服务器时还有 `mcp`。它通过 shell 阅读、搜索代码和运行检查，用补丁修改文件。
 
+- 如果任务由几个互不依赖的部分组成（模块、失败的测试文件、文档页面），llx 会让对话的多个副本同时完成它们，每个副本由自己的测试检验，最后再检查整体。详见 [split](docs/tools.md#split)。
 - 命令默认在操作系统沙箱中运行，不能联网。macOS 上只能写入项目目录（不包括 `.git`）；Linux 上命令只读，文件修改通过补丁完成；Windows 没有可用的沙箱，每条命令都会先询问。详见[模式与信任](docs/modes.md)。
-- 最多六个智能体并行，它们是同一进程中的线程，每个约增加 1 MB 内存（[测量方法](README.md#what-each-more-agent-costs)）。
+- 最多八个智能体同时工作，它们是同一进程中的线程，每个约增加 1 MB 内存（[测量方法](README.md#what-each-more-agent-costs)）。
 - 在 CI 中，同一个二进制文件可以评审 PR 和 MR、按 JSON Schema 输出结果，并用退出码告诉流水线下一步怎么走。模型密钥会从它运行的每条命令的环境变量中移除。详见 [CI 指南](docs/ci.md)。
 - 在 Zed、VS Code 等支持 ACP 的编辑器中，把智能体命令设为 `llx acp` 即可。详见[编辑器设置](docs/editors.md)。
 

@@ -57,8 +57,8 @@ impl State {
                     &track.model
                 };
                 let agent = AgentInfo {
-                    name: crate::compose::APP.name,
-                    version: crate::compose::APP.version,
+                    name: crate::app::APP.name,
+                    version: crate::app::APP.version,
                     model_name: model,
                     tool_definitions: &[],
                     extra: None,
@@ -67,8 +67,8 @@ impl State {
             })
             .collect();
         let agent = AgentInfo {
-            name: crate::compose::APP.name,
-            version: crate::compose::APP.version,
+            name: crate::app::APP.name,
+            version: crate::app::APP.version,
             model_name: &self.root.model,
             tool_definitions: &self.tools,
             extra: (!self.system.is_empty()).then(|| json!({"system_prompt": self.system})),

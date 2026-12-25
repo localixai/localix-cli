@@ -41,3 +41,58 @@ fn an_agent_is_shown_from_the_list_stopped_with_x_and_let_go_by_rewind() {
     let tree_rows = screen.lines().filter(|row| row.contains("■ scout")).count();
     assert_eq!(tree_rows, 0, "the agent's row is gone:\n{screen}");
 }
+
+#[test]
+fn the_parts_of_a_job_leave_the_list_as_the_next_ones_begin() {
+    let part = |name: &str| json!({"name": name, "files": [format!("{name}.txt")], "check": format!("test -s {name}.txt")});
+    let split = |task: &str, names: [&str; 2]| {
+        let parts = names.map(part);
+        let split = json!({"action": "split", "task": "write it", "parts": parts});
+        Reply::only_for(task, Reply::call("agents", split))
+    };
+    let write = |name: &str| {
+        Reply::only_for(
+            &format!("You are `{name}`,"),
+            Reply::create(&format!("{name}.txt"), "x"),
+        )
+    };
+    let model = Model::start(vec![
+        split("the first two", ["ash", "birch"]),
+        write("ash"),
+        write("birch"),
+        Reply::only_for(
+            "All the parts have ended",
+            Reply::done("The first are written."),
+        ),
+        split("the next two", ["cedar", "dogwood"]),
+        write("cedar"),
+        write("dogwood"),
+        Reply::done("The next are written."),
+    ]);
+    let mut term = Term::start(&model, &["-y"]);
+    term.type_text("the first two").press(key::ENTER);
+    term.wait_for("The first are written.", LONG);
+    let listed = |term: &Term, name: &str| {
+        term.screen()
+            .lines()
+            .any(|line| line.contains(&format!("✓ {name}")))
+    };
+    // What each did stays in sight once the task is over.
+    assert!(
+        listed(&term, "ash") && listed(&term, "birch"),
+        "{}",
+        term.screen()
+    );
+    term.type_text("the next two").press(key::ENTER);
+    term.wait_for("The next are written.", LONG);
+    assert!(
+        listed(&term, "cedar") && listed(&term, "dogwood"),
+        "{}",
+        term.screen()
+    );
+    assert!(
+        !listed(&term, "ash") && !listed(&term, "birch"),
+        "{}",
+        term.screen()
+    );
+}

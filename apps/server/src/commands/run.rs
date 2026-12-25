@@ -59,7 +59,7 @@ pub(crate) fn workspace(dir: &Path) -> Result<Workspace, String> {
 /// Where llx keeps its config (keys, tokens) and its sessions: a prompt injection must not reach
 /// them, through a tool or through a repository's instructions.
 pub(crate) fn private() -> Vec<PathBuf> {
-    let config = provider_kit::store::dir(crate::compose::APP).into_iter();
+    let config = provider_kit::store::dir(crate::app::APP).into_iter();
     config.chain([sessions::store().dir]).collect()
 }
 

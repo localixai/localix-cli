@@ -8,7 +8,7 @@ use models::{CHAT_COMPLETIONS, MESSAGES, RESPONSES};
 
 use super::routes::Routing;
 use super::{MESSAGES_HOSTS, Provider, Vars, catalog, openrouter_client};
-use crate::compose::APP;
+use crate::app::APP;
 
 impl Provider {
     /// The chat model for `selection`, each request priced; `None` when not signed in.

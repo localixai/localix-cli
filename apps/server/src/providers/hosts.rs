@@ -13,7 +13,7 @@ use local::{Asked, Host, Kind, Known, Unsaid};
 use serde_json::Value;
 
 use super::{Provider, Vars, var};
-use crate::compose::APP;
+use crate::app::APP;
 use crate::settings::Settings;
 
 /// How long what a host said is believed: one command (a session's start, `/model`) asks a host

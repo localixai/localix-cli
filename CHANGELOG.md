@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Independent pieces of a job are done at the same time.** A model writes one word after another,
+  so six modules written in one reply took as long as all six together. Now the model names the
+  pieces in one call, and llx has each done by a copy of the conversation, all at once. A copy
+  begins with its files and with what its check says, and is over as that check passes: no step goes
+  on looking, on running the check or on saying so. On DeepSeek V4.1 Flash the six modules take 18 s,
+  where they took 38 to 47, and nine bugs 16 s, where they took 24 to 30; on gpt-6.1-terra the
+  modules take 37 s, where they took 77. It costs 1.4 to 2.4 times as much in those runs, as each
+  copy reads its own files. One piece, or steps that build on each other, is done as before. Each
+  part is a row under the prompt, with a view of its own and `x` to stop it, and passes your rules
+  and hooks as any agent does. `"split": false` in `settings.json` turns it off
+  ([Tools](docs/tools.md#split)).
+- **The agents that are gone leave the list under the prompt** as new ones begin. It shows five, and
+  those of an earlier task hid the ones at work.
 - **MCP servers are called by a program, and a job of many calls takes one step.** The model writes
   a short JavaScript program in which each server is an object and each of its tools a function; it
   makes many calls at once, computes on what they give, and only what it prints comes back. It is a

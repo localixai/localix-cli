@@ -5,6 +5,7 @@
 
 mod advice;
 mod agents;
+mod app;
 mod arrivals;
 mod attach;
 mod brake;

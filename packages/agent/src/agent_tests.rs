@@ -958,6 +958,145 @@ fn what_comes_in_is_said_before_the_next_turn() {
     );
 }
 
+/// An inbox with something to say of the work once it has begun.
+struct Advised;
+
+impl Inbox for Advised {
+    fn take(&self) -> Vec<String> {
+        vec![]
+    }
+
+    fn expecting(&self) -> bool {
+        false
+    }
+
+    fn wait(&self) -> Vec<String> {
+        vec![]
+    }
+
+    fn aside(&self) -> Option<String> {
+        Some("Two pieces can be done at once.".into())
+    }
+}
+
+#[test]
+fn what_the_app_says_of_the_work_comes_once_after_a_goals_first_calls() {
+    let look = || calls("echo", json!({}));
+    let chat = Scripted::new(vec![look(), look(), done("Done."), done("Seven.")]);
+    let echo = Echo::new(vec![ok("read"), ok("wrote")]);
+    let tools: [&dyn Tool; 1] = [&echo];
+    let agent = Agent {
+        inbox: Some(&Advised),
+        ..agent(&chat, &tools, None, &Silent)
+    };
+    let run = agent.run(None, "write two pages", &[]);
+    let said = |run: &Run| users(run.conversation.messages());
+    assert_eq!(
+        said(&run),
+        ["Goal: write two pages", "Two pieces can be done at once."]
+    );
+    // The model reads it with what its first calls gave, not later.
+    let messages = run.conversation.messages();
+    let at = messages
+        .iter()
+        .position(|m| m.said().is_some_and(|said| said.starts_with("Two")));
+    assert!(
+        matches!(&messages[at.unwrap() - 1], Message::ToolResult { content, .. } if content == "read")
+    );
+    // A goal answered at once hears nothing of it: it was no work.
+    let run = agent.run(Some(run.conversation), "how many are there?", &[]);
+    assert_eq!(said(&run)[2..], ["Goal: how many are there?"]);
+}
+
+/// An inbox that knows its run is over from its second turn on, as a letter comes in.
+#[derive(Default)]
+struct WrittenTo(AtomicUsize);
+
+impl Inbox for WrittenTo {
+    fn take(&self) -> Vec<String> {
+        match self.0.fetch_add(1, Ordering::SeqCst) {
+            1 => vec!["Name it `total` instead.".into()],
+            _ => vec![],
+        }
+    }
+
+    fn expecting(&self) -> bool {
+        false
+    }
+
+    fn wait(&self) -> Vec<String> {
+        vec![]
+    }
+
+    fn over(&self) -> Option<String> {
+        (self.0.load(Ordering::SeqCst) > 1).then(|| "Its check passes.".into())
+    }
+}
+
+#[test]
+fn what_comes_in_as_a_run_would_be_over_is_read_before_it_ends() {
+    let chat = Scripted::new(vec![calls("echo", json!({})), calls("echo", json!({}))]);
+    let echo = Echo::new(vec![ok("wrote"), ok("renamed")]);
+    let inbox = WrittenTo::default();
+    let run = Agent {
+        inbox: Some(&inbox),
+        ..agent(&chat, &[&echo], None, &Silent)
+    }
+    .run(None, "add it up", &[]);
+    assert_eq!(run.spend.calls, 2, "a turn for the letter, then it is over");
+    let said = users(run.conversation.messages());
+    assert_eq!(said, ["Goal: add it up", "Name it `total` instead."]);
+    assert_eq!(
+        (run.status, run.answer.as_str()),
+        (Status::Done, "Its check passes.")
+    );
+}
+
+/// An inbox that knows, from the run's second turn on, that what it was for has come about.
+#[derive(Default)]
+struct Reached(AtomicUsize);
+
+impl Inbox for Reached {
+    fn take(&self) -> Vec<String> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        vec![]
+    }
+
+    fn expecting(&self) -> bool {
+        false
+    }
+
+    fn wait(&self) -> Vec<String> {
+        vec![]
+    }
+
+    fn over(&self) -> Option<String> {
+        (self.0.load(Ordering::SeqCst) > 1).then(|| "Its check passes.".into())
+    }
+}
+
+#[test]
+fn a_run_whose_end_is_known_ends_with_its_last_words_and_asks_the_model_nothing_more() {
+    let written = Completion {
+        text: Some("The bound was one short.".into()),
+        ..calls("echo", json!({}))
+    };
+    let chat = Scripted::new(vec![written, done("Never asked for.")]);
+    let echo = Echo::new(vec![ok("wrote")]);
+    let reached = Reached::default();
+    let run = Agent {
+        inbox: Some(&reached),
+        ..agent(&chat, &[&echo], None, &Silent)
+    }
+    .run(None, "mend it", &[]);
+    assert_eq!(run.status, Status::Done);
+    assert_eq!(run.answer, "The bound was one short.\nIts check passes.");
+    assert_eq!(
+        run.spend.calls, 1,
+        "one turn: nothing was asked to say it is done"
+    );
+}
+
 #[test]
 fn an_answer_while_work_is_still_to_come_waits_for_it_and_goes_on() {
     // An agent's answer or a monitor's lines are still to come: ending now would lose them, so

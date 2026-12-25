@@ -3,47 +3,26 @@
 
 use std::fmt::Write as _;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use agent::agent::{Agent, Run, Status};
+use agent::conversation::Conversation;
+use agent::observer::Observer as _;
 use contracts::advice::Advisor;
-use contracts::chat::{Chat, ChatError, Completion, Request};
+use contracts::chat::{Chat, ChatError, Completion, Message, Request};
 use contracts::history::Turn;
 
-use super::Registry;
-use super::inbox::AgentInbox;
-use super::kit::{Kit, Tools};
+use super::inbox::{AgentInbox, Letters};
+use super::kit::{Kit, Tools, own_call};
+use super::part::{Does, Own};
 use super::watch::{Labeled, Watch};
+use super::{Assigned, Registry};
 use crate::brake::{Halt, Limits, Wanted};
 use crate::mode;
 use crate::output::Written;
 use crate::sync::lock;
 use protocol::Event;
-
-/// What an agent is told before its first task: who it answers to, and how.
-fn brief(name: &str) -> String {
-    format!(
-        "You are `{name}`, an agent another agent started for one task. Your answer goes back to \
-         that agent, not to the person, and it is all it gets: make it complete on its own. Say \
-         what you found or changed (paths with line numbers), what you checked and how, and what \
-         is left. Nobody answers questions here: decide on your best assumption and state it. \
-         Do this task only."
-    )
-}
-
-/// What a fork is told before its first task: the conversation above is its own start.
-fn fork_brief(name: &str) -> String {
-    format!(
-        "You are `{name}`, an agent this conversation's agent started for one task: the \
-         conversation above is its work so far, and yours to build on; read nothing again that \
-         it already shows. From here on you work on the task below alone. Your answer goes back \
-         to that agent, not to the person, and it is all it gets: say what you found or changed \
-         (paths with line numbers), what you checked and how, and what is left; leave out what \
-         the conversation above already says. Nobody answers questions here: decide on your \
-         best assumption and state it. Do this task only."
-    )
-}
 
 /// The chat model, stopped when this agent is.
 struct Stoppable<'a> {
@@ -82,28 +61,45 @@ impl Drop for Working<'_> {
     }
 }
 
+/// What an agent takes along as it begins a task.
+struct Taken {
+    name: String,
+    conversation: Option<Conversation>,
+    brief: Option<String>,
+    part: Option<Assigned>,
+    told: mode::Mode,
+    stop: Arc<AtomicBool>,
+    letters: Arc<Letters>,
+}
+
+fn taken(registry: &Registry, id: &str) -> Option<Taken> {
+    let mut state = registry.lock();
+    let child = state.children.iter_mut().find(|c| c.session.id == id)?;
+    Some(Taken {
+        name: child.session.name.clone(),
+        conversation: child.conversation.take(),
+        brief: child.brief.take(),
+        part: child.part.clone(),
+        told: child.told.clone(),
+        stop: Arc::clone(&child.stop),
+        letters: Arc::clone(&child.letters),
+    })
+}
+
 /// Give the agent with session `id` the task `message`, and post its answer.
 pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
     // Over once the answer is posted: a wait that sees no agent working finds it.
     let _working = Working { registry, id };
-    let taken = {
-        let mut state = registry.lock();
-        state
-            .children
-            .iter_mut()
-            .find(|c| c.session.id == id)
-            .map(|child| {
-                (
-                    child.session.name.clone(),
-                    child.conversation.take(),
-                    child.session.turns.is_empty(),
-                    child.told.clone(),
-                    Arc::clone(&child.stop),
-                    Arc::clone(&child.letters),
-                )
-            })
-    };
-    let Some((name, conversation, first, told, flag, letters)) = taken else {
+    let Some(Taken {
+        name,
+        conversation,
+        brief,
+        part,
+        told,
+        stop: flag,
+        letters,
+    }) = taken(registry, id)
+    else {
         return;
     };
     let stop = || (kit.stopped)() || flag.load(Ordering::SeqCst);
@@ -117,10 +113,29 @@ pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
         id,
         name: &name,
         written: Written::default(),
+        patches: AtomicUsize::new(0),
     };
+    // A command the split named for this part, run as a call of the agent's own.
+    let run = |command: &str, limit: u64| {
+        let call = own_call(command, limit);
+        watch.call(&call);
+        let outcome = tools.hooked(kit.hooks, &call);
+        watch.result(&call, &outcome);
+        outcome.map_or_else(|error| error.to_string(), |output| output.report)
+    };
+    let does = Does {
+        run: &run,
+        patches: &|| watch.patches.load(Ordering::SeqCst),
+    };
+    // One given its part again goes on where it was: it has its files, and is told the rest.
+    let own = part.map(|given| match brief {
+        Some(_) => Own::new(given.part, read(conversation.as_ref()), kit.workspace, does),
+        None => Own::again(given.part, kit.workspace, does),
+    });
     let inbox = AgentInbox {
         letters: &letters,
         watch: &watch,
+        part: own.as_ref(),
     };
     let chat = Stoppable {
         inner: kit.chat,
@@ -145,12 +160,7 @@ pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
             hooks: kit.hooks,
         };
         // The brief first, and the mode when it is not the one the context states.
-        let mut said = vec![];
-        match (&conversation, first) {
-            (None, _) => said.push(brief(&name)),
-            (Some(_), true) => said.push(fork_brief(&name)),
-            (Some(_), false) => {}
-        }
+        let mut said: Vec<String> = brief.into_iter().collect();
         if now != told {
             said.push(mode::notice(&now, kit.terminal, false));
         }
@@ -174,7 +184,21 @@ pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
         turns: run.spend.calls,
         cost: run.spend.cost,
     });
-    keep(kit, registry, id, message, run, (status, halt), now);
+    let owes = own.as_ref().is_some_and(Own::owes);
+    keep(kit, registry, id, message, run, (status, halt), (now, owes));
+}
+
+/// What `conversation` has read: what its calls gave.
+fn read(conversation: Option<&Conversation>) -> String {
+    let messages = conversation.map(Conversation::messages).unwrap_or_default();
+    let given = messages.iter().filter_map(|message| match message {
+        Message::ToolResult { content, .. } => Some(content.as_str()),
+        Message::System(_)
+        | Message::User(_)
+        | Message::Assistant { .. }
+        | Message::Image { .. } => None,
+    });
+    given.collect::<Vec<_>>().join("\n")
 }
 
 /// Put the agent's conversation back, record its task, count its spend and post its answer: the
@@ -187,7 +211,7 @@ fn keep(
     message: &str,
     run: Run,
     (status, halt): (&str, Option<Halt>),
-    told: mode::Mode,
+    (told, owes): (mode::Mode, bool),
 ) {
     let turn = Turn {
         goal: message.to_string(),
@@ -199,42 +223,36 @@ fn keep(
     let recorded = {
         let mut state = registry.lock();
         state.spent.absorb(&run.spend);
-        state
-            .children
-            .iter_mut()
-            .find(|c| c.session.id == id)
-            .map(|child| {
-                child.told = told;
-                child.status = status.to_string();
-                if child.open {
-                    child.conversation = Some(run.conversation);
-                }
-                child.session.record(turn.clone());
-                // Kept for the work done after the lock, with what the main agent sent after the
-                // agent's last look at its letters.
-                (child.session.clone(), child.letters.take(), child.open)
-            })
+        (state.children.iter_mut().find(|c| c.session.id == id)).map(|child| {
+            child.told = told;
+            child.status = status.to_string();
+            let heard = child.open;
+            if let Some(assigned) = &mut child.part {
+                assigned.owes = owes;
+                child.open &= !assigned.leaves;
+            }
+            if child.open {
+                child.conversation = Some(run.conversation);
+            }
+            child.session.record(turn.clone());
+            // Kept for the work done after the lock, with what the main agent sent after the
+            // agent's last look at its letters.
+            let unread = child.letters.take();
+            // What to do with one that stopped is the split's to say.
+            let stays = child.open && child.part.is_none();
+            (child.session.clone(), unread, heard, stays)
+        })
     };
-    let Some((session, unread, open)) = recorded else {
+    let Some((session, unread, heard, stays)) = recorded else {
         return;
     };
     // Its writer held for this write alone (K8): only its parent drives an agent, and its session
     // is listed nowhere a person would open it.
     let saved = (kit.history.hold(&session)).and_then(|record| record.turn(&turn));
-    let mut answer = match (&run.status, halt) {
-        (Status::Exhausted, _) => "It ran out of turns before an answer: `send` it a message to \
-                                   have it answer with what it has."
-            .to_string(),
-        (Status::Error(why), None) => {
-            format!("It stopped: {why}. Its conversation is kept: `send` to go on with it.")
-        }
-        (Status::Done | Status::Error(_), Some(_)) if run.answer.trim().is_empty() => {
-            "It was stopped before it answered. Its conversation is kept: `send` to go on with \
-             it, or leave it."
-                .to_string()
-        }
-        (Status::Done | Status::Error(_), _) => run.answer.trim().to_string(),
-    };
+    let mut answer = account(&run.status, run.answer.trim(), halt);
+    if stays && answer != run.answer.trim() {
+        answer.push_str(" Its conversation is kept: `send` to go on with it, or leave it.");
+    }
     if !unread.is_empty() {
         let _ = write!(
             answer,
@@ -245,8 +263,21 @@ fn keep(
     if let Err(error) = saved {
         let _ = write!(answer, "\n\n(its session was not saved: {error})");
     }
-    if open {
+    if heard {
         let came = crate::arrivals::report(&session.name, id, status, &answer);
         registry.queue.post(came);
+    }
+}
+
+/// What the main agent reads of a task that ended as `status` says, with `answer`, stopped by the
+/// person or by a limit where `halt` says so.
+fn account(status: &Status, answer: &str, halt: Option<Halt>) -> String {
+    match (status, halt) {
+        (Status::Exhausted, _) => "It ran out of turns before an answer.".into(),
+        (Status::Error(why), None) => format!("It stopped: {why}."),
+        (Status::Done | Status::Error(_), Some(_)) if answer.is_empty() => {
+            "It was stopped before it answered.".into()
+        }
+        (Status::Done | Status::Error(_), _) => answer.into(),
     }
 }

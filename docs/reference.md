@@ -32,7 +32,7 @@ With `--json`, a closed stdout (`llx exec --json ... | head -1`) ends the run qu
 | `turn` | One model turn: `model`, `input_tokens`, `cached_tokens`, `output_tokens`, `cost_usd`, `model_ms` |
 | `run.completed` | `status` (`done`, `no_data`, `exhausted`, `error`, `interrupted`), `exit_code`, `answer`, `data` or `data_error` (with `--schema`), `error`, `session`, `usage` {`agent` {`model`, `calls`, `input_tokens`, `cached_tokens`, `output_tokens`, `cost_usd`, `ms`}, `cost_usd`}, `duration_ms` |
 
-The turns of the agents a task starts come as `turn` events too, and count in `usage`. A breaking change to the events or the exit codes bumps `schema` and is listed in [CHANGELOG.md](../CHANGELOG.md).
+`usage` counts the turns of the agents a task starts and of the parts it splits its work into; a `turn` event comes for the session's own alone. A breaking change to the events or the exit codes bumps `schema` and is listed in [CHANGELOG.md](../CHANGELOG.md).
 
 ## llx decide
 

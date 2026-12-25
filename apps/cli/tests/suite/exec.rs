@@ -182,10 +182,11 @@ fn no_data_exits_one_and_out_of_turns_exits_two() {
 }
 
 #[test]
-fn a_message_with_no_call_ends_the_run_and_the_model_hears_only_the_goal() {
+fn a_message_with_no_call_ends_the_run_and_nothing_invites_the_model_to_stop() {
     let home = Home::new();
     // No tool ends the task and nothing invites the model to stop: its first message with no
-    // call is the answer, and the only user messages it ever saw are the context and the goal.
+    // call is the answer, and the only user messages it ever saw are the context, the goal and,
+    // once its work had begun, the question how many pieces it is.
     let model = Model::start(vec![
         Reply::call("bash", json!({"command": "echo hi"})),
         Reply::done("Done, I think."),
@@ -195,13 +196,20 @@ fn a_message_with_no_call_ends_the_run_and_the_model_hears_only_the_goal() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let requests = model.requests();
     assert_eq!(requests.len(), 2);
-    let users = requests[1]["messages"]
-        .as_array()
-        .unwrap()
-        .iter()
+    let messages = requests[1]["messages"].as_array().unwrap();
+    let users: Vec<String> = (messages.iter())
         .filter(|message| message["role"] == "user")
-        .count();
-    assert_eq!(users, 2, "the context and the goal: {}", requests[1]);
+        .map(|message| message["content"].to_string())
+        .collect();
+    assert_eq!(users.len(), 3, "{users:#?}");
+    assert!(
+        users[0].contains("<context>") && users[1].contains("Goal: x"),
+        "{users:#?}"
+    );
+    assert!(
+        users[2].contains("how many pieces is the work"),
+        "{users:#?}"
+    );
     let last: Value = serde_json::from_str(text(&out.stdout).lines().last().unwrap()).unwrap();
     assert_eq!(
         (last["status"].as_str(), last["answer"].as_str()),

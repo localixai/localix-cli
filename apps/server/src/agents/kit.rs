@@ -3,20 +3,27 @@
 //! its row).
 
 use std::sync::Mutex;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use contracts::chat::Chat;
+use contracts::chat::{Chat, ToolCall};
 use contracts::gate::Gate;
 use contracts::history::History;
+use contracts::hooks::Hooks;
 use contracts::tool::{Tool, ToolError, ToolOutput, ToolSpec};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tools::fs::PatchTool;
 use tools::shell::BashTool;
 use tools::workspace::Workspace;
 
+use super::spec::Splits;
 use crate::mode::{Mode, ModeCell};
 use crate::output::Output;
 use crate::sync::lock;
+
+/// The names of an agent's own tools, and the longest a command may take.
+pub(super) const BASH: &str = "bash";
+pub(super) const PATCH: &str = "apply_patch";
+pub(super) const LONGEST_MS: u64 = 600_000;
 
 /// The main session's parts an agent works with.
 pub(crate) struct Kit<'a> {
@@ -52,7 +59,9 @@ pub(crate) struct Kit<'a> {
     /// The decision model's advice (C9), when one is reachable: an agent's is a level only.
     pub advice: Option<&'a crate::advice::Advice<'a>>,
     /// The plugins' hooks around an agent's calls (G5); none without plugins.
-    pub hooks: Option<&'a dyn contracts::hooks::Hooks>,
+    pub hooks: Option<&'a dyn Hooks>,
+    /// Whether the main agent may split its work of its own accord.
+    pub splits: Splits,
 }
 
 /// A session's tools: `bash`, through which the model reads, searches and runs the checks,
@@ -89,6 +98,26 @@ impl<'a> Tools<'a> {
     /// What runs a command to its end, the background never taking it.
     pub(crate) fn shell(&self) -> &BashTool<'a> {
         &self.bash
+    }
+
+    /// Run `command`, which the model named in another call, as `bash` would for it: its gate and its
+    /// sandbox, the hooks around it (G5); what the model reads of it. It runs to its end (B9).
+    pub(crate) fn own(&self, hooks: Option<&dyn Hooks>, command: &str) -> String {
+        let call = own_call(command, LONGEST_MS);
+        match self.hooked(hooks, &call) {
+            Ok(output) => output.report,
+            Err(error) => error.to_string(),
+        }
+    }
+
+    /// Carry out `call`, made by [`own_call`], through the hooks when there are any.
+    pub(super) fn hooked(
+        &self,
+        hooks: Option<&dyn Hooks>,
+        call: &ToolCall,
+    ) -> Result<ToolOutput, ToolError> {
+        let run = || self.bash.call(&call.arguments);
+        hooks.map_or_else(run, |hooks| hooks.call(call, &run))
     }
 
     /// Run `work` with the tools as the agent offers them.
@@ -133,6 +162,16 @@ impl<'a> Tools<'a> {
                 .collect();
             work(&tools)
         })
+    }
+}
+
+/// A call of `bash` llx makes for the model with a `command` it named, ended after `limit` ms.
+pub(super) fn own_call(command: &str, limit: u64) -> ToolCall {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    ToolCall {
+        id: format!("llx-{}", NEXT.fetch_add(1, Ordering::Relaxed)),
+        name: BASH.into(),
+        arguments: json!({"command": command, "timeout_ms": limit}),
     }
 }
 

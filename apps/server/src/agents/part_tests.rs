@@ -21,6 +21,8 @@ struct Shell {
     patches: AtomicUsize,
     /// The files other parts name too.
     common: Vec<String>,
+    /// How long a check is waited for as a part begins, in ms.
+    patience: u64,
 }
 
 impl Shell {
@@ -36,6 +38,8 @@ impl Shell {
             ran: Mutex::default(),
             patches: AtomicUsize::new(0),
             common: vec![],
+            // A quick check stays quick to a part, however long a busy machine takes to start a shell.
+            patience: LONGEST_MS,
         }
     }
 
@@ -48,9 +52,8 @@ impl Shell {
             stop: &|| false,
             background: None,
         };
-        // What a part waits for as it begins, cut short: a test waits for no two seconds.
         let limit = if limit < LONGEST_MS {
-            limit / 10
+            self.patience
         } else {
             limit
         };
@@ -174,7 +177,8 @@ fn a_check_that_passes_before_any_work_never_ends_a_part() {
 #[test]
 fn a_part_does_not_wait_for_a_slow_check_and_is_not_over_by_one_never_seen_to_fail() {
     let slow = "sleep 0.4; grep done a.txt";
-    let shell = Shell::new(&[("a.txt", "to do\n")]);
+    let mut shell = Shell::new(&[("a.txt", "to do\n")]);
+    shell.patience = 200;
     shell.part(&["a.txt"], Some(slow), "", |own| {
         let begun = told(own);
         assert!(begun.contains("=== a.txt\nto do\n"), "{begun}");

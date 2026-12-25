@@ -128,7 +128,7 @@ def run(llx: str, agents: int) -> dict:
         os.makedirs(work)
         env = dict(os.environ, XDG_CONFIG_HOME=config, LLX_SESSIONS=os.path.join(home, "sessions"),
                    LLX_MODELS_REFRESH="0", LLX_LOCAL="0")
-        proc = subprocess.Popen([llx, "exec", "-y", "--no-advice", "--provider", "stand-in", "-m", "stand-in",
+        proc = subprocess.Popen([llx, "exec", "-y", "--provider", "stand-in", "-m", "stand-in",
                                  "-C", work, f"{MAIN}: start the agents."],
                                 env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         peak, start = 0.0, time.time()

@@ -1,7 +1,7 @@
 //! `llx doctor`: is everything a run needs in place? The shell `bash` runs in, the settings (told
 //! of only when they stop a run), the sign-in to each provider, and both models (each asked one
-//! tiny question). A missing decision model only leaves out `llx decide` and the advice, so it
-//! warns without failing.
+//! tiny question). A missing decision model only leaves out `llx decide`, so it warns without
+//! failing.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};

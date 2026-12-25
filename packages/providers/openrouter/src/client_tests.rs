@@ -250,43 +250,6 @@ fn a_streamed_answer_reads_as_the_one_sent_whole_and_an_error_in_it_as_an_error(
 }
 
 #[test]
-fn a_conversations_own_level_goes_out_where_the_model_offers_it() {
-    let reply = r#"{"choices":[{"message":{"content":"hi"}}]}"#;
-    let local = OpenRouter::standing_in("http://127.0.0.1:1", "k".into(), APP);
-    let (client, sent) = scripted(local, vec![Ok((200, reply)), Ok((200, reply))]);
-    let model = ModelEntry {
-        id: "lab/model".into(),
-        name: "Model".into(),
-        efforts: vec![Effort::Low, Effort::High],
-        default: Effort::High,
-        context: 1000,
-        output: 0,
-        marks: false,
-    };
-    let chat = crate::chat::ChatModel {
-        client,
-        selection: Selection::new(model),
-        switch: crate::level::Switch::Named,
-        routing: None,
-    };
-    let conversation = [Message::User("goal".into())];
-    for effort in [Effort::Low, Effort::Medium] {
-        let request = Request {
-            effort: Some(effort),
-            ..Request::of(&conversation)
-        };
-        chat.complete(request).unwrap();
-    }
-    let sent = sent.lock().unwrap();
-    assert_eq!(sent[0]["reasoning"], json!({"effort": "low"}));
-    assert_eq!(
-        sent[1]["reasoning"],
-        json!({"effort": "high"}),
-        "not offered: the chosen one"
-    );
-}
-
-#[test]
 fn a_reply_with_a_null_error_is_the_completion_not_a_failure() {
     // A compatible host may say `"error": null` beside a completion that went well.
     let whole = r#"{"choices":[{"message":{"content":"Hi"}}],"error":null}"#;

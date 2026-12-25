@@ -67,7 +67,7 @@ impl Client {
     }
 
     fn with_args(home: &Home, model: &Model, args: &[&str]) -> Self {
-        let mut command = home.with_model(model, &["acp", "--no-advice"]);
+        let mut command = home.with_model(model, &["acp"]);
         command.args(args);
         Self::spawn(command)
     }
@@ -732,7 +732,7 @@ fn prompt_content_is_preserved_on_the_wire_and_converted_for_the_model() {
 fn a_client_that_stops_reading_ends_the_agent_while_its_own_end_stays_open() {
     let home = Home::new();
     let model = Model::start(vec![]);
-    let mut command = home.with_model(&model, &["acp", "--no-advice"]);
+    let mut command = home.with_model(&model, &["acp"]);
     detach(&mut command);
     let mut child = command
         .stdin(Stdio::piped())

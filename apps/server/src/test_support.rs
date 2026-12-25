@@ -260,7 +260,6 @@ pub(crate) fn served_titled(
         let models = Models {
             chat: chats[n],
             live: None,
-            adviser: None,
             namer,
         };
         lane_with(shared, seat, models, work)

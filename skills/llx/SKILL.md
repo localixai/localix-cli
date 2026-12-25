@@ -134,10 +134,8 @@ GitLab and any other CI run `llx exec` the same way: https://cli.localix.ai/docs
 
 ## Setup and safety
 
-- `llx decide` and default run advice (`--reasoning auto`, when an OpenRouter key is set) call
-  `~typesafe/jev-latest` on OpenRouter (`OPENROUTER_API_KEY`, or saved with `/login`);
-  `llx decide --check` verifies the key. Pass `--no-advice` (or `LLX_NO_ADVICE=1`) to skip advice
-  on `llx exec`.
+- `llx decide` calls `~typesafe/jev-latest` on OpenRouter (`OPENROUTER_API_KEY`, or saved with
+  `/login`); `llx decide --check` verifies the key. `llx exec` never asks it.
 - A mode decides what runs without asking: `default` runs commands in the system's sandbox
   (writes only inside the workspace, never its `.git`; on Linux commands only read while file
   changes go through patches; no network) and asks for what reaches further; `plan` is read-only;
@@ -195,14 +193,9 @@ Model:
           [env: LLX_MODEL=]
 
       --reasoning <LEVEL>
-          How much the chat model reasons: auto, off, minimal, low, medium, high, xhigh, max or ultra, as far as the model takes it (/login lists its levels). Default: auto, a level the decision model picks as each conversation opens (the model's own without one)
+          How much the chat model reasons: off, minimal, low, medium, high, xhigh, max or ultra, as far as the model takes it (/login lists its levels). Default: the one /login saved, else the model's own
           
           [env: LLX_REASONING=]
-
-      --no-advice
-          No advice from the decision model (OpenRouter's, with its key): no reasoning level picked under `auto`
-          
-          [env: LLX_NO_ADVICE=]
 
 Workspace:
   -C, --cd <DIR>
@@ -251,7 +244,7 @@ Limits:
           Seconds one task may take, up to a day; at the limit a command or agent running is killed, and the task stops at once, or while it waits on its monitors or agents. Default: 1800 in `llx exec`; none in a session, where you stop a task yourself
 
       --budget <USD>
-          Dollars one task may spend (more than 0, e.g. 0.50); it stops at the next model turn once its turns, its agents' and the decision model's advice have cost that. A turn the provider reports no cost for is priced from the catalog (a ChatGPT sign-in's at its API price); a model the catalog has no price for counts nothing. The first of --max-turns, --timeout and --budget reached ends the task with exit 2
+          Dollars one task may spend (more than 0, e.g. 0.50); it stops at the next model turn once its turns and its agents' have cost that. A turn the provider reports no cost for is priced from the catalog (a ChatGPT sign-in's at its API price); a model the catalog has no price for counts nothing. The first of --max-turns, --timeout and --budget reached ends the task with exit 2
 ```
 
 ### `llx decide --help`

@@ -33,7 +33,7 @@ llx decide --choices patch,minor,major "Which version bump?" < CHANGES.md
 llx decide "Bug report or feature request?" --choices bug,feature issues/*.txt   # a line per file
 ```
 
-It calls `~typesafe/jev-latest` on OpenRouter and needs an OpenRouter key; `llx decide --check` says whether one is there, asking nothing. On `llx exec`, default run advice (`--reasoning auto`) also uses `~typesafe/jev-latest` when an OpenRouter key is set; pass `--no-advice` to skip it. Its options are in the [reference](reference.md#llx-decide).
+It calls `~typesafe/jev-latest` on OpenRouter and needs an OpenRouter key; `llx decide --check` says whether one is there, asking nothing. Its options are in the [reference](reference.md#llx-decide).
 
 An agent asks it when a judgment has a few options it can name and the text is long, comes in many items, or is untrusted, so that reading it itself costs more than the answer is worth. Not when the answer must be written rather than picked, or when it needs to know why; and before an irreversible step, the answer only narrows the field. Treat `confidence` (`--json`) as a ranking signal rather than a calibrated probability, and read the text itself for low-confidence or high-stakes picks. Where it pays most:
 

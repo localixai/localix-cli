@@ -59,20 +59,3 @@ fn levels_read_by_name_and_none_is_off() {
         assert_eq!(Effort::named(effort.name()), Some(effort));
     }
 }
-
-#[test]
-fn a_conversations_own_level_stands_where_the_model_offers_it() {
-    let model = ModelEntry {
-        id: "lab/model".into(),
-        name: "Model".into(),
-        efforts: vec![Effort::Low, Effort::High],
-        default: Effort::High,
-        context: 1000,
-        output: 0,
-        marks: false,
-    };
-    let chosen = Selection::new(model);
-    assert_eq!(chosen.or_at(Some(Effort::Low)).effort(), Effort::Low);
-    assert_eq!(chosen.or_at(Some(Effort::Medium)).effort(), Effort::High);
-    assert_eq!(chosen.or_at(None), chosen);
-}

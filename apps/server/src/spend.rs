@@ -18,7 +18,7 @@ pub(crate) use miss::{Cause, Miss, Streams};
 const LISTED: usize = 10;
 
 /// The stream a step belongs to: an agent's name, `main` for the session's own model, or the step
-/// itself for another model's (`decision`, the advisor's).
+/// itself for another model's (`decision`, in sessions of llx up to 0.16.0).
 fn stream(step: &Step) -> &str {
     match (step.what.as_str(), step.agent.as_str()) {
         ("model" | "elided", "") => "main",

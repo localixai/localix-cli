@@ -23,7 +23,7 @@ pub(crate) mod login;
 mod routes;
 
 pub(crate) use adding::{NotAdded, forget_added};
-pub(crate) use deciding::{adviser, decider};
+pub(crate) use deciding::decider;
 pub(crate) use hosts::hosts_keyed;
 pub(crate) use routes::{Api, Route, Routing};
 
@@ -61,8 +61,8 @@ const DEFAULTS: [(&str, &str); 2] = [
     ("openrouter", "anthropic/claude-haiku-5.5"),
 ];
 
-/// The decision model `llx decide` and `llx doctor` start with, and the one a session's tasks
-/// are advised by: a policy, by catalog id (OpenRouter's).
+/// The decision model `llx decide` and `llx doctor` start with: a policy, by catalog id
+/// (OpenRouter's).
 pub(crate) const DECISION_DEFAULT: &str = "~typesafe/jev-latest";
 
 /// The providers whose models are called over the Messages API: those its wire is built for.

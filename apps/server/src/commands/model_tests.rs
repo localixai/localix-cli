@@ -1,7 +1,6 @@
 use contracts::catalog::{Effort, Selection};
 
 use super::*;
-use crate::choice::Level;
 use crate::testing::Scripted;
 
 fn openrouter() -> Choice {
@@ -98,32 +97,33 @@ fn a_model_with_no_levels_says_so_when_stepped() {
 }
 
 #[test]
-fn a_models_levels_start_with_auto_which_is_where_a_new_model_starts() {
-    let current = Choice {
-        level: Level::Fixed,
-        ..openrouter()
-    };
+fn a_row_holds_the_models_own_levels_and_another_model_starts_at_its_own() {
+    // The level of the model there is now is no other model's.
+    let current = openrouter();
+    let highest = *current.selection.model().offered().last().unwrap();
+    let current = current.at(highest).unwrap();
     let openai_too =
         |provider: &Provider| (*provider == Provider::openai()).then(|| "a".to_string());
-    let sol = Provider::openai()
-        .models()
-        .iter()
-        .position(|m| m.id == "gpt-6-sol")
-        .unwrap();
+    let models = Provider::openai().models();
+    let sol = models.iter().position(|m| m.id == "gpt-6-sol").unwrap();
+    let names: Vec<&str> = models[sol].offered().iter().map(|e| e.name()).collect();
+    let own = models[sol].offered().iter();
+    let own = own.clone().position(|e| *e == models[sol].default).unwrap();
     let mut terminal = Scripted::new(&[Some(sol)]);
     let chosen = pick_model(&current, &mut terminal, &openai_too, &[], None).unwrap();
     let row = &terminal.adjusted[0][sol];
-    assert_eq!((row.values[0].as_str(), row.at), ("auto", 0), "{row:?}");
-    assert_eq!(chosen.level, Level::Auto);
-    // A level after it is the person's.
-    let mut terminal = Scripted::new(&[Some(sol)]);
-    terminal.level = Some(2);
-    let chosen = pick_model(&current, &mut terminal, &openai_too, &[], None).unwrap();
-    let named = terminal.adjusted[0][sol].values[2].clone();
     assert_eq!(
-        (chosen.level, chosen.selection.effort().name()),
-        (Level::Fixed, named.as_str())
+        (row.values.clone(), row.at),
+        (names.iter().map(ToString::to_string).collect(), own)
     );
+    assert_eq!(chosen.selection.effort(), models[sol].default);
+    // Any other of them is the person's to choose, the first and the last too.
+    for (at, name) in [(0, names[0]), (names.len() - 1, names[names.len() - 1])] {
+        let mut terminal = Scripted::new(&[Some(sol)]);
+        terminal.level = Some(at);
+        let chosen = pick_model(&current, &mut terminal, &openai_too, &[], None).unwrap();
+        assert_eq!(chosen.selection.effort().name(), name);
+    }
 }
 
 #[test]

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Breaking: `--reasoning auto` and `--no-advice` are gone.** Under `auto` another model on
+  OpenRouter picked the level a conversation thinks at, which held its first request back by about
+  half a second and sent the goal to a second provider. Now the level is the one you chose, else the
+  model's own, and a task asks its model alone. Settings saved with `auto` go on working: they read
+  as no level chosen. A command or a workflow that names `auto` is refused with the levels its model
+  takes. `/model` and an editor's level option list only those, and a model you switch to starts at
+  its own. `llx decide` stays as it was.
+
 ## 0.16.0
 
 - **A new session starts from the cache of the one before it.** A provider reads the start of a

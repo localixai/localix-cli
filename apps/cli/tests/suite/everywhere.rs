@@ -153,7 +153,7 @@ fn an_editors_turn_runs_and_a_cancelled_one_ends_with_its_command() {
         ),
         Reply::done("Never said."),
     ]);
-    let args = ["acp", "--no-advice", "--mode", "bypass"];
+    let args = ["acp", "--mode", "bypass"];
     let mut editor = Editor::start(home.with_model(&model, &args));
     editor.ask(1, "initialize", &json!({"protocolVersion": 1}));
     let place = json!({"cwd": home.path(), "mcpServers": []});

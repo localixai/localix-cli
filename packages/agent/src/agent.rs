@@ -12,7 +12,6 @@
 //! `agent/handling.rs`). Before each turn, what came into the inbox is said; an answer while
 //! something is still to come waits for it, and the run goes on (`agent/between.rs`).
 
-mod advice;
 mod between;
 mod fitting;
 mod handling;
@@ -27,7 +26,6 @@ use handling::Came;
 use returned::Returned;
 use stalls::{stalled, unanswered};
 
-use contracts::advice::Advisor;
 use contracts::chat::{
     Calling, Chat, ChatError, Completion, Ending, Message, Request, Spend, TaskId,
 };
@@ -78,9 +76,6 @@ pub struct Agent<'a> {
     pub model: String,
     /// How the conversation is prepared for the model before each request.
     pub strategy: &'a dyn Strategy,
-    /// A decision model's word as a conversation starts (C9); `None`: the loop as it is without
-    /// one.
-    pub advisor: Option<&'a dyn Advisor>,
     /// Plugins' hooks around each call and at an answer (G5); `None` for none.
     pub hooks: Option<&'a dyn Hooks>,
 }
@@ -150,7 +145,7 @@ impl Agent<'_> {
         for (name, image) in attached {
             conversation.attach(name, image.clone());
         }
-        self.reach(conversation, goal)
+        self.reach(conversation)
     }
 
     /// Say `message` at the end of `conversation` (its open calls closed first), or open a new one
@@ -171,7 +166,7 @@ impl Agent<'_> {
         conversation
     }
 
-    fn reach(&self, conversation: Conversation, goal: &str) -> Run {
+    fn reach(&self, conversation: Conversation) -> Run {
         let task = TaskId(TASKS.fetch_add(1, Ordering::Relaxed));
         // `result` among them from the first request: the tools are the start of every prompt,
         // and a list that changed at the data's request would cost the whole prompt cache.
@@ -180,7 +175,6 @@ impl Agent<'_> {
         (self.observer).offered(SYSTEM, &self.context.whole(), &specs);
         let mut run = Run::begun(conversation);
         let mut fit = Fit::new(self.window, &specs, &run.conversation);
-        self.advise_start(goal, &mut run.conversation);
         let (mut stalls, mut fixes, mut continuing) = (0, 0, false);
         for turn in 0..self.max_turns {
             if self.begin(turn, &mut run) {
@@ -193,7 +187,6 @@ impl Agent<'_> {
                 tools: &specs,
                 calling: Calling::Any,
                 deadline: None,
-                effort: run.conversation.effort(),
                 task,
                 words: self.observer.words(),
             };

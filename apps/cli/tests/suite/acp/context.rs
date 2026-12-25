@@ -55,7 +55,7 @@ impl Programs {
     fn agent(&self, home: &Home, model: &Model) -> Client {
         std::fs::create_dir_all(home.path().join(".git")).unwrap();
         std::fs::write(home.path().join("AGENTS.md"), "Say it plainly.\n").unwrap();
-        let mut command = home.with_model(model, &["acp", "--no-advice"]);
+        let mut command = home.with_model(model, &["acp"]);
         let system = std::env::var("PATH").unwrap();
         command.env("PATH", format!("{}:{system}", self.dir.path().display()));
         Client::spawn(command)

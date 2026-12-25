@@ -162,8 +162,8 @@ impl<'a> Brake<'a> {
         lock(&self.armed).due().is_some()
     }
 
-    /// Count `cost` toward the budget: a completion's, or a decision the advice asked for.
-    pub(crate) fn charge(&self, cost: f64) {
+    /// Count `cost`, a completion's, toward the budget.
+    fn charge(&self, cost: f64) {
         lock(&self.armed).spent += cost;
     }
 

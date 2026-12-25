@@ -48,8 +48,8 @@ inputs:
     default: ''
   reasoning:
     description: >-
-      How much the model reasons: auto (the decision model's pick, the default), or off to ultra, as far
-      as the model takes it. Sets LLX_REASONING.
+      How much the model reasons: off to ultra, as far as the model takes it; unset, the model's own
+      level. Sets LLX_REASONING.
     required: false
     default: ''
   max-turns:
@@ -78,7 +78,7 @@ inputs:
     default: ''
   args:
     description: >-
-      More llx exec arguments (--no-advice), split on blanks and lines; quotes are not read, so a rule
+      More llx exec arguments (--verbose), split on blanks and lines; quotes are not read, so a rule
       goes in allow or deny. They come from the workflow, so they are trusted.
     required: false
     default: ''

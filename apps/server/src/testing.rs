@@ -161,7 +161,6 @@ pub(crate) fn composed_in(
     let models = Models {
         chat,
         live: None,
-        adviser: None,
         namer: None,
     };
     let output = quiet().in_ui(Some(ui));
@@ -179,7 +178,6 @@ pub(crate) fn composed_with(
     let models = Models {
         chat,
         live: None,
-        adviser: None,
         namer: None,
     };
     assemble(&shared, seat, models, &quiet(), &Interrupt::new(), work);

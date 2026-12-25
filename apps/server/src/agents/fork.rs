@@ -4,7 +4,6 @@
 //! again the main agent has read.
 
 use agent::conversation::Conversation;
-use contracts::catalog::Effort;
 use contracts::chat::{Chat, ChatError, Completion, Message, Request, TaskId, ToolCall};
 
 use crate::server::label::label;
@@ -15,13 +14,11 @@ use crate::sync::lock;
 const BRANCHED: &str = "Not carried out in this copy of the conversation: it is the agent \
                         this turn started, and its task follows.";
 
-/// The main session's latest exchange that calls `agents`: its request's messages, the reply, and
-/// the level the main conversation thinks at, which a fork keeps (C9).
+/// The main session's latest exchange that calls `agents`: its request's messages, and the reply.
 #[derive(Default, Clone)]
 struct Exchange {
     asked: Vec<Message>,
     reply: Option<Message>,
-    effort: Option<Effort>,
     task: TaskId,
     /// What the reply said and had done before the call.
     besides: Option<String>,
@@ -30,7 +27,6 @@ struct Exchange {
 /// One request to make beside the main agent's.
 pub(super) struct Beside {
     pub(super) conversation: Vec<Message>,
-    pub(super) effort: Option<Effort>,
     /// The main agent's task, whose requests go where its cache is.
     pub(super) task: TaskId,
 }
@@ -72,7 +68,6 @@ impl Forks {
             conversation.push(Message::User(question));
             Beside {
                 conversation,
-                effort: last.effort,
                 task: last.task,
             }
         })
@@ -81,11 +76,7 @@ impl Forks {
     fn of(exchange: Exchange) -> Option<Conversation> {
         let mut messages = exchange.asked;
         messages.extend(exchange.reply);
-        (!messages.is_empty()).then(|| {
-            let mut conversation = Conversation::of(messages, BRANCHED);
-            conversation.set_effort(exchange.effort);
-            conversation
-        })
+        (!messages.is_empty()).then(|| Conversation::of(messages, BRANCHED))
     }
 }
 
@@ -106,7 +97,6 @@ impl Chat for Recording<'_> {
             *lock(&self.forks.last) = Exchange {
                 asked: request.conversation.to_vec(),
                 reply: Some(completion.message()),
-                effort: request.effort,
                 task: request.task,
                 besides: besides(&completion, at),
             };

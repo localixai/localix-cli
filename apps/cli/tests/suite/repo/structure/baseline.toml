@@ -1,6 +1,4 @@
 [cycles]
-"apps/server: advice -> choice" = 1
-"apps/server: agents -> advice" = 1
 "apps/server: agents -> arrivals" = 1
 "apps/server: agents -> brake" = 1
 "apps/server: agents -> commands" = 1
@@ -31,7 +29,6 @@
 "apps/server: commands -> providers" = 1
 "apps/server: commands -> server" = 1
 "apps/server: commands -> spend" = 1
-"apps/server: compose -> advice" = 1
 "apps/server: compose -> agents" = 1
 "apps/server: compose -> arrivals" = 1
 "apps/server: compose -> brake" = 1

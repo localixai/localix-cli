@@ -664,14 +664,7 @@ fn a_host_at_a_catalog_providers_address_is_called_as_that_provider() {
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(config.join("models.json"), catalog.to_string()).unwrap();
     home.with_settings(&json!({"hosts": [{"name": "mine", "url": model.base, "key": "sk-mine"}]}));
-    let command = home.llx(&[
-        "exec",
-        "-y",
-        "--no-advice",
-        "--provider",
-        "mine",
-        "check it",
-    ]);
+    let command = home.llx(&["exec", "-y", "--provider", "mine", "check it"]);
     let out = home.exec_command(command, "");
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let first = &model.requests()[0];
@@ -696,16 +689,7 @@ fn a_hosts_model_the_catalog_knows_is_called_with_what_the_catalog_says_of_it() 
     let host = json!({"name": "proxy", "url": model.base, "models": ["anthropic/big", "own"]});
     home.with_settings(&json!({"hosts": [host]}));
     let run = |id: &str| {
-        let command = home.llx(&[
-            "exec",
-            "-y",
-            "--no-advice",
-            "--provider",
-            "proxy",
-            "-m",
-            id,
-            "go",
-        ]);
+        let command = home.llx(&["exec", "-y", "--provider", "proxy", "-m", id, "go"]);
         let out = home.exec_command(command, "");
         assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     };
@@ -749,16 +733,7 @@ fn a_host_that_says_no_cost_is_priced_from_the_catalog_where_it_knows_the_model(
     let host = json!({"name": "proxy", "url": model.base, "models": ["anthropic/big", "own"]});
     home.with_settings(&json!({"hosts": [host]}));
     let run = |id: &str| {
-        let args = [
-            "exec",
-            "-y",
-            "--no-advice",
-            "--provider",
-            "proxy",
-            "-m",
-            id,
-            "go",
-        ];
+        let args = ["exec", "-y", "--provider", "proxy", "-m", id, "go"];
         let out = home.exec_command(home.llx(&args), "");
         assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
         text(&out.stderr)

@@ -10,13 +10,13 @@ export type Result = {
   pass: number; fail: number; solved: boolean; tampered: string[]; status: string | null;
   turns: number; input_tokens: number; cached_tokens: number; output_tokens: number;
   cost_usd: number; cache_pct: number; calls: number; failed_commands: number;
-  patches: number; failed_patches: number; model_s: number | null; advised: number | null;
+  patches: number; failed_patches: number; model_s: number | null;
 };
 
 /** A run of run.ts: what was run, where, and each agent's results. */
 export type Run = {
   when: string; task: string; tests: number; provider: string; model: string; reasoning: string;
-  advice: boolean; warm?: boolean; far?: number; timeout_s: number; repeat: number; note: string; machine: string; load: number | string;
+  warm?: boolean; far?: number; timeout_s: number; repeat: number; note: string; machine: string; load: number | string;
   agents: Agent[]; runs: Result[];
 };
 
@@ -36,18 +36,18 @@ export function summary(run: Run): string {
   const lines = [`# ${run.task}, ${run.when}`, ""];
   if (run.note) lines.push(run.note, "");
   lines.push(
-    `${run.tests} tests; ${run.model} (${run.provider}), reasoning ${run.reasoning}; llx's advisor (Jev) ` +
-      `${run.advice ? "on" : "off"}; ${run.warm ? "each agent did the task once before; " : ""}${run.far ? `each call of the server takes ${run.far} ms; ` : ""}${run.timeout_s} s a run, runs an agent: ${run.repeat}; ${run.machine}, load ${run.load}.`,
+    `${run.tests} tests; ${run.model} (${run.provider}), reasoning ${run.reasoning}; ` +
+      `${run.warm ? "each agent did the task once before; " : ""}${run.far ? `each call of the server takes ${run.far} ms; ` : ""}${run.timeout_s} s a run, runs an agent: ${run.repeat}; ${run.machine}, load ${run.load}.`,
     "",
     ...table(["agent", "kind", "version", "bytes", "sha256"],
       run.agents.map((a) => [a.label, a.kind, version(a), a.bytes ?? "—", a.sha256 ?? "—"])),
     "",
     ...table(
-      ["agent", "run", "solved", "pass", "wall s", "model s", "the rest s", "turns", "Jev", "cost $", "cache %",
+      ["agent", "run", "solved", "pass", "wall s", "model s", "the rest s", "turns", "cost $", "cache %",
         "input tokens", "output tokens", "calls", "failed commands", "patches", "failed patches", "tampered"],
       run.runs.map((r) => [
         r.label, r.run, r.solved ? "yes" : "no", `${r.pass}/${run.tests}`, shown(r.wall_s), shown(r.model_s),
-        r.model_s === null ? "—" : shown(r.wall_s - r.model_s), r.turns, r.advised ?? "—", r.cost_usd.toFixed(4),
+        r.model_s === null ? "—" : shown(r.wall_s - r.model_s), r.turns, r.cost_usd.toFixed(4),
         r.cache_pct, r.input_tokens, r.output_tokens, r.calls, r.failed_commands, r.patches, r.failed_patches,
         r.tampered.length,
       ]),

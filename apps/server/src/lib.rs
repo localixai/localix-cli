@@ -3,7 +3,6 @@
 //! and serves them through the protocol to the interface (ARCHITECTURE.md D7). The binary hands it
 //! the terminal's side (`commands::run::Front`) and ends the process with the code it returns.
 
-mod advice;
 mod agents;
 mod app;
 mod arrivals;

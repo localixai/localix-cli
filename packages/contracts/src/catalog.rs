@@ -117,14 +117,6 @@ impl Selection {
         })
     }
 
-    /// This selection at `effort` when one is given and its model offers it; else as it is.
-    #[must_use]
-    pub fn or_at(&self, effort: Option<Effort>) -> Self {
-        effort
-            .and_then(|effort| self.with_effort(effort))
-            .unwrap_or_else(|| self.clone())
-    }
-
     pub fn model(&self) -> &ModelEntry {
         &self.model
     }

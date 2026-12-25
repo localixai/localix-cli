@@ -105,7 +105,6 @@ pub(crate) fn assemble(
         ask: &ask,
         stopped: &limited,
         live: models.live,
-        adviser: models.adviser,
         namer: models.namer,
     };
     equip(&base, seat, work)
@@ -140,10 +139,6 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         Box::new(crate::instructions::reads_one),
         Box::new(crate::providers::shed),
     );
-    // The decision model picks a new conversation's level (C9).
-    let charge = |cost| base.brake.charge(cost);
-    // The levels it may pick are set as each task starts (`Rig::task`), from the choice then.
-    let advice = (base.adviser).map(|decider| crate::advice::Advice::new(decider, &charge));
     // The plugins' hooks around an agent's calls, in the session's name; no `Stop` (§7.3.8).
     let agents_hooks = crate::plugins::Hooked {
         plugins: shared.plugins,
@@ -173,7 +168,6 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         terminal: *terminal,
         main: Mutex::default(),
         forks: crate::agents::fork::Forks::default(),
-        advice: advice.as_ref(),
         hooks: shared.plugins.any().then_some(&agents_hooks as &dyn Hooks),
         splits: Splits::chosen(crate::settings::now().get("split")),
     };
@@ -222,7 +216,6 @@ struct Base<'a> {
     ask: &'a AskTool<'a>,
     stopped: &'a (dyn Fn() -> bool + Sync),
     live: Option<&'a LiveChat>,
-    adviser: Option<&'a dyn contracts::model::Decider>,
     namer: Option<&'a crate::meta::title::Namer>,
 }
 

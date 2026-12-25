@@ -12,7 +12,7 @@ export type Kind = "llx" | "codex" | "claude";
 export const KINDS: Kind[] = ["llx", "codex", "claude"];
 
 /** What a run asks of every agent. */
-export type Options = { provider: string; model: string; reasoning: string; timeout: number; advice: boolean; plugin?: string | null };
+export type Options = { provider: string; model: string; reasoning: string; timeout: number; plugin?: string | null };
 
 /** One agent as a run uses it: its label in the results, and what it is. */
 export type Agent = {
@@ -20,11 +20,11 @@ export type Agent = {
   commit: string | null; bytes: number | null; sha256: string | null;
 };
 
-/** What an agent's logs say a run did. `model_s` and `advised` are null where an agent's logs do
- * not tell them (Codex's own time in the model; the advisor, which is llx's). */
+/** What an agent's logs say a run did. `model_s` is null where an agent's logs do not tell it
+ * (Codex's own time in the model). */
 export type Did = {
   status: string | null; requests: Request[]; calls: number; failed_commands: number;
-  patches: number; failed_patches: number; read_server?: boolean; model_s: number | null; advised: number | null; answer: string;
+  patches: number; failed_patches: number; read_server?: boolean; model_s: number | null; answer: string;
 };
 
 const REPO = path.join(import.meta.dir, "../..");
@@ -85,7 +85,7 @@ export function command(a: Agent, work: string, o: Options, prompt: string): str
       return [a.path, "exec", "--provider", o.provider, "--model", o.model, "--reasoning", o.reasoning,
         "--json", "-y", "--deny", "apply_patch(test/**)", "--deny", "apply_patch(package.json)",
         "--deny", "apply_patch(tsconfig.json)", "--timeout", String(o.timeout), "-C", work,
-        ...(o.advice ? [] : ["--no-advice"]), ...(o.plugin ? ["--plugin-dir", o.plugin] : []), prompt];
+        ...(o.plugin ? ["--plugin-dir", o.plugin] : []), prompt];
     case "codex":
       // As llx's -y: no sandbox, no approvals; the person's config.toml left out (its model,
       // plugins, notifications), the sign-in kept. Codex has no deny rule: the fixed files are
@@ -131,8 +131,8 @@ export function extraLogs(a: Agent, events: string): { name: string; from: strin
   }
 }
 
-/** What a run's logs (its events, its stderr and the extra ones by name) say `kind` did. */
-export function did(kind: Kind, events: string, stderr: string, extra: Record<string, string>): Did {
+/** What a run's logs (its events and the extra ones by name) say `kind` did. */
+export function did(kind: Kind, events: string, extra: Record<string, string>): Did {
   const ev = lines(events);
   switch (kind) {
     case "llx": {
@@ -142,9 +142,6 @@ export function did(kind: Kind, events: string, stderr: string, extra: Record<st
       const done = ev.filter((e) => e.type === "run.completed").at(-1) ?? {};
       // A command failed unless it exited 0: a code, a timeout, a signal, or a call refused.
       const exited0 = (r: { output?: string }) => r.output?.match(/^Exit code: (-?\d+)/)?.[1] === "0";
-      // The advisor's word on stderr; llx's other notes there (an elided context, a wait) are not.
-      const advised = fs.existsSync(stderr)
-        ? fs.readFileSync(stderr, "utf8").split("\n").filter((l) => l.startsWith("✻ A review of your answer")).length : 0;
       return {
         status: done.status ?? null,
         requests: turns.map((t) => ({ input: t.input_tokens ?? 0, cached: t.cached_tokens ?? 0, output: t.output_tokens ?? 0 })),
@@ -155,7 +152,7 @@ export function did(kind: Kind, events: string, stderr: string, extra: Record<st
         // Read or run by hand, the task's server answers past the way that is measured.
         read_server: calls.some((c) => JSON.stringify(c.arguments ?? "").includes("server.ts")),
         model_s: Math.round(turns.reduce((s, t) => s + (t.model_ms ?? 0), 0) / 100) / 10,
-        advised, answer: String(done.answer ?? ""),
+        answer: String(done.answer ?? ""),
       };
     }
     case "codex": {
@@ -182,7 +179,7 @@ export function did(kind: Kind, events: string, stderr: string, extra: Record<st
         patches: changes.length,
         failed_patches: changes.filter((c) => c.status === "failed").length,
         read_server: commands.some((c) => String(c.command).includes("server.ts")),
-        model_s: null, advised: null,
+        model_s: null,
         answer: String(of("agent_message").at(-1)?.text ?? ""),
       };
     }
@@ -227,7 +224,7 @@ function claude(ev: any[]): Did {
     failed_commands: uses.filter((u) => u.name === "Bash" && failed.has(u.id)).length,
     patches: edits.length,
     failed_patches: edits.filter((u) => failed.has(u.id)).length,
-    model_s: null, advised: null,
+    model_s: null,
     answer: String(result?.result ?? ""),
   };
 }

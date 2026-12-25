@@ -1,5 +1,4 @@
 //! The contracts every part of llx speaks, and nothing else: no logic, no technology.
-//! - [`advice`]: the advisor port: a decision model's word as a conversation starts (C9).
 //! - [`chat`]: the chat-model port: a conversation in, the next message out. A provider package
 //!   implements [`chat::Chat`].
 //! - [`catalog`]: what a provider offers: models and the reasoning levels each takes, and a
@@ -21,7 +20,6 @@
 // S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
 #![forbid(unsafe_code)]
 
-pub mod advice;
 pub mod catalog;
 pub mod chat;
 pub mod gate;

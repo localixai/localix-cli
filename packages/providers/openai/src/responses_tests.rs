@@ -1039,20 +1039,6 @@ fn a_refresh_goes_to_the_token_endpoints_own_client() {
 }
 
 #[test]
-fn a_conversations_own_level_goes_out_where_the_model_offers_it() {
-    let (model, http, _) = model(vec![(200, streamed(&[completed()]))], tokens(LATER));
-    let conversation = conversation();
-    model
-        .complete(Request {
-            effort: Some(Effort::Low),
-            ..asking(&conversation[..2], Calling::Any)
-        })
-        .unwrap();
-    let sent: Value = serde_json::from_str(&http.sent()[0].body).unwrap();
-    assert_eq!(sent["reasoning"]["effort"], "low");
-}
-
-#[test]
 fn an_old_turns_sealed_reasoning_may_go_its_messages_stay() {
     let mut reasoning = json!({"model": "gpt-6-sol",
         "item": {"type": "reasoning", "encrypted_content": "sealed", "summary": []}});

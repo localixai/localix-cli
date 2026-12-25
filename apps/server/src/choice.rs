@@ -15,30 +15,16 @@ use crate::settings::{self, Settings};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Choice {
     pub provider: Provider,
-    /// The model, at the level chosen; under `auto`, its default until a level is picked.
+    /// The model, at the level chosen, else at its own.
     pub selection: Selection,
-    pub level: Level,
 }
-
-/// Who sets the level a conversation thinks at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Level {
-    /// The decision model, as each conversation opens (C9); with none, the model's default.
-    Auto,
-    /// The person: the selection's.
-    Fixed,
-}
-
-/// What `auto` is called, on the command line and in the settings.
-const AUTO: &str = "auto";
 
 impl Choice {
-    /// `provider`'s model `id`, its level `auto`.
+    /// `provider`'s model `id`, at its own level.
     pub(crate) fn new(provider: Provider, id: &str) -> Self {
         Self {
             selection: Selection::new(provider.entry(id)),
             provider,
-            level: Level::Auto,
         }
     }
 
@@ -47,16 +33,12 @@ impl Choice {
         Some(Self {
             provider: self.provider.clone(),
             selection: self.selection.with_effort(effort)?,
-            level: Level::Fixed,
         })
     }
 
-    /// The level's name: `auto`, or the one chosen.
+    /// The level's name.
     pub(crate) fn level_name(&self) -> &'static str {
-        match self.level {
-            Level::Auto => AUTO,
-            Level::Fixed => self.selection.effort().name(),
-        }
+        self.selection.effort().name()
     }
 
     pub(crate) fn model(&self) -> &str {
@@ -85,7 +67,8 @@ impl Choice {
             .collect()
     }
 
-    /// The choice the `settings` keep; a level its model no longer takes, or none, is `auto`.
+    /// The choice the `settings` keep; a level its model does not take (`auto`, which llx saved up to
+    /// 0.16.0, among them), or none, is the model's own.
     fn kept(settings: &Settings) -> Option<Self> {
         let provider = Provider::named(settings.get("provider")?.as_str()?)?;
         let choice = Self::new(provider, settings.get("model")?.as_str()?);
@@ -149,13 +132,6 @@ pub(crate) fn resolve(
     let Some(name) = &options.reasoning else {
         return Ok(choice);
     };
-    if name == AUTO {
-        return Ok(Choice {
-            selection: Selection::new(choice.selection.model().clone()),
-            level: Level::Auto,
-            ..choice
-        });
-    }
     Effort::named(name)
         .and_then(|effort| choice.at(effort))
         .ok_or_else(|| {

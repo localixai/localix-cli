@@ -31,9 +31,9 @@ pub(crate) struct Acp {
 }
 
 impl Acp {
-    /// `llx acp --no-advice`, each plugin given by `--plugin-dir`, then `extra`; initialized (v1).
+    /// `llx acp`, each plugin given by `--plugin-dir`, then `extra`; initialized (v1).
     pub(crate) fn start(lab: &Lab, model: &Model, plugins: &[&Plugin], extra: &[&str]) -> Self {
-        let mut args = vec!["acp", "--no-advice"];
+        let mut args = vec!["acp"];
         for plugin in plugins {
             args.extend(["--plugin-dir", plugin.path()]);
         }

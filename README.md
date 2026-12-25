@@ -154,7 +154,7 @@ Apart from the Claude Code plugin below, llx itself loads [Agent Plugins](https:
 
 ## In other agents
 
-Other coding agents (Claude Code, Codex, Cursor, Gemini CLI, OpenCode) or scripts can also call `llx` as a helper to offload reading tasks to another model or run quick judgments (`llx decide`). First install the `llx` binary above and configure a provider (or local server); `llx decide` and default run advice (`--reasoning auto`, when an OpenRouter key is set) call `~typesafe/jev-latest` on OpenRouter (`--no-advice` skips advice).
+Other coding agents (Claude Code, Codex, Cursor, Gemini CLI, OpenCode) or scripts can also call `llx` as a helper to offload reading tasks to another model or run quick judgments (`llx decide`). First install the `llx` binary above and configure a provider (or local server); `llx decide` calls `~typesafe/jev-latest` on OpenRouter.
 
 In **Claude Code**:
 
@@ -181,7 +181,6 @@ An agent llx starts is a thread of the same process. A stand-in model told `llx 
 
 - You want one polished desktop/IDE ecosystem with built-in browser/computer control: larger agents ship more tooling out of the box.
 - You want a sandbox on Windows: there is none llx can use there, so it asks about each command instead of confining it.
-- You want zero third-party routing when an OpenRouter key is set: `llx decide` and `--reasoning auto` call `~typesafe/jev-latest` on OpenRouter (pass `--no-advice` or set `LLX_NO_ADVICE=1` to skip advice).
 
 ## Documentation
 

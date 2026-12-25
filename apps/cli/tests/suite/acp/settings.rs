@@ -117,7 +117,7 @@ fn the_model_and_its_level_apply_from_the_next_task_and_bad_values_are_refused()
     let options = agent.response(3)["result"]["configOptions"].clone();
     assert_eq!(option(&options, "model")["currentValue"], json!(other));
     let levels = values(option(&options, "thought_level"));
-    if let Some(level) = levels.iter().rev().find(|level| level.as_str() != "auto") {
+    if let Some(level) = levels.last() {
         let set = json!({"sessionId":session,"configId":"thought_level","type":"id","value":level});
         agent.call(4, "session/set_config_option", set);
         let options = agent.response(4)["result"]["configOptions"].clone();
@@ -202,32 +202,75 @@ fn a_mode_switched_in_an_editor_is_told_as_one_the_person_can_approve_in() {
 }
 
 #[test]
-fn auto_after_a_fixed_level_thinks_as_a_session_that_never_had_one() {
+fn a_session_thinks_at_the_models_own_level_until_another_is_chosen() {
     let home = Home::new();
     let model = Model::start(vec![]);
     let mut agent = Client::start(&home, &model);
     agent.initialize(1);
     let (session, created) = create(&mut agent, &home);
     let level = option(&created["configOptions"], "thought_level");
-    assert_eq!(level["currentValue"], "auto");
-    for (n, value) in ["auto", "high", "auto"].into_iter().enumerate() {
+    let own = level["currentValue"].as_str().unwrap().to_string();
+    let offered = values(level);
+    assert!(offered.contains(&own), "{own}: {offered:?}");
+    // Every level is one the model takes: none that llx would pick at each task.
+    assert!(!offered.iter().any(|level| level == "auto"), "{offered:?}");
+    let other = offered.iter().find(|level| **level != own).unwrap();
+    for (n, value) in [None, Some(other), Some(&own)].into_iter().enumerate() {
         let id = 10 + 2 * n as u64;
-        let set = json!({"sessionId":session,"configId":"thought_level","value":value});
-        agent.call(id, "session/set_config_option", set);
-        let options = agent.response(id)["result"]["configOptions"].clone();
-        assert_eq!(option(&options, "thought_level")["currentValue"], value);
-        agent.call(id + 1, "session/prompt", prompt(&session, "Go.", value));
+        if let Some(value) = value {
+            let set = json!({"sessionId":session,"configId":"thought_level","value":value});
+            agent.call(id, "session/set_config_option", set);
+            let options = agent.response(id)["result"]["configOptions"].clone();
+            assert_eq!(option(&options, "thought_level")["currentValue"], **value);
+        }
+        agent.call(
+            id + 1,
+            "session/prompt",
+            prompt(&session, "Go.", &n.to_string()),
+        );
         agent.response(id + 1);
     }
     agent.close(&session);
     agent.finish();
     let asked = model.requests();
     let thought: Vec<&Value> = asked.iter().map(|request| &request["reasoning"]).collect();
-    assert_ne!(
-        thought[0], thought[1],
-        "high is not the default: {thought:?}"
+    assert_eq!(
+        thought.len(),
+        3,
+        "a task asks its model and no other: {asked:?}"
     );
+    assert_ne!(thought[0], thought[1], "{thought:?}");
     assert_eq!(thought[0], thought[2], "{thought:?}");
+}
+
+#[test]
+fn a_level_chosen_goes_with_the_person_to_another_model_and_a_models_own_does_not() {
+    let home = Home::new();
+    let model = Model::start(vec![]);
+    home.with_host(&model);
+    let mut agent = Client::with_args(&home, &model, &["--provider", "box"]);
+    agent.initialize(1);
+    let (session, created) = create(&mut agent, &home);
+    let now = |options: &Value| option(options, "thought_level")["currentValue"].clone();
+    // The host's model takes no level but `off`, its own; the others take `high`, and the first of
+    // them `off` too, but starts at a level of its own.
+    assert_eq!(now(&created["configOptions"]), "off");
+    let (haiku, astra) = ("anthropic/claude-haiku-5.5", "openai/gpt-6.3-astra");
+    let steps = [
+        ("model", format!("openrouter/{haiku}"), "medium"),
+        ("thought_level", "high".into(), "high"),
+        ("model", format!("openrouter/{astra}"), "high"),
+        ("model", format!("box/{LOCAL_MODEL}"), "off"),
+        ("model", format!("openrouter/{astra}"), "medium"),
+    ];
+    for (id, (config, value, level)) in (10..).zip(steps) {
+        let set = json!({"sessionId":session,"configId":config,"value":value});
+        agent.call(id, "session/set_config_option", set);
+        let options = agent.response(id)["result"]["configOptions"].clone();
+        assert_eq!(now(&options), level, "{config} = {value}");
+    }
+    agent.close(&session);
+    agent.finish();
 }
 
 #[test]
@@ -240,7 +283,7 @@ fn a_host_the_settings_name_is_offered_with_the_models_it_runs() {
     home.with_host(&model);
     let current = format!("box/{LOCAL_MODEL}");
     for version in [1, 2] {
-        let mut agent = Client::spawn(home.llx(&["acp", "--no-advice", "--provider", "box"]));
+        let mut agent = Client::spawn(home.llx(&["acp", "--provider", "box"]));
         agent.initialize(version);
         let (session, created) = create(&mut agent, &home);
         let models = option(&created["configOptions"], "model");
@@ -367,8 +410,9 @@ fn a_value_of_another_type_is_refused_and_changes_nothing() {
                 "v{version} {fields}: {reply}"
             );
             // Read back through a change that changes nothing: the mode is as it was.
+            let level = &option(&created["configOptions"], "thought_level")["currentValue"];
             let same = json!({"sessionId":session,"configId":"thought_level","type":"id",
-                "value":"auto"});
+                "value":level});
             agent.call(id + 100, "session/set_config_option", same);
             let options = agent.response(id + 100)["result"]["configOptions"].clone();
             assert_eq!(
@@ -403,7 +447,7 @@ fn a_hosts_model_is_offered_once_and_chosen_whatever_its_name_holds() {
     let model = Model::start(vec![]);
     let host = json!({"name": "team/box", "url": model.base, "models": ["m1", "m1", "m2"]});
     home.with_settings(&json!({"hosts": [host]}));
-    let mut agent = Client::spawn(home.llx(&["acp", "--no-advice", "--provider", "team/box"]));
+    let mut agent = Client::spawn(home.llx(&["acp", "--provider", "team/box"]));
     agent.initialize(2);
     let (session, created) = create(&mut agent, &home);
     let offered = values(option(&created["configOptions"], "model"));
@@ -432,7 +476,7 @@ fn hosts_whose_names_overlap_offer_each_value_where_it_is_read() {
         {"name": "team/box", "url": other.base, "models": ["m"]},
     ]);
     home.with_settings(&json!({"hosts": hosts}));
-    let mut agent = Client::spawn(home.llx(&["acp", "--no-advice", "--provider", "team"]));
+    let mut agent = Client::spawn(home.llx(&["acp", "--provider", "team"]));
     agent.initialize(2);
     let (session, created) = create(&mut agent, &home);
     assert!(created["configOptions"].is_array(), "{created}");

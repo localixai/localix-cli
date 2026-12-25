@@ -164,8 +164,7 @@ impl Chat for ChatModel {
         let name = route::name(&request);
         let task = (session.clone(), request.task);
         let offer = offer::Offer::new(request.tools, self.texts, request.conversation);
-        let selection = self.selection.or_at(request.effort);
-        let body = body(&selection, request, &offer, &name).to_string();
+        let body = body(&self.selection, request, &offer, &name).to_string();
         let address = format!("{}/responses", self.base);
         let host = self.host();
         let started = Instant::now();

@@ -4,7 +4,6 @@
 
 use std::collections::HashSet;
 
-use contracts::catalog::Effort;
 use contracts::chat::Message;
 use contracts::tool::Image;
 use serde_json::Value;
@@ -18,16 +17,13 @@ const MAX_RESULT: usize = 90_000;
 /// What a call left without a result (a run that ended mid-turn) is answered with.
 const UNANSWERED: &str = "The call was not carried out: the run ended first.";
 
-/// The messages, each one's estimated size, and the level the conversation thinks at.
+/// The messages, and each one's estimated size.
 #[derive(Debug)]
 pub struct Conversation {
     messages: Vec<Message>,
     /// Each message's estimated tokens, kept with it: the estimate is asked for at every turn,
     /// and working it out means writing every call's arguments out again.
     sizes: Vec<u64>,
-    /// The level it thinks at, where it is not the model's chosen one: chosen as it opened, kept
-    /// as it goes on, so the prompt cache stays whole (C9).
-    effort: Option<Effort>,
     /// Real tokens per estimated one, as the model's last usage measured them: kept from task to
     /// task, so a follow-up's first request is not sized as if nothing were known (an estimate
     /// that runs high would open the history's gate and rewrite a prefix the cache holds).
@@ -100,7 +96,6 @@ impl Conversation {
         let mut conversation = Self {
             sizes: messages.iter().map(fit::tokens).collect(),
             messages,
-            effort: None,
             ratio: 1.0,
             settled: 0,
         };
@@ -112,16 +107,6 @@ impl Conversation {
             });
         }
         conversation
-    }
-
-    /// The level it thinks at, where it is not the model's chosen one.
-    pub(crate) fn effort(&self) -> Option<Effort> {
-        self.effort
-    }
-
-    /// Think at `effort` from now on (a fork keeps its parent's); `None`: the model's chosen one.
-    pub fn set_effort(&mut self, effort: Option<Effort>) {
-        self.effort = effort;
     }
 
     pub fn messages(&self) -> &[Message] {

@@ -5,12 +5,12 @@
 
 use std::sync::Arc;
 
-use contracts::catalog::{Effort, ModelEntry, Selection};
+use contracts::catalog::{Effort, ModelEntry};
 use serde_json::{Value, json};
 
 use super::rpc::{self, Error};
 use super::wire::Version;
-use crate::choice::{Choice, Level};
+use crate::choice::Choice;
 use crate::mode::{Mode, ModeCell};
 use crate::modes::Modes;
 use crate::providers::Provider;
@@ -18,7 +18,6 @@ use crate::providers::Provider;
 pub(super) const MODE: &str = "mode";
 const MODEL: &str = "model";
 const LEVEL: &str = "thought_level";
-const AUTO: &str = "auto";
 
 pub(super) struct Settings {
     cell: Arc<ModeCell>,
@@ -74,16 +73,8 @@ impl Settings {
         let modes: Vec<Value> = (self.modes.all().iter())
             .map(|mode| json!({"value":mode.name(),"name":title(mode.name()),"description":mode.brief()}))
             .collect();
-        let levels: Vec<Value> = std::iter::once(AUTO)
-            .chain(
-                self.choice
-                    .selection
-                    .model()
-                    .offered()
-                    .iter()
-                    .map(|e| e.name()),
-            )
-            .map(|level| json!({"value":level,"name":title(level)}))
+        let levels: Vec<Value> = (self.choice.selection.model().offered().iter())
+            .map(|level| json!({"value":level.name(),"name":title(level.name())}))
             .collect();
         Value::Array(vec![
             select(version, MODE, "Mode", &self.mode(), Value::Array(modes)),
@@ -224,7 +215,8 @@ fn listed(current: &Choice) -> Vec<Provider> {
     providers
 }
 
-/// The choice for model `value`, its level kept where the model takes it.
+/// The choice for model `value`: a level other than the model's own before it is kept where this one
+/// takes it, else it is this one's own.
 fn model(current: &Choice, value: &str) -> rpc::Result<Choice> {
     let unknown = || Error::params(format!("unknown model {value}"));
     // The current value is the current choice's, however it reads. Any other is read as the
@@ -255,22 +247,14 @@ fn model(current: &Choice, value: &str) -> rpc::Result<Choice> {
         return Err(unknown());
     }
     let choice = Choice::new(provider, id);
-    Ok(match current.level {
-        Level::Fixed => (choice.at(current.selection.effort())).unwrap_or(choice),
-        Level::Auto => choice,
-    })
+    let level = current.selection.effort();
+    let chosen = level != current.selection.model().default;
+    let kept = chosen.then(|| choice.at(level)).flatten();
+    Ok(kept.unwrap_or(choice))
 }
 
-/// The choice at level `value`: `auto`, or one the model takes.
+/// The choice at level `value`, one the model takes.
 fn level(current: &Choice, value: &str) -> rpc::Result<Choice> {
-    if value == AUTO {
-        // The level set before is let go, so the model thinks at its own until one is picked.
-        return Ok(Choice {
-            selection: Selection::new(current.selection.model().clone()),
-            level: Level::Auto,
-            ..current.clone()
-        });
-    }
     // Exactly as the option spells it: `Effort::named` reads other spellings too.
     Effort::named(value)
         .filter(|effort| effort.name() == value)

@@ -344,9 +344,9 @@ pub(crate) struct ModelOptions {
     /// the one /login saved, else the provider's default.
     #[arg(short = 'm', long, value_name = "MODEL", env = "LLX_MODEL")]
     pub model: Option<String>,
-    /// How much the chat model reasons: auto, off, minimal, low, medium, high, xhigh, max or
-    /// ultra, as far as the model takes it (/login lists its levels). Default: auto, a level the
-    /// decision model picks as each conversation opens (the model's own without one).
+    /// How much the chat model reasons: off, minimal, low, medium, high, xhigh, max or ultra, as
+    /// far as the model takes it (/login lists its levels). Default: the one /login saved, else the
+    /// model's own.
     #[arg(long, value_name = "LEVEL", env = "LLX_REASONING")]
     pub reasoning: Option<String>,
 }
@@ -459,17 +459,12 @@ pub(crate) struct RunOptions {
         value_parser = RangedU64ValueParser::<u64>::new().range(1..=86_400))]
     pub timeout: Option<u64>,
     /// Dollars one task may spend (more than 0, e.g. 0.50); it stops at the next model turn
-    /// once its turns, its agents' and the decision model's advice have cost that. A turn the
-    /// provider reports no cost for is priced from the catalog (a ChatGPT sign-in's at its API
-    /// price); a model the catalog has no price for counts nothing. The first of --max-turns,
-    /// --timeout and --budget reached ends the task with exit 2.
+    /// once its turns and its agents' have cost that. A turn the provider reports no cost for is
+    /// priced from the catalog (a ChatGPT sign-in's at its API price); a model the catalog has no
+    /// price for counts nothing. The first of --max-turns, --timeout and --budget reached ends the
+    /// task with exit 2.
     #[arg(long, value_name = "USD", help_heading = "Limits", value_parser = dollars)]
     pub budget: Option<f64>,
-
-    /// No advice from the decision model (OpenRouter's, with its key): no reasoning level picked
-    /// under `auto`.
-    #[arg(long, env = "LLX_NO_ADVICE", value_parser = clap::builder::FalseyValueParser::new())]
-    pub no_advice: bool,
 }
 
 /// A budget in dollars: a number above zero.

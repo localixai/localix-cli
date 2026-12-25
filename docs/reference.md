@@ -118,7 +118,7 @@ A v2 client also gets the draft methods for how llx reaches its models (advertis
   `Authorization` or `x-api-key` among them replaces llx's own key), and `providers/disable` stops
   llx from calling it. Both hold for that `llx acp` process alone and are never written to disk:
   this is how a client on another device (a phone through Localix Remote, a gateway) signs llx in
-  without a browser on its machine. The decision model follows OpenRouter's route.
+  without a browser on its machine.
 
 A v2 client can ask a session's settings before it opens one (`session/options`, advertised as
 `session.options`): the config options and commands a session in that directory would start

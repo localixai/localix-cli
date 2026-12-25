@@ -54,7 +54,7 @@ impl ChatModel {
 
 impl Chat for ChatModel {
     fn complete(&self, request: Request) -> Result<Completion, ChatError> {
-        let selection = self.selection.or_at(request.effort);
+        let selection = &self.selection;
         let model = &selection.model().id;
         let shown = |piece: Piece<'_>| match piece {
             Piece::More(text) => request.words.more(text),
@@ -75,7 +75,7 @@ impl Chat for ChatModel {
         };
         let mut sent = |thinking: Option<Thinking>, forgotten: &HashSet<String>| {
             // The text alone is held while the reply is waited for, not the tree it is made from.
-            let body = body(&selection, thinking, &request, forgotten).to_string();
+            let body = body(selection, thinking, &request, forgotten).to_string();
             let beta = (thinking == Some(Thinking::Budget)).then_some(INTERLEAVED);
             (self.client).post_reading(&body, wait, beta, &mut reading)
         };
@@ -90,7 +90,7 @@ impl Chat for ChatModel {
                     "{} refused earlier thinking, sent without it",
                     self.client.name
                 );
-                let refused = body(&selection, Some(self.thinking), &request, &forgotten);
+                let refused = body(selection, Some(self.thinking), &request, &forgotten);
                 let forgotten = self.forget(signatures(&refused));
                 let thinking = match self.thinking {
                     Thinking::Adaptive => Some(Thinking::Adaptive),

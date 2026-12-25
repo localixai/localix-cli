@@ -86,7 +86,7 @@ fn a_browser_sign_in_saves_the_issued_key_and_signing_out_forgets_it() {
     let home = Home::new();
     let model = Model::start(vec![]);
     let opened = home.path().join("opened");
-    let mut command = home.llx(&["acp", "--no-advice"]);
+    let mut command = home.llx(&["acp"]);
     command
         .env("PATH", with_opener(home.path()))
         .env("OPENED", &opened)
@@ -118,7 +118,7 @@ fn a_browser_sign_in_saves_the_issued_key_and_signing_out_forgets_it() {
 #[test]
 fn v1_authenticate_with_the_terminal_method_says_whether_the_sign_in_took() {
     let home = Home::new();
-    let mut agent = Client::spawn(home.llx(&["acp", "--no-advice"]));
+    let mut agent = Client::spawn(home.llx(&["acp"]));
     agent.call(
         1,
         "initialize",
@@ -137,7 +137,7 @@ fn v2_login_with_the_terminal_method_is_refused_as_invalid_params() {
     // v2 authentication: "Clients MUST NOT pass a `terminal` method"; "If `methodId` is not an
     // advertised method whose type uses `auth/login`, the Agent responds with `-32602`".
     let home = Home::new();
-    let mut agent = Client::spawn(home.llx(&["acp", "--no-advice"]));
+    let mut agent = Client::spawn(home.llx(&["acp"]));
     agent.call(
         1,
         "initialize",
@@ -157,7 +157,7 @@ fn a_browser_sign_in_cancelled_ends_with_request_cancelled_and_signs_nothing_in(
     let home = Home::new();
     let model = Model::start(vec![]);
     let opened = home.path().join("opened");
-    let mut command = home.llx(&["acp", "--no-advice"]);
+    let mut command = home.llx(&["acp"]);
     command
         .env("PATH", with_opener(home.path()))
         .env("OPENED", &opened)
@@ -308,7 +308,7 @@ fn signing_out_names_a_host_whose_key_stays_in_the_settings_on_stderr() {
     let host = json!({"name": "work", "url": "https://llm.example/v1", "key": "sk-of-the-host"});
     home.with_settings(&json!({"hosts": [host]}));
     let said = home.path().join("said");
-    let mut command = home.llx(&["acp", "--no-advice"]);
+    let mut command = home.llx(&["acp"]);
     command.stderr(std::fs::File::create(&said).unwrap());
     let mut agent = Client::spawn(command);
     agent.initialize(2);

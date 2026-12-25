@@ -144,7 +144,6 @@ fn ask(chat: &dyn Chat, goal: &str) -> Option<String> {
         tools: &[],
         calling: Calling::Nothing,
         deadline: Some(Instant::now() + DEADLINE),
-        effort: None,
         task: TaskId::NONE,
         words: &contracts::chat::Unread,
     };

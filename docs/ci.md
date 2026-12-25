@@ -80,13 +80,13 @@ One of `prompt` and `prompt-file` is needed, unless `install-only` is set. The r
 | `schema` | | A JSON Schema, inline or `@path`. The answer is data matching it. |
 | `allow`, `deny` | | [Rules](modes.md#rules), one per line: `bash(gh pr view *)`, `bash(git push *)`. |
 | `mode` | `default` | `default`, `plan`, `bypass`, or a mode of your own. |
-| `provider`, `model`, `reasoning` | llx's own | Set as `LLX_PROVIDER`, `LLX_MODEL` and `LLX_REASONING`. `reasoning` is `auto` (the default), or `off` to `ultra`, as far as the model takes it. |
+| `provider`, `model`, `reasoning` | llx's own | Set as `LLX_PROVIDER`, `LLX_MODEL` and `LLX_REASONING`. `reasoning` is `off` to `ultra`, as far as the model takes it; unset, the model's own. |
 | `max-turns` | none | Model turns for the task; the timeout bounds it. |
 | `budget` | none | Dollars the task may spend (more than 0): the cost each turn reports, else the catalog's price for its tokens (a ChatGPT sign-in's at its API price). |
 | `timeout` | 900 | Seconds. Always passed, so a run always has a deadline. |
 | `working-directory` | the workspace | Where the agent works. |
 | `version` | the action's own | The llx release to install. `system` uses the `llx` already on the PATH, for a self-hosted runner that builds it. |
-| `args` | | More arguments for `llx exec` (`--no-advice`), split on blanks and lines; quotes are not read, so a rule goes in `allow` or `deny`. They come from the workflow, so they are trusted. |
+| `args` | | More arguments for `llx exec` (`--verbose`), split on blanks and lines; quotes are not read, so a rule goes in `allow` or `deny`. They come from the workflow, so they are trusted. |
 | `privileges` | `drop` where it can | `drop`: llx and every command it runs lose `sudo` and the runner's groups (`docker`'s among them), through `setpriv` with `no_new_privs`, and cannot change what the action's last step runs; Linux only, with passwordless `sudo` and a mount namespace root can make, as a hosted runner has. A container that denies root the namespace, or a job running as root (no unprivileged user to become), cannot drop: asked for by name there, `drop` is refused (`not-ready`). `keep`: they run as the step does. With neither set, `drop` where it can (a hosted Linux runner, not as root), else `keep`, and the summary says which. |
 | `instructions-from` | the checkout's | A git revision whose `AGENTS.md`, `AGENTS.override.md` and `CLAUDE.md` (at any depth, in upper or lower case, and what they `@`-import from the repository) the agent reads instead of the checkout's, or `base` for the pull request's base. For a pull request whose author you do not trust; the checkout needs that commit (`fetch-depth: 0`). Git is told to look past these files, so a change made from the tree never carries them. |
 | `install-only` | | `true` installs llx, puts it on the PATH and runs nothing, for a step of your own (`llx decide`). The outputs stay empty. |
@@ -245,7 +245,7 @@ Rules come from the workflow and your settings, never from the repository: a pul
 - **The key** is the provider's variable from the model catalog: `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, and so on, each the one models.dev names. Keep it in the CI's secrets and pass it in the step's `env:`.
 - **Which provider.** With no `provider`, llx uses the first one it finds a key for: OpenRouter, then OpenAI, then the rest of the catalog. A job with two keys set uses OpenRouter, so set `provider` where that matters.
 - **Pin the model.** Set `model` so a new default does not change what a pipeline does or costs. Without it the provider's default is used (`anthropic/claude-haiku-5.5` on OpenRouter, `gpt-6-luna` on OpenAI). `reasoning` sets how much it thinks, as far as the model takes it.
-- **The decision model** runs on OpenRouter. `llx decide` needs `OPENROUTER_API_KEY` whichever provider the agent uses. With that key set, it also advises `exec`: it picks the reasoning level when `reasoning` is unset (`auto`); its cost counts toward `budget`. Set `reasoning` to keep the level fixed, and `args: --no-advice` (or `LLX_NO_ADVICE=1` in `env:`) to turn the advice off.
+- **The decision model** runs on OpenRouter. `llx decide` needs `OPENROUTER_API_KEY` whichever provider the agent uses. `exec` never asks it.
 - **Spend.** Use a key made for CI, with a spend limit set at the provider (an OpenRouter key can carry one). A run's cost is in the step summary, the `cost-usd` output and the `run.completed` event.
 
 ## Limits

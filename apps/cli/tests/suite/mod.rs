@@ -9,7 +9,6 @@
 #[cfg(unix)]
 mod acp;
 #[cfg(unix)]
-mod advice;
 #[cfg(unix)]
 mod alike;
 #[cfg(unix)]

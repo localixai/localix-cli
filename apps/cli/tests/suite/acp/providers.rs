@@ -13,7 +13,7 @@ use crate::common::model::{Model, Reply};
 const ROUTED_KEY: &str = "sk-routed-by-the-client";
 
 fn v2(home: &Home, key: Option<&str>) -> Client {
-    let mut command = home.llx(&["acp", "--no-advice"]);
+    let mut command = home.llx(&["acp"]);
     if let Some(key) = key {
         command.env("OPENROUTER_API_KEY", key);
     }
@@ -82,7 +82,7 @@ fn auth_status_says_whether_a_session_can_start_and_names_each_account_without_i
 fn providers_list_says_each_providers_protocol_and_where_its_requests_go() {
     let home = Home::new();
     // OpenRouter's own address: no stand-in for it in the environment (nothing is called).
-    let mut command = home.llx(&["acp", "--no-advice"]);
+    let mut command = home.llx(&["acp"]);
     command.env_remove("OPENROUTER_BASE_URL");
     let mut agent = Client::spawn(command);
     agent.initialize(2);
@@ -182,29 +182,5 @@ fn a_provider_set_that_llx_cannot_route_is_refused() {
         json!({"providerId":"no-such-provider"}),
     );
     assert_eq!(agent.response(9)["error"]["code"], -32602);
-    agent.finish();
-}
-
-#[test]
-fn the_decisions_go_where_the_client_sent_openrouter() {
-    // No key anywhere: the advice a task asks for is reached through the client's route alone.
-    let home = Home::new();
-    let model = Model::start(vec![Reply::done("Routed.")]);
-    let mut agent = Client::spawn(home.llx(&["acp"]));
-    agent.initialize(2);
-    let headers = json!({"Authorization": format!("Bearer {ROUTED_KEY}")});
-    let set = json!({"providerId":"openrouter","apiType":"openai","baseUrl":model.base,
-        "headers":headers});
-    agent.call(3, "providers/set", set);
-    assert_eq!(agent.response(3)["result"], json!({}));
-    agent.call(4, "session/new", root(&home));
-    let session = agent.response(4)["result"]["sessionId"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    agent.call(5, "session/prompt", prompt(&session, "Say it", "k1"));
-    agent.response(5);
-    agent.wait(|m| !m["params"]["update"]["stopReason"].is_null());
-    assert!(!model.advised().is_empty(), "no decision was asked");
     agent.finish();
 }

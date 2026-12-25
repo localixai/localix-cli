@@ -9,7 +9,6 @@ fn ask(chat: &dyn Chat) -> Result<Completion, ChatError> {
         tools: &[],
         calling: contracts::chat::Calling::Nothing,
         deadline: None,
-        effort: None,
         task: TaskId::NONE,
         words: &contracts::chat::Unread,
     })

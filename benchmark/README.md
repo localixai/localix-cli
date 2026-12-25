@@ -50,9 +50,7 @@ bun benchmark/run.ts --agent base=llx:/path/to/old/llx --agent llx   # two build
 together. Each run copies `project/` into a fresh git repository in a temporary directory (outside
 this one) and starts the agent there, every effect allowed:
 
-- llx: `llx exec -y`, with `apply_patch` denied on the tests, `package.json` and `tsconfig.json`,
-  and with its advisor (Jev, ARCHITECTURE.md C9: under `--reasoning auto` it picks the level the
-  task is thought about at; it needs an OpenRouter key, `--no-advice` runs without it);
+- llx: `llx exec -y`, with `apply_patch` denied on the tests, `package.json` and `tsconfig.json`;
 - Codex: `codex exec --dangerously-bypass-approvals-and-sandbox --ignore-user-config` (the
   person's `config.toml` left out, the sign-in kept). It has no deny rule; the prompt says the
   same to both.
@@ -71,7 +69,6 @@ What the agents think with, and how a run is bounded:
   60 s past it, which is Codex's only bound);
 - `--parallel N`: at most N runs at once (4);
 - `--repeat N`: N runs of each agent (1);
-- `--no-advice`: llx without Jev;
 - `--warm`: each agent does the task once first, uncounted, so its runs start with what llx keeps of
   an MCP server between sessions. What the runs leave of the task's server in `~/.config/llx/mcp` is
   taken out at the end;
@@ -113,8 +110,6 @@ The task as a whole, from the prompt to the agent's last word:
 - **wall s**: the seconds the task took, split for llx into the model's (`model s`) and the rest
   (`the rest s`: llx and the tools, the commands, `bun test`);
 - **turns**: the model's requests;
-- **Jev**: how often llx's advisor sent the model back to work (it did until 2026-12-21, and the
-  runs from before keep their count);
 - **cost $**: what the run would cost at the model's price in the catalog (a ChatGPT sign-in pays
   nothing per run, but the price is how runs compare);
 - **cache %**: the share of input tokens read from the prompt cache;
@@ -133,7 +128,7 @@ results/<date>_<time>-<task>/
   <agent>-<n>/       one run's logs, compressed:
     events.jsonl.gz    the agent's own events (llx's --json, Codex's --json)
     session.jsonl.gz   Codex's session file: each model request's tokens
-    stderr.txt.gz      what it wrote on stderr (llx's advisor's words among them)
+    stderr.txt.gz      what it wrote on stderr
     test.txt.gz        `bun test` after the fixed files were put back
     src.tar.gz         the code it wrote
     answer.md          its last words

@@ -6,7 +6,6 @@ use std::sync::atomic::AtomicU64;
 
 use agent::agent::Agent;
 use agent::conversation::Conversation;
-use contracts::advice::Advisor;
 use contracts::history::Session;
 use contracts::hooks::Hooks;
 use contracts::shape::Shape;
@@ -77,8 +76,6 @@ pub(crate) struct Rig<'a> {
     pub meta: crate::meta::Kept,
     /// The threads asking for the session's title: the lane's, joined when it ends.
     pub titling: &'a mut Titling,
-    /// The decision model's advice, told the levels it may pick at each task.
-    pub advice: Option<&'a crate::advice::Advice<'a>>,
     pub offer: Offer<'a>,
 }
 
@@ -159,7 +156,6 @@ pub(super) fn drive(
                     window: 0,
                     model: String::new(),
                     strategy: lane.kit.strategy,
-                    advisor: lane.kit.advice.map(|advice| advice as &dyn Advisor),
                     hooks,
                 };
                 // Known since the context was read above.
@@ -192,7 +188,6 @@ pub(super) fn drive(
                     hidden: lane.hidden,
                     meta: crate::meta::Kept::new(record),
                     titling: &mut titling,
-                    advice: lane.kit.advice,
                     offer,
                 };
                 let code = work(&mut rig);

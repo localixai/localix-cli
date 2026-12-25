@@ -36,7 +36,7 @@ type After = {
 /** A run's logs kept in `dir`, compressed, and what they say: the one record of a run. */
 function keep(dir: string, a: Agent, i: number, logs: Logs, after: After, price: (r: Request[]) => number): Result {
   fs.mkdirSync(dir, { recursive: true });
-  const d = did(a.kind, logs.events, logs.stderr, Object.fromEntries(logs.extra.map((x) => [x.name, x.from])));
+  const d = did(a.kind, logs.events, Object.fromEntries(logs.extra.map((x) => [x.name, x.from])));
   gz(logs.events, path.join(dir, "events.jsonl.gz"));
   if (fs.existsSync(logs.stderr)) gz(logs.stderr, path.join(dir, "stderr.txt.gz"));
   for (const x of logs.extra) gz(x.from, path.join(dir, `${x.name}.gz`));
@@ -51,7 +51,7 @@ function keep(dir: string, a: Agent, i: number, logs: Logs, after: After, price:
     input_tokens: input, cached_tokens: cached, output_tokens: sum("output"),
     cost_usd: Math.round(price(d.requests) * 1e4) / 1e4, cache_pct: input ? Math.round((100 * cached) / input) : 0,
     calls: d.calls, failed_commands: d.failed_commands, patches: d.patches, failed_patches: d.failed_patches,
-    model_s: d.model_s, advised: d.advised,
+    model_s: d.model_s,
   };
 }
 
@@ -97,7 +97,6 @@ async function main(): Promise<number> {
       timeout: { type: "string", default: "1200" },
       parallel: { type: "string", default: "4" },
       note: { type: "string", default: "" },
-      "no-advice": { type: "boolean", default: false },
       warm: { type: "boolean", default: false },
       far: { type: "string", default: "0" },
       check: { type: "boolean", default: false },
@@ -112,7 +111,6 @@ ${`  --task ${tasks.join("|")}`.padEnd(29)}  the task (default evalkit)
                                repository's target/release/llx)
   --repeat N                   the runs of each agent (default 1)
   --note TEXT                  a line for the summary: what this run is for
-  --no-advice                  llx without its advisor (Jev), which needs an OpenRouter key
   --warm                       each agent does the task once first, uncounted, so what llx learns of
                                the task's MCP server is there for its runs, as it is after a day
   --far MS                     each call of the task's MCP server takes MS, as across the network
@@ -129,7 +127,7 @@ ${`  --task ${tasks.join("|")}`.padEnd(29)}  the task (default evalkit)
   if (!tasks.includes(v.task!)) throw new Error(`--task: one of ${tasks.join(", ")}`);
   const taskDir = path.join(HERE, "tasks", v.task!);
   if (v.check) return check(taskDir);
-  const o: Options = { provider: v.provider!, model: v.model!, reasoning: v.reasoning!, timeout: Number(v.timeout), advice: !v["no-advice"] };
+  const o: Options = { provider: v.provider!, model: v.model!, reasoning: v.reasoning!, timeout: Number(v.timeout) };
   const agents = (v.agent ?? ["llx"]).map(agent);
   if (new Set(agents.map((a) => a.label)).size < agents.length) throw new Error("--agent: two agents with one label");
   const repeat = Number(v.repeat), parallel = Number(v.parallel);
@@ -142,7 +140,7 @@ ${`  --task ${tasks.join("|")}`.padEnd(29)}  the task (default evalkit)
   const release = os.type() === "Darwin" ? sh(["sw_vers", "-productVersion"]).stdout.trim() : os.release();
   const run: Run = {
     when: stamp(now, ":", " "), task: v.task!, tests, provider: o.provider, model: o.model, reasoning: o.reasoning,
-    advice: o.advice, warm: v.warm!, far: Number(v.far), timeout_s: o.timeout, repeat, note: v.note!, machine: `${os.type()} ${os.arch()} ${release}`,
+    warm: v.warm!, far: Number(v.far), timeout_s: o.timeout, repeat, note: v.note!, machine: `${os.type()} ${os.arch()} ${release}`,
     load: Math.round(os.loadavg()[0] * 10) / 10, agents, runs: [],
   };
   console.log(`${run.when} ${run.task} (${tests} tests): ${agents.map((a) => a.label).join(", ")}; load ${run.load}; ${out}`);

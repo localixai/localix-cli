@@ -116,7 +116,6 @@ llx 让模型循环使用五个工具：`bash`、`apply_patch`、`ask`、`agents
 
 - 你想要一个自带浏览器和电脑控制的完整桌面产品：更大的智能体开箱即用的功能更多。
 - 你需要在 Windows 上使用沙箱。
-- 你设置了 OpenRouter 密钥，又不希望经过第三方模型：`--reasoning auto` 和 `llx decide` 会调用 OpenRouter 上的 `~typesafe/jev-latest`。加上 `--no-advice` 或设置 `LLX_NO_ADVICE=1` 可以关闭运行时的建议。
 
 ## 参与和许可
 

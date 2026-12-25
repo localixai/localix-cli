@@ -111,9 +111,7 @@ impl Lab {
         extra: &[&str],
         prompt: &str,
     ) -> Command {
-        let mut args: Vec<String> = ["exec", "--no-advice", "-C", self.work()]
-            .map(String::from)
-            .to_vec();
+        let mut args: Vec<String> = ["exec", "-C", self.work()].map(String::from).to_vec();
         for dir in dirs {
             args.push("--plugin-dir".into());
             args.push(dir.to_str().unwrap().into());

@@ -702,7 +702,7 @@ fn a_reply_cut_off_while_the_model_thought_keeps_its_thought_for_the_next_reques
     let run = agent(&chat, &[], None, &Silent).run(None, "Fix it", &[]);
     assert_eq!(run.status, Status::Done);
     let sent = chat.sent.lock().unwrap();
-    let (second, _) = &sent[1];
+    let second = &sent[1];
     let [
         ..,
         Message::Assistant {
@@ -731,7 +731,7 @@ fn a_reply_cut_off_with_nothing_said_or_thought_is_told_to_go_on() {
     let chat = Scripted::new(vec![cut(None), done("Fixed.")]);
     agent(&chat, &[], None, &Silent).run(None, "Fix it", &[]);
     let sent = chat.sent.lock().unwrap();
-    let (second, _) = &sent[1];
+    let second = &sent[1];
     let Some(Message::User(note)) = second.last() else {
         panic!("{second:?}")
     };
@@ -865,7 +865,7 @@ fn what_a_turn_carries_goes_back_with_it_on_the_next_request() {
     let run = agent(&chat, &[&echo], None, &Silent).run(None, "Open it", &[]);
     assert_eq!(run.status, Status::Done);
     let sent = chat.sent.lock().unwrap();
-    let carried: Vec<&Value> = (sent[1].0.iter())
+    let carried: Vec<&Value> = (sent[1].iter())
         .filter_map(|message| match message {
             Message::Assistant { carried, .. } => Some(carried),
             Message::System(_)
@@ -1405,8 +1405,8 @@ fn the_observer_sees_what_the_model_was_given_told_and_how_each_reply_ended() {
     assert_eq!(events[1], "ended Cut");
     // The nudge to go on, word for word as the model read it.
     let sent = chat.sent.lock().unwrap();
-    let Some(Message::User(note)) = sent[1].0.last() else {
-        panic!("{:?}", sent[1].0)
+    let Some(Message::User(note)) = sent[1].last() else {
+        panic!("{:?}", sent[1])
     };
     assert_eq!(events[2], format!("told {note}"));
     assert_eq!(events[3], "ended Whole");

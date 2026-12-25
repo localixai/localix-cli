@@ -3,7 +3,6 @@
 
 use serde_json::Value;
 
-use crate::catalog::Effort;
 use crate::tool::{Image, ToolSpec};
 
 /// One message of a conversation.
@@ -200,10 +199,6 @@ pub struct Request<'a> {
     pub calling: Calling<'a>,
     /// The latest moment the caller still wants an answer; `None`: the provider's own limit.
     pub deadline: Option<std::time::Instant>,
-    /// The level this conversation thinks at, where it is not the model's chosen one (a decision
-    /// model picked it as the conversation opened, under `auto`): taken where the model offers
-    /// it, else the chosen level stands.
-    pub effort: Option<Effort>,
     /// The task it is part of: a provider that routes a task's requests to where its cache is
     /// keeps them together by it.
     pub task: TaskId,
@@ -232,7 +227,6 @@ impl<'a> Request<'a> {
             tools: &[],
             calling: Calling::Any,
             deadline: None,
-            effort: None,
             task: TaskId::NONE,
             words: &Unread,
         }

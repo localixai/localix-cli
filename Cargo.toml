@@ -2,7 +2,7 @@
 # on any model.
 #
 # Packages and apps, dependencies pointing inward only (ARCHITECTURE.md, rules L1-L10):
-#   packages/contracts      ports only: chat model, catalog, tools, advice, gate, person, decision
+#   packages/contracts      ports only: chat model, catalog, tools, gate, person, decision
 #                           model, history, inbox
 #   packages/agent          the agent: a chat model's loop over tools
 #   packages/tools          the tools: bash, apply_patch, ask, the workspace

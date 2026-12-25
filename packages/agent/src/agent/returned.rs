@@ -124,7 +124,6 @@ impl Agent<'_> {
                 tools: specs,
                 calling: Calling::Only(schema::TOOL),
                 deadline: None,
-                effort: run.conversation.effort(),
                 task,
                 // The data's request: its words, if any, are no answer to show.
                 words: &contracts::chat::Unread,

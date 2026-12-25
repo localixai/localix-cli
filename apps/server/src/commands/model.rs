@@ -1,8 +1,8 @@
 //! `/model` and the reasoning level: one list, each provider's models a group of their own (a
 //! tab in the interface; the servers on the person's machine that answer after the catalog's,
 //! the two then named `Cloud` and `Local`), with Left/Right choosing the level inline. Shift+Up
-//! and Shift+Down also step the level. A switch to another model starts at `auto` (before its own
-//! levels, when it has any), and only its own levels are offered. The choice is put in at once
+//! and Shift+Down also step the level. A switch to another model starts at that
+//! model's own level, and only its levels are offered. The choice is put in at once
 //! (the chat model, and its key's variables kept from commands) and saved as the default for later
 //! sessions. `/login` ends with the same model step.
 
@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use contracts::catalog::{ModelEntry, Selection};
 
-use crate::choice::{self, Choice, Level};
+use crate::choice::{self, Choice};
 use crate::compose::Rig;
 use crate::picker::{Item, Terminal};
 use crate::providers::Provider;
@@ -92,48 +92,26 @@ pub(super) fn pick_among(
         .iter()
         .map(|entry| {
             let model = &entry.1;
-            // The same model keeps its level; another starts at `auto`, before its own levels.
-            let levels = model.offered();
-            let auto = after_auto(model);
-            let at = match (now(entry), current.level) {
-                (true, Level::Fixed) => {
-                    let effort = current.selection.effort();
-                    levels
-                        .iter()
-                        .position(|e| *e == effort)
-                        .map_or(0, |at| at + auto)
-                }
-                (true, Level::Auto) | (false, _) => 0,
+            // The same model keeps its level; another starts at its own.
+            let level = match now(entry) {
+                true => current.selection.effort(),
+                false => Selection::new(model.clone()).effort(),
             };
-            let names = levels.iter().map(|e| e.name().to_string());
+            let levels = model.offered();
             Adjustment {
-                values: (auto == 1)
-                    .then(|| "auto".to_string())
-                    .into_iter()
-                    .chain(names)
-                    .collect(),
-                at,
+                values: levels.iter().map(|e| e.name().to_string()).collect(),
+                at: levels.iter().position(|e| *e == level).unwrap_or(0),
             }
         })
         .collect();
     let (at, level) = terminal.pick_adjustable(title, &items, &adjustments, &groups)?;
     let (provider, model) = offered.swap_remove(at);
-    let auto = after_auto(&model);
-    let choice = Choice {
+    let effort = *model.offered().get(level)?;
+    let selection = Selection::new(model).with_effort(effort)?;
+    Some(Choice {
         provider,
-        selection: Selection::new(model),
-        level: Level::Auto,
-    };
-    if auto == 1 && level == 0 {
-        return Some(choice);
-    }
-    let offered = choice.selection.model().offered();
-    choice.at(*offered.get(level.checked_sub(auto)?)?)
-}
-
-/// Where `model`'s own levels start in its row: after `auto` (1) when it takes any, else at 0.
-fn after_auto(model: &ModelEntry) -> usize {
-    usize::from(!model.efforts.is_empty())
+        selection,
+    })
 }
 
 /// `/model`: the pick, then the choice put in and saved.
@@ -164,7 +142,6 @@ pub(super) fn step_reasoning(rig: &mut Rig, up: bool) -> String {
     };
     let choice = Choice {
         selection,
-        level: Level::Fixed,
         ..rig.choice.clone()
     };
     // A step is pressed again and again: a short note, the file's path is /status's to say.

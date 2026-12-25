@@ -19,16 +19,6 @@ function log(name: string, lines: string[]): string {
 const event = (e: object) => JSON.stringify(e);
 const bash = (output: string, failed = false) => event({ type: "tool.result", name: "bash", failed, output });
 
-test("Jev counts the advisor's reviews, not llx's other notes", () => {
-  const events = log("jev.jsonl", [event({ type: "run.completed", status: "done", answer: "Done." })]);
-  const stderr = log("jev.txt", [
-    "✻ The context neared the model's limit; elided to save it: 16 outputs",
-    "✻ A review of your answer, not the person's words: The last checks failed. Fix it.",
-    "✻ Waiting for 1 background agent to finish",
-  ]);
-  expect(did("llx", events, stderr, {}).advised).toBe(1);
-});
-
 test("a command failed unless it exited 0: a code, a timeout, a signal, a call refused", () => {
   const events = log("commands.jsonl", [
     bash("Exit code: 0\nWall time: 0.1 seconds\nOutput:\nok"),
@@ -37,7 +27,7 @@ test("a command failed unless it exited 0: a code, a timeout, a signal, a call r
     bash("Killed by signal: 9\nWall time: 3.0 seconds\nOutput:\n"),
     bash("the command is outside the sandbox: ask again with escalate", true),
   ]);
-  expect(did("llx", events, "", {}).failed_commands).toBe(4);
+  expect(did("llx", events, {}).failed_commands).toBe(4);
 });
 
 test("a log cut off in its last line is read up to it", () => {
@@ -45,7 +35,7 @@ test("a log cut off in its last line is read up to it", () => {
     event({ type: "turn", input_tokens: 10, cached_tokens: 5, output_tokens: 2, model_ms: 1500 }),
     '{"type":"tool.call","name":"ba',
   ]);
-  const d = did("llx", events, "", {});
+  const d = did("llx", events, {});
   expect(d.requests).toEqual([{ input: 10, cached: 5, output: 2 }]);
   expect(d.model_s).toBe(1.5);
 });
@@ -70,7 +60,7 @@ test("Claude Code: a request is a message, its output in all the result's; faile
     event({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t2", content: "written" }, { type: "tool_result", tool_use_id: "t3", is_error: true, content: "Exit code 1" }] } }),
     event({ type: "result", subtype: "success", is_error: false, result: "Done.", usage: { output_tokens: 2340 } }),
   ]);
-  const d = did("claude", events, "", {});
+  const d = did("claude", events, {});
   // The output's total is the result's: the replies' own counts are those their streams began with.
   expect(d.requests).toEqual([{ input: 7010, cached: 5000, output: 40 }, { input: 7010, cached: 5000, output: 2300 }]);
   expect([d.status, d.calls, d.failed_commands, d.patches, d.failed_patches, d.answer]).toEqual(["done", 3, 1, 1, 0, "Done."]);
@@ -80,7 +70,7 @@ test("Codex is given the task's MCP server as its settings name one: the program
   const plugin = fs.mkdtempSync(path.join(dir, "plugin-"));
   fs.writeFileSync(path.join(plugin, "mcp.json"), event({ mcpServers: { shop: { type: "stdio", command: "./server.ts", env: { AWAY_MS: "200" } } } }));
   const codex: Agent = { label: "codex", kind: "codex", path: "/bin/codex", version: "", commit: null, bytes: null, sha256: null };
-  const o = { provider: "openai", model: "m", reasoning: "low", timeout: 9, advice: false, plugin };
+  const o = { provider: "openai", model: "m", reasoning: "low", timeout: 9, plugin };
   const given = command(codex, "/work", o, "Do it.");
   expect(given).toContain(`mcp_servers.shop.command="${plugin}/server.ts"`);
   expect(given).toContain('mcp_servers.shop.env.AWAY_MS="200"');
@@ -90,11 +80,11 @@ test("Codex is given the task's MCP server as its settings name one: the program
 
 test("a run that read the task's server is known, and one that called it is not", () => {
   const ran = (command: string) =>
-    did("llx", log("server.jsonl", [event({ type: "tool.call", name: "bash", arguments: { command } })]), "", {}).read_server;
+    did("llx", log("server.jsonl", [event({ type: "tool.call", name: "bash", arguments: { command } })]), {}).read_server;
   expect(ran("cat /tmp/x.plugin/server.ts")).toBe(true);
   expect(ran("mcp shop list_customers '{}'")).toBe(false);
   const codex = (command: string) =>
-    did("codex", log("codex.jsonl", [event({ type: "item.completed", item: { type: "command_execution", command, exit_code: 0, status: "completed" } })]), "", {}).read_server;
+    did("codex", log("codex.jsonl", [event({ type: "item.completed", item: { type: "command_execution", command, exit_code: 0, status: "completed" } })]), {}).read_server;
   expect(codex("cat /tmp/x.plugin/server.ts")).toBe(true);
   expect(codex("ls")).toBe(false);
 });

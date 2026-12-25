@@ -116,11 +116,9 @@ What the tools can reach of them:
 
 Goals, the files the agent reads and command output are sent to the provider of the chat model
 you choose (OpenRouter, OpenAI's ChatGPT backend, or any other provider of the catalog, with the
-key you gave it). With an OpenRouter key (in the environment or saved by `/login`), the advisor
-also sends a conversation's first goal, up to 6,000 characters of it, to OpenRouter's decision
-model, whichever provider the chat model is. It does so only under `--reasoning auto`, to pick the
-level. `--no-advice` (`LLX_NO_ADVICE=1`) turns it off. `llx decide` sends its question and its stdin (or each file) to OpenRouter's decision model too. Do
-not point llx at secrets you would not send there.
+key you gave it).
+`llx decide` sends its question and its stdin (or each file) to OpenRouter's decision model, with
+your OpenRouter key. Do not point llx at secrets you would not send there.
 
 ## What llx keeps on this machine
 

@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use contracts::chat::Chat;
-use contracts::model::Decider;
 
 use super::{Rig, Seat, Shared, assemble};
 use crate::interrupt::{self, Interrupt};
@@ -11,15 +10,12 @@ use crate::live::LiveChat;
 use crate::meta::title::Namer;
 use crate::output::Output;
 
-/// The models a lane works with: the one it thinks with, where one is reachable a decision model,
-/// and what its titles are asked of.
+/// The models a lane works with: the one it thinks with, and what its titles are asked of.
 #[derive(Clone, Copy)]
 pub(crate) struct Models<'a> {
     pub chat: &'a dyn Chat,
     /// Where `/login` puts the models it chose; `None` when they cannot change.
     pub live: Option<&'a LiveChat>,
-    /// The decision model that picks a new conversation's level (C9); `None`: no advice.
-    pub adviser: Option<&'a dyn Decider>,
     /// What the session's titles are asked of; `None` (every test lane but one that gives a
     /// fake): none is asked.
     pub namer: Option<&'a Namer>,
@@ -31,16 +27,11 @@ pub(crate) fn lane(shared: &Shared, seat: Seat, work: impl FnOnce(&mut Rig) -> i
     // The environment its keys are read from: the process's, unless a test gives one.
     let vars = shared.workspace.env();
     let live = LiveChat::of(&shared.choice, vars);
-    // Where an OpenRouter key reaches it, unless the person turned it off.
-    let adviser = (!shared.options.no_advice)
-        .then(|| crate::providers::adviser(vars))
-        .flatten();
     // The same model, made for each title from the choice then.
     let namer = crate::meta::title::namer(vars);
     let models = Models {
         chat: &live,
         live: Some(&live),
-        adviser: adviser.as_deref(),
         namer: Some(&namer),
     };
     lane_with(shared, seat, models, work)

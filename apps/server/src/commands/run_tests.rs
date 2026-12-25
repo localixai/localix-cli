@@ -68,7 +68,6 @@ fn compose_ending(
     let models = Models {
         chat: &chat,
         live: None,
-        adviser: None,
         namer: None,
     };
     let out = Captured::default();

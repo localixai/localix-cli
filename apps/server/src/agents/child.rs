@@ -9,7 +9,6 @@ use std::time::Instant;
 use agent::agent::{Agent, Run, Status};
 use agent::conversation::Conversation;
 use agent::observer::Observer as _;
-use contracts::advice::Advisor;
 use contracts::chat::{Chat, ChatError, Completion, Message, Request};
 use contracts::history::Turn;
 
@@ -153,7 +152,6 @@ pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
             window: kit.window.load(Ordering::SeqCst),
             model: lock(kit.model).clone(),
             strategy: kit.strategy,
-            advisor: kit.advice.map(|advice| advice as &dyn Advisor),
             observer: &watch,
             schema: None,
             inbox: Some(&inbox),

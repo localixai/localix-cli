@@ -95,15 +95,6 @@ impl Rig<'_> {
             goal: goal.to_string(),
             at,
         });
-        if let Some(advice) = self.advice {
-            advice.offer(&self.choice);
-        }
-        // A level the person chose stands over one picked for the conversation under `auto`.
-        if self.choice.level == crate::choice::Level::Fixed
-            && let Some(conversation) = &mut self.conversation
-        {
-            conversation.set_effort(None);
-        }
         // The model may have changed since the last task: its window decides when to compact.
         self.agent.window = self.choice.selection.model().context;
         self.window

@@ -32,9 +32,9 @@ pub struct ChatModel {
 
 impl Chat for ChatModel {
     fn complete(&self, request: Request) -> Result<Completion, ChatError> {
-        let selection = self.selection.or_at(request.effort);
+        let selection = &self.selection;
         let model = &selection.model().id;
-        let mut body = body(self.client.wire(), &selection, &request, self.switch);
+        let mut body = body(self.client.wire(), selection, &request, self.switch);
         if let (Wire::OpenRouter, Some(routing)) = (self.client.wire(), &self.routing) {
             // Cloned: the body is handed over whole, and the next request sends it again.
             body["provider"] = routing.clone();

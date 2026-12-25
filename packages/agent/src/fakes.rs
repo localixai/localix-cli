@@ -5,7 +5,6 @@
 
 use std::sync::Mutex;
 
-use contracts::catalog::Effort;
 use contracts::chat::{
     Calling, Chat, ChatError, Completion, Message, Request, TaskId, ToolCall, Usage,
 };
@@ -32,7 +31,6 @@ pub(crate) fn agent<'a>(chat: &'a dyn Chat, tools: &'a [&'a dyn Tool]) -> Agent<
         window: 0,
         model: String::new(),
         strategy: &Keep,
-        advisor: None,
         hooks: None,
     }
 }
@@ -44,8 +42,8 @@ pub(crate) struct Scripted {
     pub(crate) calling: Mutex<Vec<String>>,
     /// The last user message of each request.
     pub(crate) last_user: Mutex<Vec<String>>,
-    /// Each request's messages and level, as sent.
-    pub(crate) sent: Mutex<Vec<(Vec<Message>, Option<Effort>)>>,
+    /// Each request's messages, as sent.
+    pub(crate) sent: Mutex<Vec<Vec<Message>>>,
     /// The task each request named.
     pub(crate) tasks: Mutex<Vec<TaskId>>,
     /// The names of the tools each request offered.
@@ -75,7 +73,7 @@ impl Chat for Scripted {
         reason = "a test picks out the variant it checks"
     )]
     fn complete(&self, request: Request) -> Result<Completion, ChatError> {
-        (self.sent.lock().unwrap()).push((request.conversation.to_vec(), request.effort));
+        (self.sent.lock().unwrap()).push(request.conversation.to_vec());
         self.tasks.lock().unwrap().push(request.task);
         let names = request.tools.iter().map(|spec| spec.name.clone()).collect();
         self.offered.lock().unwrap().push(names);

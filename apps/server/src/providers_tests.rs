@@ -48,7 +48,6 @@ fn a_request_with_no_billed_amount_is_priced_from_the_catalog() {
         tools: &[],
         calling: contracts::chat::Calling::Nothing,
         deadline: None,
-        effort: None,
         task: TaskId::NONE,
         words: &contracts::chat::Unread,
     };
@@ -156,7 +155,6 @@ fn openrouters_address_is_read_from_the_sessions_environment() {
         calling: contracts::chat::Calling::Nothing,
         // Asked once: the stand-in answers nothing.
         deadline: Some(std::time::Instant::now() + Duration::from_millis(500)),
-        effort: None,
         task: TaskId::NONE,
         words: &contracts::chat::Unread,
     };

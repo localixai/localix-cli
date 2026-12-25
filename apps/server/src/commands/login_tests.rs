@@ -1,4 +1,3 @@
-use crate::choice::Level;
 use std::sync::Mutex;
 
 use contracts::catalog::Effort;
@@ -94,11 +93,7 @@ fn signing_in_to_openai_then_choosing_a_model_and_a_level_it_takes() {
 fn the_model_list_keeps_the_current_level_or_starts_at_the_new_models_default() {
     for (effort, model) in [(Effort::Max, "gpt-5.5"), (Effort::High, "gpt-6-sol")] {
         let current = Choice::new(Provider::openai(), "gpt-6-sol");
-        let current = Choice {
-            selection: current.selection.with_effort(effort).unwrap(),
-            level: Level::Fixed,
-            ..current
-        };
+        let current = current.at(effort).unwrap();
         let models = Provider::openai().models();
         let at = models.iter().position(|m| m.id == model).unwrap();
         // OpenAI (current), keep the sign-in, confirm the model and inline level.
@@ -113,13 +108,6 @@ fn the_model_list_keeps_the_current_level_or_starts_at_the_new_models_default() 
         assert_eq!(terminal.titles().len(), 3);
         let chosen = chosen_of(chosen);
         assert_eq!(chosen.selection.effort(), expected, "{model}");
-        // Another model starts at `auto`: its default until a level is chosen for it.
-        let level = if model == current.model() {
-            Level::Fixed
-        } else {
-            Level::Auto
-        };
-        assert_eq!(chosen.level, level, "{model}");
     }
 }
 

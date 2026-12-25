@@ -131,7 +131,6 @@ fn more(
         // Said in words: a changed choice would drop the messages from some caches (C4).
         calling: Calling::Any,
         deadline: Some(Instant::now() + ANSWERS_WITHIN),
-        effort: beside.effort,
         task: beside.task,
         words: &Unread,
     });

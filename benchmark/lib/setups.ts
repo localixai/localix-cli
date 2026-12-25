@@ -44,7 +44,7 @@ export function setup(rival: Rival, g: Given): { argv: string[]; env: Record<str
   switch (rival) {
     case "llx":
       return {
-        argv: [g.binary, "exec", "--provider", "openrouter", "--model", g.model, "--reasoning", g.effort, "--json", "-y", "--no-advice",
+        argv: [g.binary, "exec", "--provider", "openrouter", "--model", g.model, "--reasoning", g.effort, "--json", "-y",
           ...(g.plugin ? ["--plugin-dir", g.plugin] : []), "-C", g.work, g.prompt],
         env: { OPENROUTER_BASE_URL: `${g.door}/v1`, OPENROUTER_API_KEY: KEY },
       };

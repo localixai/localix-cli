@@ -2,9 +2,8 @@
 //! OpenRouter (`OPENROUTER_BASE_URL`), it answers each chat completion from a script, and it keeps
 //! every request for the test to read. No network. A session's title is asked for beside its
 //! tasks: those requests are answered apart (with the title set, else the task itself), never from
-//! the script, and kept apart. So is the advice a task asks of the decision model (`/systemone`):
-//! answered with nothing, so it changes nothing, unless the script's next reply is a decision, and
-//! kept apart too (a scripted decision is kept among the requests as well).
+//! the script, and kept apart. What `llx decide` asks of the decision model (`/systemone`) is a
+//! request as any other: a task that asked for one would be seen to.
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -85,8 +84,6 @@ struct Shared {
     title: Option<String>,
     /// The tasks titles were asked for.
     titled: Vec<String>,
-    /// Every decision asked of `/systemone`, scripted or refused.
-    advised: Vec<Value>,
     /// Whether a completion's usage leaves out what it cost, as most hosts' does.
     unbilled: bool,
     /// Every OpenRouter sign-in code exchanged for a key.
@@ -162,13 +159,7 @@ impl Model {
         self.shared.lock().unwrap().titled.clone()
     }
 
-    /// Every decision the decision model was asked, as JSON, in order.
-    pub(crate) fn advised(&self) -> Vec<Value> {
-        self.shared.lock().unwrap().advised.clone()
-    }
-
-    /// Every request the model received but the titles' and the advice it answered with nothing,
-    /// as JSON, in order.
+    /// Every request the model received but the titles', as JSON, in order.
     pub(crate) fn requests(&self) -> Vec<Value> {
         self.shared.lock().unwrap().requests.clone()
     }
@@ -224,18 +215,6 @@ fn take(script: &mut VecDeque<Reply>, text: &str) -> Option<Reply> {
     })
 }
 
-/// Whether the script's next reply is a decision: one held back until a file exists is one too.
-fn decides_next(script: &VecDeque<Reply>) -> bool {
-    let next = script.front().map(|reply| {
-        if let Reply::After(_, held) = reply {
-            &**held
-        } else {
-            reply
-        }
-    });
-    matches!(next, Some(Reply::Decided(..)))
-}
-
 /// The models a host lists at `path`, only to who sends `key` when it asks for one.
 fn listed(path: &str, headers: &Headers, key: Option<String>) -> (u16, Value) {
     let bearer = key.map(|key| ("authorization".to_string(), format!("Bearer {key}")));
@@ -279,15 +258,6 @@ fn answer(stream: TcpStream, shared: &Mutex<Shared>) {
             200,
             &completion(&json!({"role": "assistant", "content": title}), 0, &request),
         );
-    }
-    if request.get("questions").is_some() {
-        let mut held = shared.lock().unwrap();
-        held.advised.push(request.clone());
-        if !decides_next(&held.script) {
-            drop(held);
-            let none = json!({"model": request["model"], "answers": {}, "usage": {"cost": 0.0}});
-            return respond(stream, 200, &none);
-        }
     }
     let (mut next, n) = {
         let mut shared = shared.lock().unwrap();

@@ -56,8 +56,6 @@ pub(crate) struct Kit<'a> {
     pub main: Mutex<Vec<ToolSpec>>,
     /// The main session's latest exchange, which a fork starts from.
     pub forks: super::fork::Forks,
-    /// The decision model's advice (C9), when one is reachable: an agent's is a level only.
-    pub advice: Option<&'a crate::advice::Advice<'a>>,
     /// The plugins' hooks around an agent's calls (G5); none without plugins.
     pub hooks: Option<&'a dyn Hooks>,
     /// Whether the main agent may split its work of its own accord.

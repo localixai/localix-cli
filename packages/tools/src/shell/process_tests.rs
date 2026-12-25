@@ -243,7 +243,8 @@ fn commands_started_at_once_never_hold_each_other_s_pipes() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     // A quarter of the threads leave a process behind each time: enough forks landing in another
     // thread's moment to fail every run without the fix, and processes far below the system's
-    // limit (240, for 3 s).
+    // limit (240, for 15 s: a start on a busy machine takes seconds, and must not pass for one that
+    // waited for them).
     const THREADS: usize = 24;
     const EACH: usize = 40;
     let dir = Scratch::new();
@@ -254,7 +255,7 @@ fn commands_started_at_once_never_hold_each_other_s_pipes() {
             let finished = run(&job(command, dir.path(), LONG)).unwrap();
             assert_eq!(finished.ending, Ending::Exit(0));
             // A start that waited on a background process waits as long as it lives.
-            if started.elapsed() > Duration::from_secs(2) {
+            if started.elapsed() > Duration::from_secs(10) {
                 slow.fetch_add(1, Ordering::Relaxed);
             }
             if finished.open && command == ":" {
@@ -266,7 +267,7 @@ fn commands_started_at_once_never_hold_each_other_s_pipes() {
     thread::scope(|scope| {
         for each in 0..THREADS {
             let command = match each % 4 {
-                0 => "sleep 3 </dev/null >/dev/null 2>&1 &",
+                0 => "sleep 15 </dev/null >/dev/null 2>&1 &",
                 _ => ":",
             };
             let named = thread::Builder::new().name("llx-test-start".into());
@@ -277,7 +278,7 @@ fn commands_started_at_once_never_hold_each_other_s_pipes() {
     assert_eq!(
         (slow, held),
         (0, 0),
-        "of {} commands, {slow} took over 2 s to start and {held} had their output held open",
+        "of {} commands, {slow} took over 10 s to start and {held} had their output held open",
         THREADS * EACH
     );
 }

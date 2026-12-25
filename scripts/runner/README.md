@@ -41,7 +41,9 @@ systemctl daemon-reload && systemctl enable --now llx-ci-runner@1 llx-ci-runner@
 a change here, copy the files again and `docker compose build`: each job starts a fresh container
 from the image's tag, so the next job of every runner takes the new image with no restart (a
 restart stops a busy runner's job). Then `warm.sh /opt/llx-ci-runner`, and again whenever a
-repository moves a Rust pin: the rustup volume hides the image's own toolchains once it exists.
+repository moves a Rust pin or a new stable Rust comes out: the rustup volume hides the image's own
+toolchains once it exists, and two jobs that start together would both update it, one of them
+failing with `could not rename 'component' file` (2026-12-25; run again, it passes).
 
 ## Registered in the organisation
 

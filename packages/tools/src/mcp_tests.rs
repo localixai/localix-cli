@@ -78,7 +78,7 @@ while IFS= read -r line; do
             printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"n is %s."}]}}\n' "$id" "$n"
           done ;;
         tardy|steady)
-          if [ "$MODE" = steady ]; then sleep 0.1; else sleep 1; fi
+          if [ "$MODE" = steady ]; then sleep 0.3; else sleep 1; fi
           printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"late"}]}}\n' "$id" ;;
         error) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"boom: %s","data":{"detail":"%s"}}}\n' "$id" "${SECRET:-none}" "${SECRET:-none}" ;;
         both) printf '{"jsonrpc":"2.0","id":%s,"result":{},"error":{"code":1,"message":"no"}}\n' "$id" ;;

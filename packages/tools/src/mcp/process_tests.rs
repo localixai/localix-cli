@@ -194,13 +194,14 @@ fn a_server_that_exits_or_writes_garbage_is_told_by_what_it_did() {
 fn a_server_that_answers_one_at_a_time_is_not_late_while_it_goes_on_answering() {
     let dir = Scratch::new();
     let peer = start(&dir, "steady", SOON).unwrap();
-    // Eight at once, 100 ms each: the last is answered long after the 400 ms one has.
+    // Eight at once, 300 ms each and more: the last is answered after the 2 s each has, no answer
+    // being near that far from the one before it, however busy the machine.
     let answered = Mutex::new(vec![]);
     std::thread::scope(|scope| {
         for _ in 0..8 {
             let thread = std::thread::Builder::new().name("call".into());
             let slow = || {
-                let deadline = Instant::now() + Duration::from_millis(400);
+                let deadline = Instant::now() + Duration::from_secs(2);
                 let answer = peer.request(call(), deadline, &never);
                 answered.lock().unwrap().push(answer);
             };

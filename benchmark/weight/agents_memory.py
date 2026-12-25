@@ -51,7 +51,8 @@ class Model:
                                    for i in range(self.agents)]}
         previous = next((m for m in reversed(messages) if m["role"] == "assistant"), {})
         names = [c["function"]["name"] for c in previous.get("tool_calls") or []]
-        if last["role"] == "tool" and names and all(n == "agents" for n in names):
+        # What the calls gave comes last, or after it llx's question how many pieces the work is.
+        if names and all(n == "agents" for n in names):
             return self.sleep()
         return {"content": "done"}
 

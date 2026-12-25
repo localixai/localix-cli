@@ -81,6 +81,37 @@
  "notes": [
   "llx is the 0.15.0 release's own binary; the other agents were not started again, their rows are those of 2026-12-21.json",
   "the ten launches were taken with nothing heavy running; three rounds before them, with other work on the machine, read 9.3, 13.0 and 10.7 ms",
-  "0.12.0 the same day: 23.4 MB at rest; started in turn sixty times each, 0.12.0 read 8.3 ms and 0.15.0 7.8 ms, so the start is as it was and the memory less"
- ]
+  "0.12.0 the same day: 23.4 MB at rest; started in turn sixty times each, 0.12.0 read 8.3 ms and 0.15.0 7.8 ms, so the start is as it was and the memory less",
+  "on battery power, as was every run of that day"
+ ],
+ "agents_memory": {
+  "llx": "0.15.0",
+  "runs": 3,
+  "rows": [
+   {
+    "agents": 0,
+    "peak_mb": 9.9,
+    "per_agent_mb": null
+   },
+   {
+    "agents": 1,
+    "peak_mb": 10.8,
+    "per_agent_mb": 0.9
+   },
+   {
+    "agents": 3,
+    "peak_mb": 12.0,
+    "per_agent_mb": 0.7
+   },
+   {
+    "agents": 6,
+    "peak_mb": 13.8,
+    "per_agent_mb": 0.7
+   }
+  ],
+  "per_agent_range_mb": [
+   0.62,
+   0.9
+  ]
+ }
 }

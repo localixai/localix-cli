@@ -166,16 +166,16 @@ On an older Claude Code: `/plugin marketplace add localixai/localix-cli`, then `
 
 ## What each more agent costs
 
-An agent llx starts is a thread of the same process. A stand-in model told `llx exec` to start agents, each running a command, and the memory of llx 0.12.0 while they all worked was (2026-12-21):
+An agent llx starts is a thread of the same process. A stand-in model told `llx exec` to start agents, each running a command, and the memory of llx 0.15.0 while they all worked was (2026-12-25):
 
 | Agents working | llx's memory | Each agent |
 | --: | --: | --: |
-| 0 | 9.6 MB | |
-| 1 | 10.4 MB | 0.8 MB |
-| 3 | 11.8 MB | 0.7 MB |
-| 6 | 13.0 MB | 0.6 MB |
+| 0 | 9.9 MB | |
+| 1 | 10.8 MB | 0.9 MB |
+| 3 | 12.0 MB | 0.7 MB |
+| 6 | 13.8 MB | 0.7 MB |
 
-<sub>Medians of three runs, in which one agent cost between 0.6 and 1.1 MB. The stand-in's conversations are a few lines long, and a real agent adds what its conversation holds. `python3 benchmark/weight/agents_memory.py` repeats it, with no key.</sub>
+<sub>Medians of three runs, in which one agent cost between 0.6 and 0.9 MB. The stand-in's conversations are a few lines long, and a real agent adds what its conversation holds. `python3 benchmark/weight/agents_memory.py` repeats it, with no key.</sub>
 
 ## When not to use llx
 

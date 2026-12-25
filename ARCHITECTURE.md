@@ -112,9 +112,14 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
 - **C3**: strategies, not special cases. What may be done another way is a trait with an
   implementation the app chooses: `history::Strategy` and its `Stage`s, the inbox, the gate, the
   person.
-- **C4**: the prompt cache is a constraint. Nothing rewrites an earlier message unless a budget
-  forces it, then in one pass with headroom; what was elided stays elided. Settings that change
-  between tasks reach the model as a note at the end.
+- **C4** _checked_: the prompt cache is a constraint, in a session and between sessions. Nothing
+  rewrites an earlier message unless a budget forces it, then in one pass with headroom; what was
+  elided stays elided. Settings that change between tasks reach the model as a note at the end. A
+  prompt goes from what lasts to what does not: the rules and the tools, the same in every session,
+  those only some have (`ask`, `mcp`) last; the instructions, the same in every session of a
+  workspace; then where and when this one runs and its repository's state; then the goal. A host that
+  keeps its cache apart by a name it is given gets one for all sessions, never one a session: apart,
+  each pays for the same start anew.
 - **C5**: untrusted content stays data. Tool output, agents' answers, a monitor's output, the files
   and the check a part of a split works from are tagged (`<agent_result>`, `<monitor>`, `<part>`)
   where the agent reads them, never instructions.
@@ -219,8 +224,15 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
   again. It begins with the text of its files and with what its check says, and is over once that
   check, seen to fail before, passes (`Inbox::over`: a run ends so without the model's word, and
   only so); one that passed already, or was too slow to be waited for, proves nothing, and the part
-  says itself when it is done. A check is a command the model named, run as its own: the gate, the sandbox, the hooks (A1,
-  B3, G5). Parts share a workspace, and often a build, in which one that does not compile fails the
+  says itself when it is done. The checks are run before any part begins (owner, 2026-12-25: a
+  model that has not seen what fails names a part for every module). Where some fail and others pass,
+  a copy of the conversation is asked, beside the parts at work and in one question, which of those
+  that pass ask for more than a check sees: they are begun, the others not, and with no clear answer
+  all are. No part is dropped unasked: a model told of it did not take up the work in it. A check is a command the model named, run as its own: the gate, the sandbox, the hooks (A1,
+  B3, G5). One that answered at once before any work is given a minute after, so a part hears of a loop
+  it wrote. A part is given what it needs once: of a long test its check runs, the places
+  the check failed at; what a check says over and over, one time; and not the split itself, which no
+  cache holds yet, but its own piece and what the others are called. Parts share a workspace, and often a build, in which one that does not compile fails the
   checks of all: a check that had not passed is run again once all are written, and a part it
   still fails goes on, once. The model is asked how many pieces the work is once in each goal,
   after its first calls (`Inbox::aside`), as it minds best what it read last; nothing else pushes it

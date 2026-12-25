@@ -4,7 +4,7 @@ import { Race } from './Race';
 /** benchmark/compare/2026-12-25.json: the median seconds of each job (74 calls to an MCP server, nine
  *  bugs, six modules) and the cents one of each costs. */
 const AGENTS = [
-  { name: 'llx', jobs: [6.3, 19.3, 13.2], cents: 3.2 },
+  { name: 'llx', jobs: [8, 18.4, 14.4], cents: 2.2 },
   { name: 'OpenCode', jobs: [10.05, 33.2, 48.4], cents: 2.8 },
   { name: 'Claude Code', jobs: [22.6, 38.8, 44.8], cents: 3.3 },
   { name: 'pi', jobs: [29.5, 29.2, 51.2], cents: 2.3 },
@@ -35,8 +35,8 @@ export function Jobs() {
       said={(ms) => seconds(ms / 1000)}
       sped={30}
     >
-      llx 0.15.0 and the others as released on 2026-12-25, on DeepSeek V4.1 Flash at low effort: medians of two to five runs, every one solved.
-      The others ran six hours earlier; an older llx, run at both hours, took 78 s then and 73 s now.{' '}
+      llx 0.16.0 and the others as released on 2026-12-25, on DeepSeek V4.1 Flash at low effort: medians of two to ten runs, every one solved.
+      The others ran nine hours earlier; an older llx, run at both hours, took 78 s then and 82 s now.{' '}
       <a href={`${GITHUB}/blob/main/benchmark/README.md#popular-agents-one-model`}>Every run and the script</a>
     </Race>
   );

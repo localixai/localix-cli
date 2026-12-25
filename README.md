@@ -41,18 +41,18 @@ Six agents did three jobs on DeepSeek V4.1 Flash (the December 14 release), on D
 
 | Agent | 74 calls to an MCP server | Nine bugs to mend | Six modules to write | Price of the three |
 | :-- | --: | --: | --: | --: |
-| **llx 0.15.0** | **6.3 s** | **19 s** | **13 s** | 3.2¢ |
-| OpenCode 2.6.7 | 10 s · 1.6× | 33 s · 1.7× | 48 s · 3.7× | 2.8¢ · 0.9× |
-| Claude Code 2.1.358 | 23 s · 3.6× | 39 s · 2.0× | 45 s · 3.4× | 3.3¢ · 1.0× |
-| pi 1.11.0 | 30 s · 4.7× | 29 s · 1.5× | 51 s · 3.9× | **2.3¢** · 0.7× |
-| Copilot CLI 1.0.129 | 24 s · 3.8× | 64 s · 3.3× | 55 s · 4.2× | 3.9¢ · 1.2× |
-| Codex CLI 0.180.0 | 20 s · 3.2× | 48 s · 2.5× | 122 s · 9.2× | 4.7¢ · 1.5× |
+| **llx 0.16.0** | **8.0 s** | **18 s** | **14 s** | **2.2¢** |
+| OpenCode 2.6.7 | 10 s · 1.3× | 33 s · 1.8× | 48 s · 3.4× | 2.8¢ · 1.3× |
+| Claude Code 2.1.358 | 23 s · 2.8× | 39 s · 2.1× | 45 s · 3.1× | 3.3¢ · 1.5× |
+| pi 1.11.0 | 30 s · 3.7× | 29 s · 1.6× | 51 s · 3.6× | 2.3¢ · 1.0× |
+| Copilot CLI 1.0.129 | 24 s · 3.0× | 64 s · 3.5× | 55 s · 3.8× | 3.9¢ · 1.8× |
+| Codex CLI 0.180.0 | 20 s · 2.5× | 48 s · 2.6× | 122 s · 8.5× | 4.7¢ · 2.1× |
 
-Every run was solved. A model writes one word after another, so six modules written in one reply take as long as all six together. llx has the model name the parts that need nothing of each other and does them [at the same time](docs/tools.md#split). Each part reads its own files, which costs more: pi and OpenCode did the three jobs for less. `"split": false` in `settings.json` turns it off.
+Every run was solved. A model writes one word after another, so six modules written in one reply take as long as all six together. llx has the model name the parts that need nothing of each other and does them [at the same time](docs/tools.md#split). Each part reads its own files at the full price, but a session starts [from the cache](docs/usage.md#the-prompt-cache) of the one before it, so llx did the three jobs for about what pi did, the cheapest of the others. `"split": false` in `settings.json` turns the parts off.
 
-llx ran six hours after the others. An older build of it, which had run beside them, was run again beside 0.15.0 and took 73 s for the three jobs, where it had taken 78 s: the six modules went faster (38 s after 47 s), the other two jobs slower (9.7 s after 6.7 s, 26 s after 24 s).
+llx ran nine hours after the others. An older build of it, which had run beside them, was run again beside 0.16.0 and took 82 s for the three jobs, where it had taken 78 s: the six modules went faster (42 s after 47 s), the other two jobs slower (8.1 s after 6.7 s, 31 s after 24 s).
 
-<sub>Five runs of each job for llx, three for the others, but two of the MCP job for OpenCode and five for pi, which took 9 to 38 s. Every agent had a clean home with the settings it comes with. The MCP server took 200 ms a call, as one across the network does. The price is the host's. On its own GPT models Codex calls MCP servers from a program, as llx, OpenCode and pi do here; on this one it does not. Every run: [benchmark/compare](benchmark/compare/2026-12-25.json), and the older llx's [beside the others](benchmark/compare/2026-12-25-before-split-0530.json) and [beside 0.15.0](benchmark/compare/2026-12-25-before-split-1130.json); the script and how it is kept fair: [benchmark](benchmark/README.md#popular-agents-one-model).</sub>
+<sub>Ten runs of each job for llx, three for the others, but two of the MCP job for OpenCode and five for pi, which took 9 to 38 s. Every agent had a clean home with the settings it comes with. The MCP server took 200 ms a call, as one across the network does. The price is the host's. On its own GPT models Codex calls MCP servers from a program, as llx, OpenCode and pi do here; on this one it does not. Every run: [benchmark/compare](benchmark/compare/2026-12-25.json), and the older llx's [beside the others](benchmark/compare/2026-12-25-before-split-0530.json) and [beside 0.16.0](benchmark/compare/2026-12-25-before-split-1448.json); the script and how it is kept fair: [benchmark](benchmark/README.md#popular-agents-one-model).</sub>
 
 ## Measured
 

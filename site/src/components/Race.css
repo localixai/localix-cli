@@ -1,108 +1,120 @@
 /* The agents on one scale. */
-.weight {
+.race {
   padding-top: clamp(5rem, 9vw, 8.5rem);
 }
-.weight header {
+.race header {
   display: grid;
   gap: 1rem;
 }
-.weight h2 {
+.race h2 {
   margin: 0;
   font: 600 clamp(2rem, 1.3rem + 2.6vw, 3.5rem) / 1.04 var(--display);
   letter-spacing: -0.04em;
 }
-.weight header p {
+.race header p {
   max-width: 28em;
   margin: 0;
   color: var(--soft);
   font-size: var(--step-1);
   line-height: 1.5;
 }
-.weight table {
+.race table {
   width: 100%;
   margin-top: clamp(1.75rem, 3.5vw, 3rem);
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }
-.weight th,
-.weight td {
+.race th,
+.race td {
   padding: 0.6rem 0;
   color: var(--soft);
   font-weight: 400;
   text-align: right;
   white-space: nowrap;
 }
-.weight thead th {
+.race thead th {
   padding-bottom: 0.9rem;
   color: var(--muted);
   font-size: 0.875rem;
 }
-.weight th:first-child {
+.race th:first-child {
   width: 8.5rem;
   text-align: left;
 }
-.weight td:nth-child(3),
-.weight td:nth-child(4),
-.weight thead th:nth-child(n + 3) {
+.race th:nth-child(n + 3),
+.race td:nth-child(n + 3) {
   width: 7rem;
 }
-.weight td:nth-child(2) {
+.race td:nth-child(2) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 5.5rem;
   align-items: center;
 }
-.weight-bar {
+.race-bar {
   width: max(2px, calc(var(--share) * 100%));
   height: 0.5rem;
   border-radius: 2px;
   background: var(--faint);
   transform-origin: left;
 }
-.weight tbody tr:first-child :is(th, td) {
+.race tbody tr:first-child :is(th, td) {
   color: var(--white);
   font-weight: 500;
 }
-.weight tbody tr:first-child .weight-bar {
+.race tbody tr:first-child .race-bar {
   background: var(--white);
 }
-[data-race='wait'] .weight-bar {
+[data-race='wait'] .race-bar {
   transform: scaleX(0);
 }
-[data-race='run'] .weight-bar {
-  animation: weight-grow var(--ms) linear 500ms backwards;
+[data-race='run'] .race-bar {
+  animation: race-grow var(--ms) linear 500ms backwards;
 }
-@keyframes weight-grow {
+@keyframes race-grow {
   from {
     transform: scaleX(0);
   }
 }
-.weight-note {
+.race-note {
   max-width: 62em;
   margin: 1.5rem 0 0;
   color: var(--muted);
   font-size: 0.875rem;
 }
-.weight-note a {
+.race header a {
+  color: var(--white);
+  text-decoration: underline;
+  text-decoration-color: var(--muted);
+  text-underline-offset: 0.2em;
+}
+.race-note a {
   color: var(--soft);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-/* A phone: the start alone, as the bars are what is told; the starred column's note goes with it. */
+/* Where the further columns leave the bars no room, the bars alone, as they are what is told: a phone,
+   and with four columns a tablet too. The starred column's note goes with it. */
 @media (max-width: 47.99rem) {
-  .weight th:nth-child(n + 3),
-  .weight td:nth-child(n + 3),
-  .weight-star {
+  .race th:nth-child(n + 3),
+  .race td:nth-child(n + 3),
+  .race-star {
     display: none;
   }
-  .weight th:first-child {
+  .race th:first-child {
     width: 6.5rem;
   }
-  .weight td:nth-child(2) {
+  .race td:nth-child(2) {
     grid-template-columns: minmax(0, 1fr) 4.75rem;
   }
 }
+@media (max-width: 59.99rem) {
+  .race-jobs th:nth-child(n + 3),
+  .race-jobs td:nth-child(n + 3) {
+    display: none;
+  }
+}
 @media (min-width: 60rem) {
-  .weight header {
+  .race header {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
     align-items: end;
     gap: 3rem;

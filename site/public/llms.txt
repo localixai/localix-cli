@@ -2,7 +2,9 @@
 
 > llx is a lightweight, high-performance coding agent for your terminal, editor and CI, built in
 > Rust with dedicated agent libraries (flowdown, flowschema, flowapi): one binary of 5 to 6 MB, ready to
-> type in 9.5 ms with 23 MB of memory at rest (0.12.0 on an Apple M5, 2026-12-21).
+> type in 8.2 ms with 14 MB of memory at rest (0.15.0 on an Apple M5, 2026-12-25).
+> It does the independent parts of a job at the same time: three jobs on DeepSeek V4.1 Flash (74 calls to
+> an MCP server, nine bugs, six modules) took it 39 s in all, and five other agents 92 to 189 s (2026-12-25).
 > `llx exec` runs one task and ends with the model's answer, and with `--schema` data matching
 > your JSON Schema, with an exit code and `--json` events as a contract. The same binary is a
 > minimal agent at the terminal (`llx`, five tools: `bash`, `apply_patch`, `ask`, `agents`,

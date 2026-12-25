@@ -323,9 +323,12 @@ fn with_older_git(dir: &Path, aside: &Path, lacks: &str) -> Workspace {
     )
     .unwrap();
     std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Nor the machine's own settings: git-lfs, on GitHub's runners, puts a filter there, and a git that
+    // cannot tell whose a name is takes it for the repository's.
     let vars = [
         ("PATH", format!("{}:{path}", aside.display())),
         ("HOME", aside.display().to_string()),
+        ("GIT_CONFIG_NOSYSTEM", "1".to_string()),
     ];
     let vars = vars.map(|(name, value)| (name.to_string(), value));
     Workspace::new(dir).unwrap().with_env(vars.to_vec())

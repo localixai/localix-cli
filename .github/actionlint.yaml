@@ -3,3 +3,4 @@ self-hosted-runner:
   labels:
     - llx
     - docker
+    - localix-mac

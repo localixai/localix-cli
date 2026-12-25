@@ -38,7 +38,7 @@ localixd's next release.
 2. **test**: clippy and the tests on macOS, Linux x86_64 and Linux arm64, and `scripts/check --only windows`
    on Windows.
 3. **build**, one job per platform, each running `scripts/dist.sh` from a clean state (no cache):
-   - macOS (`macos-15`): `aarch64-apple-darwin`, `x86_64-apple-darwin`, and
+   - macOS (`macos-15`, or the lab's own, [below](#the-macs)): `aarch64-apple-darwin`, `x86_64-apple-darwin`, and
      `universal-apple-darwin` joined with `lipo`;
    - Linux (`ubuntu-22.04`, for an older glibc): `x86_64-unknown-linux-gnu`;
    - Linux arm64 (`ubuntu-22.04-arm`): `aarch64-unknown-linux-gnu`;
@@ -94,6 +94,15 @@ gh workflow run npm.yml --ref main -f version=X.Y.Z -f publish=true
 
 Locally, with the release's archives and `SHA256SUMS` in a folder:
 `scripts/npm-pack X.Y.Z <folder> <out>` and `scripts/npm-smoke X.Y.Z <out>`.
+
+## The Macs
+
+A release takes a Mac three times: for the tests, the build and the install of the npm packages.
+They run on GitHub's `macos-latest` and `macos-15`, or, while the repository's variable `MAC_RUNNER`
+is set, on the runner it names: a virtual Mac on the lab's own machine, made new for that one job and
+deleted after it (the workspace's `lab-mac-ci`), for the days GitHub has none to give. While it is
+set, `lab-mac-ci run <run-id>` has to go beside the release, or its Mac jobs wait. The runner is
+registered only while a job of our own push waits, since the repository is public.
 
 ## The GitHub Marketplace
 

@@ -84,7 +84,7 @@ Then `./warm.sh /opt/docker-runner compose.docker.yml` fills the toolchains (abo
 
 ## macOS jobs
 
-macOS jobs run on GitHub's macOS runners. The lab once ran them on the owner's Mac, each in a
-throwaway virtual machine; that set was removed on 2026-12-03 for GitHub's, and a workflow names
-`macos-latest` (or a pinned `macos-15`) directly. GitHub's Mac is the slowest runner the lab uses,
+macOS jobs run on GitHub's macOS runners, but a release's, which go to a virtual Mac on the lab's own
+machine while the repository's variable `MAC_RUNNER` names it (RELEASING.md, "The Macs"): on
+2026-12-25 GitHub had none to give for half an hour. GitHub's Mac is the slowest runner the lab uses,
 so a workflow gives it only what differs on macOS and leaves the rest to the Linux runners above.

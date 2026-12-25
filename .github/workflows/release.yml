@@ -58,7 +58,8 @@ jobs:
         include:
           - os: windows-latest
             checks: windows
-    runs-on: ${{ (matrix.os == 'ubuntu-latest') && fromJSON('["self-hosted", "Linux", "X64"]') || matrix.os }}
+    # The Mac: the lab's own while the variable MAC_RUNNER names it (RELEASING.md, "The Macs").
+    runs-on: ${{ (matrix.os == 'ubuntu-latest') && fromJSON('["self-hosted", "Linux", "X64"]') || (matrix.os == 'macos-latest') && vars.MAC_RUNNER || matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,7 +99,7 @@ jobs:
             os: windows-latest
             targets: x86_64-pc-windows-msvc aarch64-pc-windows-msvc
             smoke: target/x86_64-pc-windows-msvc/release/llx.exe
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ (matrix.name == 'macos') && vars.MAC_RUNNER || matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

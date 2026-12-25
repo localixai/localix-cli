@@ -128,14 +128,12 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
 
 - **C8**: callers decide, functions act: branches go up to the caller, loops down into
   functions that take the batch.
-- **C9** _checked_: a decision model advises the loop only as a conversation's first task starts,
-  through the `Advisor` port, where a typed question costs less than a model turn: the level it
-  thinks at (under `auto`; it stays the conversation's, so the prompt cache is never broken
-  mid-way; a follow-up and a fork keep it, and are not asked). It never judges an answer: a
-  message with no call ends the task (owner, 2026-12-21: a push to go on after the model answered
-  is retired; a part of a split can be over before one, K9). It never writes a call, never changes the tools, the prompt or the mode; each question is bounded to a few seconds. With no advisor (no decision model reachable, `--no-advice`), or one that fails or
-  is late, the loop runs exactly as it does without one: the requests a scripted model receives
-  are the same.
+- **C9** _checked_: a message with no call ends the task: nothing judges the answer, and nothing
+  pushes the model to go on after it (owner, 2026-12-21); a part of a split can be over before one
+  (K9). The level a conversation thinks at is the one the person chose, else the model's own: no
+  other model picks it, and it goes out with every request the same (C4). A decision model that
+  picked one as a conversation opened (`auto`, the `Advisor` port, `--no-advice`) is retired
+  (owner, 2026-12-25).
 
 ## Port rules (contracts)
 

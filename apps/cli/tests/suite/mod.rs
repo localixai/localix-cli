@@ -43,6 +43,7 @@ mod sign_in;
 mod signals;
 #[cfg(unix)]
 mod split;
+#[cfg(unix)]
 mod startup;
 #[cfg(unix)]
 mod tui;

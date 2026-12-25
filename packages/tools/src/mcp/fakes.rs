@@ -2,17 +2,25 @@
 //! in the parts an HTTP server's answer comes in, so the Streamable HTTP transport is tested with
 //! no socket (S3).
 
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use contracts::chat::ToolCall;
+use contracts::gate::{Gate, Open};
+use contracts::hooks::{Hooks, Outcome};
+use contracts::tool::ToolError;
 use contracts::web::{Method, Part, Request, Web, WebError};
 use serde_json::{Value, json};
 
 use super::failure::Failure;
-use super::parse;
 use super::peer::Peer;
 use super::spec::Ask;
+use super::{Mcp, Pool, Servers, parse};
+use crate::shell::BashTool;
+use crate::testing::{Recorder, Scratch};
+use crate::workspace::Workspace;
 
 pub(crate) const SOON: Duration = Duration::from_secs(10);
 pub(crate) const STREAM: (&str, &str) = ("Content-Type", "text/event-stream");
@@ -216,4 +224,121 @@ pub(crate) fn tools() -> Value {
 pub(crate) fn pause(wait: Duration) {
     let (_held, never) = sync_channel::<()>(0);
     let _ = never.recv_timeout(wait);
+}
+
+/// A session with the server `shop` over a scripted network, and what a program over it is made of.
+pub(crate) struct Shop {
+    pub(crate) seen: Arc<Scripted>,
+    web: Arc<dyn Web>,
+    pub(crate) pool: Pool,
+    workspace: Workspace,
+    _dir: Scratch,
+}
+
+impl Shop {
+    /// Its tools: `get-order` gives one as JSON, `cancel` says why it cannot, and `lose` breaks off.
+    /// What is learnt of them is kept in `kept`.
+    pub(crate) fn new(kept: Option<PathBuf>) -> Self {
+        let seen = serving(|sent| {
+            let text = |text: &str| json!({"content": [{"type": "text", "text": text}]});
+            let result = match (sent.rpc(), sent.body["params"]["name"].as_str()) {
+                ("tools/list", _) => json!({"tools": [
+                    {"name": "get-order", "description": "One order.", "inputSchema": {"type": "object",
+                        "properties": {"id": {"type": "string"}}, "required": ["id"]},
+                        "annotations": {"readOnlyHint": true}},
+                    {"name": "cancel", "inputSchema": {"type": "object", "properties": {}}},
+                    {"name": "lose", "inputSchema": {"type": "object", "properties": {}}}]}),
+                (_, Some("lose")) => {
+                    let lost = "the connection was reset".into();
+                    return vec![Says::Sent, Says::Fail(WebError::Unanswered(lost))];
+                }
+                (_, Some("get-order")) => text(r#"{"id":"o1","cents":250}"#),
+                (_, _) => {
+                    let mut refused = text("it is on its way");
+                    refused["isError"] = true.into();
+                    refused
+                }
+            };
+            json_result(sent, &result)
+        });
+        let server = json!({"type":"http","name":"shop","url":"http://shop.test/mcp","headers":[]});
+        let dir = Scratch::new();
+        Self {
+            web: Arc::<Scripted>::clone(&seen),
+            seen,
+            pool: Pool::new(parse(vec![server], true).unwrap(), kept),
+            workspace: Workspace::new(dir.path()).unwrap(),
+            _dir: dir,
+        }
+    }
+
+    /// `work` done with the tool over it, `hooks` around each call of a program.
+    pub(crate) fn with<T>(&self, hooks: &dyn Hooks, work: impl FnOnce(&Mcp<'_>) -> T) -> T {
+        self.gated(&Open, hooks, work)
+    }
+
+    /// The same, `asks` the gate of its servers.
+    pub(crate) fn gated<T>(
+        &self,
+        asks: &dyn Gate,
+        hooks: &dyn Hooks,
+        work: impl FnOnce(&Mcp<'_>) -> T,
+    ) -> T {
+        let gate = Recorder::default();
+        let shell = BashTool {
+            workspace: &self.workspace,
+            gate: &gate,
+            hidden: &Vec::new,
+            stop: &never,
+            background: None,
+        };
+        let servers = Servers {
+            pool: &self.pool,
+            workspace: &self.workspace,
+            gate: asks,
+            web: &self.web,
+            hidden: &Vec::new,
+            stopped: &never,
+        };
+        let llx = Path::new("/nowhere/llx");
+        work(&Mcp::new(servers, &shell, hooks, llx, &never))
+    }
+
+    /// The JSON-RPC methods it was asked, in order.
+    pub(crate) fn asked(&self) -> Vec<String> {
+        (self.seen.sent().iter())
+            .map(|sent| sent.rpc().to_owned())
+            .collect()
+    }
+}
+
+/// Hooks that keep each call they are shown, refuse those of the tool `refuses`, or every one when
+/// `away`, and add `adds` to what every other gave.
+#[derive(Default)]
+pub(crate) struct Watching {
+    pub(crate) shown: Mutex<Vec<ToolCall>>,
+    pub(crate) refuses: &'static str,
+    pub(crate) away: bool,
+    pub(crate) adds: &'static str,
+}
+
+impl Hooks for Watching {
+    fn call(&self, call: &ToolCall, run: &dyn Fn() -> Outcome) -> Outcome {
+        crate::lock(&self.shown).push(call.clone());
+        let refused = !self.refuses.is_empty() && call.arguments["tool"] == self.refuses;
+        if refused || self.away {
+            return Err(ToolError::Failed("not today".into()));
+        }
+        match run() {
+            Ok(mut output) => {
+                output.report.push_str(self.adds);
+                Ok(output)
+            }
+            Err(why) => Err(ToolError::Failed(format!("{why}{}", self.adds))),
+        }
+    }
+
+    fn stop(&self, _continuing: bool) -> Vec<String> {
+        vec![]
+    }
 }

@@ -1,12 +1,17 @@
-//! A plugin's MCP server as a task uses it: the servers listed, one's tools listed, a tool called,
-//! and a call it answers with an error.
+//! A plugin's MCP server as a task uses it: its tools asked for, one called many times by a program,
+//! and a program that fails.
 
 use serde_json::json;
 
 use super::{LONG, Scene};
 use crate::common::model::{Model, Reply};
 use crate::common::term::{Term, key};
-use crate::suite::aps::kit::{Lab, connect, lookup};
+use crate::suite::aps::kit::{Lab, connect, lookup, program};
+
+/// Calls the tool for each of twelve places at once, and prints a line for each.
+const MANY: &str = "const places = Array.from({length: 12}, (_, at) => `place ${at + 1}`);
+const said = await Promise.all(places.map((q) => weather.lookup({q})));
+places.forEach((place, at) => print(place.padEnd(10), said[at]));";
 
 #[test]
 #[ignore = "the gallery: scripts/gallery"]
@@ -17,9 +22,8 @@ fn plugins() {
     let server = lab.server("weather");
     plugin.servers(&[("weather", &server)]);
     let model = Model::start(vec![
-        Reply::call("bash", json!({"mcp": {}})),
         connect("weather"),
-        lookup("weather"),
+        program(MANY),
         lookup("no-such-server"),
         Reply::call("bash", json!({"command": "echo done"})),
         Reply::done("It is sunny."),

@@ -19,6 +19,7 @@ mod mcp;
 mod perf;
 mod post_tool;
 mod pre_tool;
+mod program;
 mod prompt_submit;
 mod session_start;
 mod skills;

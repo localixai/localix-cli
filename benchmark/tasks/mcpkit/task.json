@@ -1,0 +1,4 @@
+{
+  "prompt": "The `shop` MCP server holds customers and their orders. Work out, over all customers, the total of the paid orders (the sum of qty * price_cents over their lines) by the customer's country, and the id of the customer with the largest paid total. Write answer.json in the workspace root: {\"paid_cents_by_country\": {\"CY\": n, \"DE\": n, \"FR\": n}, \"top_customer\": \"id\"}.",
+  "fails_at_start": 4
+}

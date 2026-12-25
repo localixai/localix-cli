@@ -8,6 +8,7 @@ use super::wire::Version;
 use crate::printable::printable;
 
 const ALLOW: &str = "allow-once";
+const ALWAYS: &str = "allow-always";
 const REJECT: &str = "reject-once";
 
 pub(super) struct Pending {
@@ -31,11 +32,17 @@ impl Pending {
     ) -> Option<(Self, Value)> {
         let mut proxy = None;
         let (kind, method, mut params) = match asked {
-            Asked::Approve { tool, summary, .. } => {
+            Asked::Approve {
+                tool,
+                summary,
+                again,
+            } => {
                 // What the person approves is what runs: nothing in it may redraw it.
                 let summary = printable(&summary);
+                let always = format!("Allow, and don't ask again for {}", printable(&again));
                 let options = json!([
                     {"optionId":ALLOW,"name":"Allow once","kind":"allow_once"},
+                    {"optionId":ALWAYS,"name":always,"kind":"allow_always"},
                     {"optionId":REJECT,"name":"Reject","kind":"reject_once"}
                 ]);
                 let params = match version {
@@ -85,12 +92,14 @@ impl Pending {
         match self.kind {
             Kind::Permission => {
                 let outcome = &result["outcome"];
-                let approval = if outcome["outcome"] == "selected" && outcome["optionId"] == ALLOW {
-                    Approval::Yes
-                } else {
-                    Approval::No(None)
-                };
-                Reply::Approval(approval)
+                let selected = outcome["optionId"].as_str();
+                Reply::Approval(
+                    match selected.filter(|_| outcome["outcome"] == "selected") {
+                        Some(ALLOW) => Approval::Yes,
+                        Some(ALWAYS) => Approval::Always,
+                        Some(_) | None => Approval::No(None),
+                    },
+                )
             }
             Kind::Form { choices, multiple } => {
                 Reply::Question(answer_form(result, choices, multiple))

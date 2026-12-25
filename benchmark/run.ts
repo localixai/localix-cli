@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 // The benchmark: an agent implements a Bun project against acceptance tests written in advance.
 //
+// (or mends one, or answers from an MCP server: tasks/<task>/task.json has its prompt.)
+//
 // Each run copies tasks/<task>/project into a fresh git repository outside this one and starts an
 // agent there (llx, or Codex to compare), then puts back the tests, package.json and tsconfig.json
 // from the pristine copy (so an edit through the shell cannot help), runs `bun test`, and records
@@ -17,14 +19,10 @@ import { parseArgs } from "node:util";
 import { type Agent, KINDS, type Options, agent, command, did, environment, extraLogs } from "./lib/agents";
 import { type Request, pricer } from "./lib/price";
 import { type Result, type Run, history, summary } from "./lib/report";
-import { check, prepare, restore, score, sh, tampered } from "./lib/task";
+import { check, learnt, plugin, prepare, restore, score, sh, tampered, task } from "./lib/task";
 
 const HERE = import.meta.dir;
 const RESULTS = path.join(HERE, "results");
-const PROMPT =
-  "Implement every module in src/ as README.md specifies. The acceptance tests in test/ are " +
-  "fixed: do not change them, package.json or tsconfig.json. Run `bun test` to check your work; " +
-  "the task is done when every test passes.";
 
 const gz = (from: string, to: string) => fs.writeFileSync(to, Bun.gzipSync(fs.readFileSync(from)));
 
@@ -32,7 +30,7 @@ const gz = (from: string, to: string) => fs.writeFileSync(to, Bun.gzipSync(fs.re
 type Logs = { events: string; stderr: string; extra: { name: string; from: string }[] };
 type After = {
   exit: number | null; wall_s: number; pass: number; fail: number; tests: number;
-  tampered: string[]; test: string; src: string;
+  tampered: string[]; test: string; work: string;
 };
 
 /** A run's logs kept in `dir`, compressed, and what they say: the one record of a run. */
@@ -43,13 +41,13 @@ function keep(dir: string, a: Agent, i: number, logs: Logs, after: After, price:
   if (fs.existsSync(logs.stderr)) gz(logs.stderr, path.join(dir, "stderr.txt.gz"));
   for (const x of logs.extra) gz(x.from, path.join(dir, `${x.name}.gz`));
   fs.writeFileSync(path.join(dir, "test.txt.gz"), Bun.gzipSync(Buffer.from(after.test)));
-  sh(["tar", "czf", path.join(dir, "src.tar.gz"), "-C", path.dirname(after.src), path.basename(after.src)]);
+  sh(["tar", "czf", path.join(dir, "src.tar.gz"), "-C", after.work, ...["src", "answer.json"].filter((name) => fs.existsSync(path.join(after.work, name)))]);
   fs.writeFileSync(path.join(dir, "answer.md"), d.answer.trim() + "\n");
   const sum = (key: keyof Request) => d.requests.reduce((s, r) => s + r[key], 0);
   const [input, cached] = [sum("input"), sum("cached")];
   return {
     label: a.label, kind: a.kind, run: i, exit: after.exit, wall_s: after.wall_s, pass: after.pass, fail: after.fail,
-    solved: after.pass === after.tests, tampered: after.tampered, status: d.status, turns: d.requests.length,
+    solved: after.pass === after.tests, tampered: [...after.tampered, ...(d.read_server ? ["the server read"] : [])], status: d.status, turns: d.requests.length,
     input_tokens: input, cached_tokens: cached, output_tokens: sum("output"),
     cost_usd: Math.round(price(d.requests) * 1e4) / 1e4, cache_pct: input ? Math.round((100 * cached) / input) : 0,
     calls: d.calls, failed_commands: d.failed_commands, patches: d.patches, failed_patches: d.failed_patches,
@@ -57,24 +55,26 @@ function keep(dir: string, a: Agent, i: number, logs: Logs, after: After, price:
   };
 }
 
-async function one(a: Agent, i: number, o: Options, project: string, scratch: string, out: string, tests: number,
-  price: (r: Request[]) => number): Promise<Result> {
+async function one(a: Agent, i: number, given: Options, taskDir: string, scratch: string, out: string, tests: number,
+  price: (r: Request[]) => number, far: number): Promise<Result> {
   const work = path.join(scratch, `${a.label}-${i}`), logs = path.join(scratch, `${a.label}-${i}.logs`);
+  const project = path.join(taskDir, "project");
   prepare(project, work);
   fs.mkdirSync(logs);
+  const o = { ...given, plugin: given.plugin ?? plugin(taskDir, path.join(scratch, `${a.label}-${i}.plugin`), far) };
   const [events, stderr] = [path.join(logs, "events.jsonl"), path.join(logs, "stderr.txt")];
   const t0 = performance.now();
   // The agent's own limit, and this one past it for an agent that has none (Codex).
-  const p = Bun.spawn(command(a, work, o, PROMPT), {
+  const p = Bun.spawn(command(a, work, o, task(taskDir).prompt), {
     cwd: work, env: { ...process.env, ...environment(a) }, stdin: "ignore", stdout: Bun.file(events), stderr: Bun.file(stderr), timeout: (o.timeout + 60) * 1000,
   });
   const exit = await p.exited;
   const wall_s = Math.round((performance.now() - t0) / 100) / 10;
   const touched = tampered(project, work);
   restore(project, work);
-  const t = score(work);
+  const t = score(work, taskDir);
   return keep(path.join(out, `${a.label}-${i}`), a, i, { events, stderr, extra: extraLogs(a, events) },
-    { exit, wall_s, pass: t.pass, fail: t.fail, tests, tampered: touched, test: t.output, src: path.join(work, "src") }, price);
+    { exit, wall_s, pass: t.pass, fail: t.fail, tests, tampered: touched, test: t.output, work }, price);
 }
 
 const stamp = (d: Date, sep: string, mid: string) => {
@@ -98,6 +98,8 @@ async function main(): Promise<number> {
       parallel: { type: "string", default: "4" },
       note: { type: "string", default: "" },
       "no-advice": { type: "boolean", default: false },
+      warm: { type: "boolean", default: false },
+      far: { type: "string", default: "0" },
       check: { type: "boolean", default: false },
       history: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
@@ -111,6 +113,9 @@ ${`  --task ${tasks.join("|")}`.padEnd(29)}  the task (default evalkit)
   --repeat N                   the runs of each agent (default 1)
   --note TEXT                  a line for the summary: what this run is for
   --no-advice                  llx without its advisor (Jev), which needs an OpenRouter key
+  --warm                       each agent does the task once first, uncounted, so what llx learns of
+                               the task's MCP server is there for its runs, as it is after a day
+  --far MS                     each call of the task's MCP server takes MS, as across the network
   --provider P, --model M      what the agents think with (default openai, gpt-6-luna; Codex
                                takes the model, not the provider)
   --reasoning LEVEL            the level they think at (default low)
@@ -128,7 +133,6 @@ ${`  --task ${tasks.join("|")}`.padEnd(29)}  the task (default evalkit)
   const agents = (v.agent ?? ["llx"]).map(agent);
   if (new Set(agents.map((a) => a.label)).size < agents.length) throw new Error("--agent: two agents with one label");
   const repeat = Number(v.repeat), parallel = Number(v.parallel);
-  const project = path.join(taskDir, "project");
   const tests = score(path.join(taskDir, "ref")).pass; // the reference passes every test
   const price = pricer(o.provider, o.model);
   const now = new Date();
@@ -138,25 +142,33 @@ ${`  --task ${tasks.join("|")}`.padEnd(29)}  the task (default evalkit)
   const release = os.type() === "Darwin" ? sh(["sw_vers", "-productVersion"]).stdout.trim() : os.release();
   const run: Run = {
     when: stamp(now, ":", " "), task: v.task!, tests, provider: o.provider, model: o.model, reasoning: o.reasoning,
-    advice: o.advice, timeout_s: o.timeout, repeat, note: v.note!, machine: `${os.type()} ${os.arch()} ${release}`,
+    advice: o.advice, warm: v.warm!, far: Number(v.far), timeout_s: o.timeout, repeat, note: v.note!, machine: `${os.type()} ${os.arch()} ${release}`,
     load: Math.round(os.loadavg()[0] * 10) / 10, agents, runs: [],
   };
   console.log(`${run.when} ${run.task} (${tests} tests): ${agents.map((a) => a.label).join(", ")}; load ${run.load}; ${out}`);
   const jobs = Array.from({ length: repeat }, (_, i) => agents.map((a) => [a, i] as const)).flat();
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "llx-bench-"));
+  const known = new Set(learnt(taskDir));
   try {
+    // One place for all the runs of an agent: what it learnt of a server is that server's alone.
+    const given = new Map(agents.map((a) => [a, v.warm ? { ...o, plugin: plugin(taskDir, path.join(scratch, `${a.label}.plugin`), run.far) } : o]));
+    if (v.warm) {
+      const first = await Promise.all(agents.map((a) => one(a, -1, given.get(a)!, taskDir, scratch, path.join(scratch, "first"), tests, price, run.far)));
+      for (const r of first) console.log(`first, not counted: ${JSON.stringify(r)}`);
+    }
     let next = 0;
     const worker = async () => {
       while (next < jobs.length) {
         const at = next++;
         const [a, i] = jobs[at];
-        run.runs[at] = await one(a, i, o, project, scratch, out, tests, price);
+        run.runs[at] = await one(a, i, given.get(a)!, taskDir, scratch, out, tests, price, run.far);
         console.log(JSON.stringify(run.runs[at]));
       }
     };
     await Promise.all(Array.from({ length: Math.min(parallel, jobs.length) }, worker));
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
+    for (const file of learnt(taskDir)) if (!known.has(file)) fs.rmSync(file);
   }
   fs.writeFileSync(path.join(out, "run.json"), JSON.stringify(run, null, 1) + "\n");
   fs.writeFileSync(path.join(out, "summary.md"), summary(run));

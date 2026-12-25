@@ -12,7 +12,7 @@ export type Kind = "llx" | "codex" | "claude";
 export const KINDS: Kind[] = ["llx", "codex", "claude"];
 
 /** What a run asks of every agent. */
-export type Options = { provider: string; model: string; reasoning: string; timeout: number; advice: boolean };
+export type Options = { provider: string; model: string; reasoning: string; timeout: number; advice: boolean; plugin?: string | null };
 
 /** One agent as a run uses it: its label in the results, and what it is. */
 export type Agent = {
@@ -24,7 +24,7 @@ export type Agent = {
  * not tell them (Codex's own time in the model; the advisor, which is llx's). */
 export type Did = {
   status: string | null; requests: Request[]; calls: number; failed_commands: number;
-  patches: number; failed_patches: number; model_s: number | null; advised: number | null; answer: string;
+  patches: number; failed_patches: number; read_server?: boolean; model_s: number | null; advised: number | null; answer: string;
 };
 
 const REPO = path.join(import.meta.dir, "../..");
@@ -68,22 +68,31 @@ export function agent(spec: string): Agent {
   return { label, kind, path: binary, version, commit, bytes, sha256 };
 }
 
+/** The MCP servers of the task's plugin as Codex's settings name them, each program by its whole path. */
+function servers(plugin: string): string[] {
+  const { mcpServers } = JSON.parse(fs.readFileSync(path.join(plugin, "mcp.json"), "utf8"));
+  return Object.entries<any>(mcpServers).flatMap(([name, { command, args = [], env = {} }]) =>
+    Object.entries<any>({ command: path.resolve(plugin, command), args, ...Object.fromEntries(Object.entries(env).map(([key, value]) => [`env.${key}`, value])) })
+      .flatMap(([key, value]) => ["-c", `mcp_servers.${name}.${key}=${JSON.stringify(value)}`]));
+}
+
 /** How `a` is started on the task at `work`. */
 export function command(a: Agent, work: string, o: Options, prompt: string): string[] {
+  if (o.plugin && a.kind === "claude") throw new Error("claude: the task brings a plugin, which llx and Codex alone are given");
   switch (a.kind) {
     case "llx":
       // Every effect allowed (-y), but a patch of the fixed files.
       return [a.path, "exec", "--provider", o.provider, "--model", o.model, "--reasoning", o.reasoning,
         "--json", "-y", "--deny", "apply_patch(test/**)", "--deny", "apply_patch(package.json)",
         "--deny", "apply_patch(tsconfig.json)", "--timeout", String(o.timeout), "-C", work,
-        ...(o.advice ? [] : ["--no-advice"]), prompt];
+        ...(o.advice ? [] : ["--no-advice"]), ...(o.plugin ? ["--plugin-dir", o.plugin] : []), prompt];
     case "codex":
       // As llx's -y: no sandbox, no approvals; the person's config.toml left out (its model,
       // plugins, notifications), the sign-in kept. Codex has no deny rule: the fixed files are
       // restored after it, and a change to them is noted as tampered.
       return [a.path, "exec", "--json", "--ignore-user-config", "-m", o.model,
-        "-c", `model_reasoning_effort=${o.reasoning}`, "--dangerously-bypass-approvals-and-sandbox",
-        "--skip-git-repo-check", "-C", work, prompt];
+        "-c", `model_reasoning_effort=${o.reasoning}`, ...(o.plugin ? servers(o.plugin) : []),
+        "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", "-C", work, prompt];
     case "claude":
       // Claude Code as llx's -y: no permission asked; --bare leaves out the person's hooks,
       // plugins, memory and CLAUDE.md files, as Codex's --ignore-user-config does. It runs in the
@@ -143,6 +152,8 @@ export function did(kind: Kind, events: string, stderr: string, extra: Record<st
         failed_commands: results.filter((r) => r.name === "bash" && !exited0(r)).length,
         patches: calls.filter((c) => c.name === "apply_patch").length,
         failed_patches: results.filter((r) => r.name === "apply_patch" && r.failed).length,
+        // Read or run by hand, the task's server answers past the way that is measured.
+        read_server: calls.some((c) => JSON.stringify(c.arguments ?? "").includes("server.ts")),
         model_s: Math.round(turns.reduce((s, t) => s + (t.model_ms ?? 0), 0) / 100) / 10,
         advised, answer: String(done.answer ?? ""),
       };
@@ -170,6 +181,7 @@ export function did(kind: Kind, events: string, stderr: string, extra: Record<st
         failed_commands: commands.filter((c) => c.exit_code !== 0 || c.status !== "completed").length,
         patches: changes.length,
         failed_patches: changes.filter((c) => c.status === "failed").length,
+        read_server: commands.some((c) => String(c.command).includes("server.ts")),
         model_s: null, advised: null,
         answer: String(of("agent_message").at(-1)?.text ?? ""),
       };

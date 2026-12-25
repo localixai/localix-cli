@@ -108,7 +108,9 @@ fn serve(mut stream: TcpStream, heard: &Mutex<Vec<Heard>>) {
             )
         }
         "tools/list" => {
-            let tools = json!({"tools":[{"name":"greet","inputSchema":{"type":"object"}}]});
+            let named = |name: &str| json!({"name":name,"inputSchema":{"type":"object"}});
+            let tools = ["greet", "fail", "echo"].map(named);
+            let tools = json!({ "tools": tools });
             ("200 OK", "application/json", "", result(tools).to_string())
         }
         "tools/call" => {

@@ -30,12 +30,14 @@ use self::windows as os;
 
 pub use background::{Adopted, Background};
 pub use bash::{BashTool, exit_code};
+pub(crate) use bash::{Undone, whole};
 pub(crate) use ending::{exits_by, terminate};
 pub use git::configured;
 pub use launch::led;
 pub(crate) use launch::{argv, literal};
 pub use leaders::{Tracked, kill_all, spawn};
 pub use os::{SHELL, shell};
+pub(crate) use output::{Output, Span};
 pub(crate) use process::scoped_writing;
 pub use process::{Quiet, kill, scoped};
 pub use query::{Unanswered, fed, heard, query};

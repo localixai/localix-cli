@@ -1,12 +1,14 @@
-//! A short command the app runs for itself (`/diff`'s `git`, the shell `doctor` checks), with a
-//! deadline (R10): what it printed on stdout once it exited well; past the deadline it is killed,
-//! with everything it started, as a `bash` command is. Its stderr is dropped
-//! ([`heard`] leaves it), and nothing of what it prints is rendered or cut for a model.
+//! A command whose output is read as data, with a deadline (R10), killed past it with everything it
+//! started as a `bash` command is; nothing of what it prints is rendered or cut for a model. One the
+//! app runs for itself (`/diff`'s `git`, the shell `doctor` checks) answers with its stdout once it
+//! exited well, its stderr dropped ([`heard`] leaves it); one a program of the model's runs, with
+//! both ([`said`]).
 
 use std::fmt;
 use std::io;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -78,12 +80,118 @@ pub fn fed(
     run(command, input, (wait, stop), Past::Fails)
 }
 
-fn run(
+/// A command's end, and what it printed on each stream, up to [`MOST`].
+pub(super) struct Said {
+    pub(super) ending: Ending,
+    pub(super) out: Vec<u8>,
+    pub(super) err: Vec<u8>,
+    /// Why this may not be all it printed.
+    missing: Option<Missing>,
+}
+
+/// Why what was read of a command may not be all it printed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Missing {
+    /// More than [`MOST`] came.
+    Past,
+    /// A process it left still holds the stream.
+    Held,
+}
+
+impl fmt::Display for Missing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Past => write!(f, "printed more than {} MiB", MOST >> 20),
+            Self::Held => f.write_str("left a process that still holds its output"),
+        }
+    }
+}
+
+impl Said {
+    /// Whether what it printed until it ended is all here; what it left behind may print more.
+    pub(super) fn within_bounds(&self) -> Result<(), String> {
+        match self.missing {
+            Some(past @ Missing::Past) => Err(past.to_string()),
+            Some(Missing::Held) | None => Ok(()),
+        }
+    }
+}
+
+/// `command` run to its end with `input` on its stdin, what it printed on each stream kept: a
+/// command a program of the model's runs, whose output it reads as data.
+pub(super) fn said(
     mut command: Command,
+    input: Option<&[u8]>,
+    bounds: (Duration, &dyn Fn() -> bool),
+) -> Result<Said, Unanswered> {
+    let (reader, writer) = io::pipe().map_err(Unanswered::Start)?;
+    command.stderr(writer);
+    let errors = Printed::read(reader);
+    let mut said = exchange(command, input, bounds)?;
+    // What it left behind may hold the stream: what it printed until now is what there is.
+    let _ = errors.ended.recv_timeout(process::DRAIN_GRACE);
+    said.err = errors.taken();
+    if errors.over.load(Ordering::SeqCst) {
+        said.missing = Some(Missing::Past);
+    }
+    Ok(said)
+}
+
+/// What a command prints on one stream, kept as it comes, [`MOST`] of it: what an exit left to a
+/// background process is what was read. The rest is read and dropped: a pipe closed under the
+/// command would kill it.
+struct Printed {
+    kept: Arc<Mutex<Vec<u8>>>,
+    over: Arc<AtomicBool>,
+    ended: Receiver<()>,
+}
+
+impl Printed {
+    fn read(pipe: io::PipeReader) -> Self {
+        let kept = Arc::new(Mutex::new(vec![]));
+        let over = Arc::new(AtomicBool::new(false));
+        let (to, past) = (Arc::clone(&kept), Arc::clone(&over));
+        let ended = process::pump(pipe, "llx-query", move |bytes| {
+            let mut kept = crate::lock(&to);
+            let room = MOST.saturating_sub(kept.len());
+            if bytes.len() > room {
+                past.store(true, Ordering::SeqCst);
+            }
+            kept.extend(bytes.get(..bytes.len().min(room)).unwrap_or_default());
+        });
+        Self { kept, over, ended }
+    }
+
+    fn taken(&self) -> Vec<u8> {
+        std::mem::take(&mut *crate::lock(&self.kept))
+    }
+}
+
+fn run(
+    command: Command,
     input: Option<&[u8]>,
     (wait, stop): (Duration, &dyn Fn() -> bool),
     past: Past,
 ) -> Result<Vec<u8>, Unanswered> {
+    let said = exchange(command, input, (wait, stop))?;
+    Err(match (said.ending, said.missing) {
+        // A plugin's handler (G6): what was read may not be all of its output, so there is no
+        // answer. What it left behind is not signalled here: its leader is reaped, so its pid may
+        // already be another process's.
+        (Ending::Exit(0), Some(why)) if past == Past::Fails => Unanswered::Ended(why.to_string()),
+        (Ending::Exit(0), _) => return Ok(said.out),
+        (Ending::Exit(code), _) => Unanswered::Ended(format!("exited {code}")),
+        (Ending::Signal(signal), _) => Unanswered::Ended(format!("was killed by signal {signal}")),
+        (Ending::TimedOut { .. }, _) => Unanswered::Late(wait),
+        (Ending::Stopped { .. }, _) => Unanswered::Ended("was stopped".into()),
+    })
+}
+
+fn exchange(
+    mut command: Command,
+    input: Option<&[u8]>,
+    (wait, stop): (Duration, &dyn Fn() -> bool),
+) -> Result<Said, Unanswered> {
     let (reader, writer) = io::pipe().map_err(Unanswered::Start)?;
     let stdin = match input {
         Some(_) => Stdio::piped(),
@@ -105,22 +213,9 @@ fn run(
     // The command holds the pipe's writing end now: ours goes, so its end is the output's end.
     drop(command);
     let started = Instant::now();
-    let printed = Arc::new(Mutex::new(vec![]));
-    let shared = Arc::clone(&printed);
-    let over = Arc::new(AtomicBool::new(false));
-    let past_it = Arc::clone(&over);
-    // Kept as it comes, [`MOST`] of it: what an exit left to a background process is what was
-    // read. The rest is read and dropped: a pipe closed under the command would kill it.
-    let reader_ended = process::pump(reader, "llx-query", move |bytes| {
-        let mut kept = crate::lock(&shared);
-        let room = MOST.saturating_sub(kept.len());
-        if bytes.len() > room {
-            past_it.store(true, Ordering::SeqCst);
-        }
-        kept.extend(bytes.get(..bytes.len().min(room)).unwrap_or_default());
-    });
+    let printed = Printed::read(reader);
     let bounds = (started + wait, stop);
-    let watched = process::watch(&mut child, bounds, started, &reader_ended);
+    let watched = process::watch(&mut child, bounds, started, &printed.ended);
     // The command ended: what still holds its stdin without reading it is not written to.
     done.store(true, Ordering::SeqCst);
     if let Some(writer) = writer {
@@ -133,31 +228,19 @@ fn run(
         let _ = writer.join();
     }
     let (ending, _, closed) = watched.map_err(Unanswered::Lost)?;
-    let how = match ending {
-        Ending::Exit(0) => {
-            // What a background process it started still holds is not waited for past a grace.
-            let drained = closed || reader_ended.recv_timeout(process::DRAIN_GRACE).is_ok();
-            if past == Past::Fails && !drained {
-                // A plugin's handler (G6): what it left holds its output, so what was read may
-                // not be all of it, and there is no answer. What it left is not signalled here:
-                // its leader is reaped, so its pid may already be another process's.
-                let why = "left a process that still holds its output";
-                return Err(Unanswered::Ended(why.into()));
-            }
-            if past == Past::Fails && over.load(Ordering::SeqCst) {
-                return Err(Unanswered::Ended(format!(
-                    "printed more than {} MiB",
-                    MOST >> 20
-                )));
-            }
-            return Ok(std::mem::take(&mut *crate::lock(&printed)));
-        }
-        Ending::Exit(code) => format!("exited {code}"),
-        Ending::Signal(signal) => format!("was killed by signal {signal}"),
-        Ending::TimedOut { .. } => return Err(Unanswered::Late(wait)),
-        Ending::Stopped { .. } => "was stopped".into(),
+    // What a background process it started still holds is not waited for past a grace.
+    let drained = closed || printed.ended.recv_timeout(process::DRAIN_GRACE).is_ok();
+    let missing = match (drained, printed.over.load(Ordering::SeqCst)) {
+        (_, true) => Some(Missing::Past),
+        (false, false) => Some(Missing::Held),
+        (true, false) => None,
     };
-    Err(Unanswered::Ended(how))
+    Ok(Said {
+        ending,
+        out: printed.taken(),
+        err: vec![],
+        missing,
+    })
 }
 
 #[cfg(test)]

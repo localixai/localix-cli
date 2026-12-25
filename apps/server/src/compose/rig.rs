@@ -12,6 +12,7 @@ use contracts::hooks::Hooks;
 use contracts::shape::Shape;
 use contracts::tool::Tool;
 
+use super::offer::{Offer, Offers};
 use super::{Base, Lane, Seat, Shared};
 use crate::agents::fork::Recording;
 use crate::agents::{AgentsTool, Registry};
@@ -78,26 +79,7 @@ pub(crate) struct Rig<'a> {
     pub titling: &'a mut Titling,
     /// The decision model's advice, told the levels it may pick at each task.
     pub advice: Option<&'a crate::advice::Advice<'a>>,
-    pub mcp: Option<&'a tools::mcp::Bash<'a>>,
-}
-
-/// The `bash` tool's MCP action over `pool`'s servers, beside the lane's `shell`, on the lane's
-/// gate, the session's workspace and its client for servers over HTTP.
-fn bridge<'t>(
-    base: &'t Base,
-    pool: &'t tools::mcp::Pool,
-    shell: &'t dyn Tool,
-    hidden: &'t (dyn Fn() -> Vec<String> + Sync),
-) -> tools::mcp::Bash<'t> {
-    tools::mcp::Bash {
-        shell,
-        pool,
-        workspace: &base.shared.workspace,
-        gate: base.gate,
-        web: &base.shared.web,
-        hidden,
-        stopped: base.stopped,
-    }
+    pub offer: Offer<'a>,
 }
 
 /// The agent built from `base` and `lane` with `seat`'s session, and `work` run with it. The
@@ -124,7 +106,9 @@ pub(super) fn drive(
     let unchecked = schema.as_ref().and_then(Checked::unchecked_note);
     unchecked.inspect(|note| base.output.note(note));
     let shared = base.shared;
-    let (mcp, hooks) = plugged(base, &session, mcp);
+    let hooks = plugged(base, &session);
+    let hooks = shared.plugins.any().then_some(&hooks as &dyn Hooks);
+    let offers = Offers::new(base, lane, mcp, hooks);
     // Dropped last, however the lane ends, once the scope below has joined every thread of the
     // lane (its agents, its monitors, its titles): what it had waiting goes with it, and the
     // interface is told it ended after the last word of any of them (what is told after the end,
@@ -160,122 +144,85 @@ pub(super) fn drive(
             inner: base.brake,
             forks: &lane.kit.forks,
         };
+        let rest: [&dyn Tool; 2] = [&agents, &jobs_tool];
         lane.tools.with_jobs(&shells, |own| {
-            let hidden = || lock(lane.hidden).clone();
-            let bridge = (mcp.as_deref().zip(own.first()))
-                .map(|(pool, shell)| bridge(base, pool, *shell, &hidden));
-            let tools = toolset(own, bridge.as_ref(), base, lane, [&agents, &jobs_tool]);
-            let agent = Agent {
-                chat: &recording,
-                tools: &tools,
-                context: context.get(),
-                max_turns: lane.kit.max_turns,
-                observer: base.output,
-                schema: schema.as_ref().map(|schema| schema as &dyn Shape),
-                inbox: Some(lane.inbox),
-                window: 0,
-                model: String::new(),
-                strategy: lane.kit.strategy,
-                advisor: lane.kit.advice.map(|advice| advice as &dyn Advisor),
-                hooks: shared.plugins.any().then_some(&hooks as &dyn Hooks),
-            };
-            // Known since the context was read above.
-            if let Some(said) = context.left_out() {
-                log::warn!("{}", said.trim_end());
-                base.output.note(said);
-            }
-            let mut rig = Rig {
-                agent,
-                shared,
-                output: base.output,
-                brake: base.brake,
-                interrupt: base.interrupt,
-                agents: lane.registry,
-                jobs: lane.jobs,
-                window: lane.kit.window,
-                model: lane.kit.model,
-                checkpoints: vec![],
-                spent: contracts::chat::Spend::default(),
-                begun: std::time::Instant::now(),
-                session,
-                conversation: None,
-                mode: base.mode,
-                told: shared.started.clone(),
-                ui,
-                attached: vec![],
-                opening: crate::plugins::Opening::New,
-                choice: shared.choice.clone(),
-                live: base.live,
-                hidden: lane.hidden,
-                meta: crate::meta::Kept::new(record),
-                titling: &mut titling,
-                advice: lane.kit.advice,
-                mcp: bridge.as_ref(),
-            };
-            let code = work(&mut rig);
-            rig.agents.settle();
-            code
+            offers.with([own, &rest], |offer| {
+                let agent = Agent {
+                    chat: &recording,
+                    tools: offer.without,
+                    context: context.get(),
+                    max_turns: lane.kit.max_turns,
+                    observer: base.output,
+                    schema: schema.as_ref().map(|schema| schema as &dyn Shape),
+                    inbox: Some(lane.inbox),
+                    window: 0,
+                    model: String::new(),
+                    strategy: lane.kit.strategy,
+                    advisor: lane.kit.advice.map(|advice| advice as &dyn Advisor),
+                    hooks,
+                };
+                // Known since the context was read above.
+                if let Some(said) = context.left_out() {
+                    log::warn!("{}", said.trim_end());
+                    base.output.note(said);
+                }
+                let mut rig = Rig {
+                    agent,
+                    shared,
+                    output: base.output,
+                    brake: base.brake,
+                    interrupt: base.interrupt,
+                    agents: lane.registry,
+                    jobs: lane.jobs,
+                    window: lane.kit.window,
+                    model: lane.kit.model,
+                    checkpoints: vec![],
+                    spent: contracts::chat::Spend::default(),
+                    begun: std::time::Instant::now(),
+                    session,
+                    conversation: None,
+                    mode: base.mode,
+                    told: shared.started.clone(),
+                    ui,
+                    attached: vec![],
+                    opening: crate::plugins::Opening::New,
+                    choice: shared.choice.clone(),
+                    live: base.live,
+                    hidden: lane.hidden,
+                    meta: crate::meta::Kept::new(record),
+                    titling: &mut titling,
+                    advice: lane.kit.advice,
+                    offer,
+                };
+                let code = work(&mut rig);
+                rig.agents.settle();
+                code
+            })
         })
     })
 }
 
-/// The plugins' part of a lane (G1-G7): what did not load told, their servers (G4) already in the
-/// seat's `mcp` or alone where it brings none, and the main agent's hooks (G5).
-fn plugged<'a>(
-    base: &Base<'a>,
-    session: &Session,
-    mcp: Option<std::sync::Arc<tools::mcp::Pool>>,
-) -> (
-    Option<std::sync::Arc<tools::mcp::Pool>>,
-    crate::plugins::Hooked<'a>,
-) {
+/// The plugins' part of a lane (G1-G7) beside its servers: what did not load told, and the main
+/// agent's hooks (G5).
+fn plugged<'a>(base: &Base<'a>, session: &Session) -> crate::plugins::Hooked<'a> {
     let plugins = base.shared.plugins;
     if let Some(problems) = plugins.untold() {
         base.output.note(&problems);
     }
-    let hooks = crate::plugins::Hooked {
+    crate::plugins::Hooked {
         plugins,
         session: session.id.clone(),
         cwd: base.shared.workspace.root().to_path_buf(),
         who: crate::plugins::Who::Root,
         interrupt: base.interrupt,
         say: Box::new(|said| base.output.note(said)),
-    };
-    (
-        mcp.or_else(|| plugins.pool().map(std::sync::Arc::new)),
-        hooks,
-    )
+    }
 }
 
 /// Ends the session's background work when it is dropped.
 struct Ending<'a> {
     jobs: &'a Jobs<'a>,
     registry: &'a Registry,
-}
-
-/// The main agent's tools: the lane's own, its shell bridged to MCP when the client gave servers,
-/// then `ask` where someone answers, and `rest` (agents and jobs). Their specs are kept once per
-/// lane for the agents it forks: `drive` runs once per `assemble`, so the cell is empty here.
-fn toolset<'t>(
-    own: &[&'t dyn Tool],
-    bridge: Option<&'t tools::mcp::Bash<'t>>,
-    base: &'t Base,
-    lane: &Lane,
-    rest: [&'t dyn Tool; 2],
-) -> Vec<&'t dyn Tool> {
-    let mut tools: Vec<&dyn Tool> = own.to_vec();
-    if let (Some(bridge), Some(shell)) = (bridge, tools.first_mut()) {
-        *shell = bridge;
-    }
-    if base.shared.asks {
-        tools.push(base.ask);
-    }
-    tools.extend(rest);
-    let _ = lane
-        .kit
-        .main
-        .set(tools.iter().map(|tool| tool.spec()).collect());
-    tools
 }
 
 /// Starts the lane's scheduler thread; a session without one is told its schedules will not run.

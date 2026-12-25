@@ -18,7 +18,7 @@ and Localix (rule ids, ratchets, poke-then-pull sync).
 
 ## Bird's-eye view
 
-llx is a model in a loop over five tools: `bash`, through which it reads, searches and runs the checks, `apply_patch`, through which it changes files (B1-B5), `ask`, `agents` and `jobs`. Plugins in the Agent Plugins format add skills, MCP servers and hooks without adding a tool (G1-G7). The loop decides; it knows no technology. Tools, stores and providers are technology behind ports. One composition root wires
+llx is a model in a loop over five tools: `bash`, through which it reads, searches and runs the checks, `apply_patch`, through which it changes files (B1-B5), `ask`, `agents` and `jobs`; where a session has MCP servers it is offered a sixth, `mcp`, whose programs call their tools (B1, B12). Plugins in the Agent Plugins format add skills, MCP servers and hooks without adding a tool of their own (G1-G7). The loop decides; it knows no technology. Tools, stores and providers are technology behind ports. One composition root wires
 them for a session. A session runs in a server, and an interface shows it through a protocol,
 in the same process: the server on its threads, the interface on its own, frames over channels
 between them. Nothing a person sees is known below the interface; nothing a model or a tool
@@ -171,7 +171,8 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
 - **A5**: how to call a provider (wire, auth, retries) lives in its package; which provider a
   choice uses, in `apps/server/src/providers.rs` only.
 - **A6**: a data file (JSON, TOML) lives in the package that owns its meaning.
-- **A7**: a heavy dependency stays in the one adapter that needs it (TLS in the kit); std first, and the release binary under 5 MiB.
+- **A7**: a heavy dependency stays in the one adapter that needs it (TLS in the kit, the JavaScript
+  engine in `tools`, B12); std first, and the release binary under 7 MiB.
 - **A8**, **A9**: (retired.)
 
 ## Composition rules (the apps)
@@ -246,15 +247,15 @@ command is cut.
 - **B1**: the model's tools for files and commands are `bash` (`tools/src/shell/`), for reading,
   searching and running, and `apply_patch` (`tools/src/fs/patch/`), for every file it adds,
   changes, deletes or moves. No other tool reads or writes a file for it; a capability is a
-  command, or a program the shell has. In an ACP lane, `bash` can also call the editor's
-  local stdio MCP programs: the adapter uses the same command gate, sandbox and process cleanup.
-  The editor's servers may also be reached over Streamable HTTP (MCP 2025-11-25; owner,
-  2026-12-15, CLI-019): llx itself is then on the network, so each listing and each call of their
-  tools asks the gate as an effect beyond any sandbox (B6), and the exchange goes out through a
-  port (`contracts`' `web`) the app implements on the provider kit's client (A7), on named workers
-  the pool owns and joins (R2, R8). Only the main lane can reach these servers; the agent core and
-  other commands know no MCP. A plugin's servers (G4) are reached the same way, through the same
-  action, gate and cleanup.
+  command, or a program the shell has. The one thing no command reaches is a session's MCP servers,
+  the editor's in an ACP lane and the plugins' (G4): they are `mcp`'s (`tools/src/mcp/`, B12),
+  offered only while there are any. A local server (stdio) runs under the command's own gate,
+  sandbox and process cleanup. One over Streamable HTTP (MCP 2025-11-25; owner, 2026-12-15,
+  CLI-019) is the network: llx itself is then on it, so each listing and each call of its tools
+  asks the gate as an effect beyond any sandbox (B6), and the exchange goes out through a port
+  (`contracts`' `web`) the app implements on the provider kit's client (A7), on named workers the
+  pool owns and joins (R2, R8). Only the main lane reaches these servers; the agent core and the
+  commands know no MCP.
 - **B2**: what the shell offers is the app's context to say, found on the process's `PATH`
   without running anything: the runtimes a script can be written in
   (`python3`, `node`, `bun`), named only when present. How to change a file well is the tools'
@@ -334,6 +335,32 @@ command is cut.
   as bash prints it (`/c/dir`) is read as its drive's. A name Windows reads as another file's
   (`.git.`, `key::$DATA`) is refused, as no rule or check would know the file by it.
 
+- **B12**: servers are called by a program of the model's, never by a call of its own for each: that
+  is a turn for every step, and all a server gives goes through the conversation. The program is
+  JavaScript, taken as free text (B5): each server is an object in it and each of its tools a
+  function; it makes many calls at once, computes on what they give, and the model reads what it
+  prints. It runs in an engine (QuickJS) that is llx started again, a process of its own with
+  bounded memory, stack and time (R10), in the sandbox of a command that only reads (B3) where the
+  system has one. A session's programs share one, each finding the variables the ones before it
+  left: what one fetched, the next need not. The language there has no file, network or process in
+  it: what a program does it asks llx for, a line at a time, and llx does it as if the model had
+  called for it, each call with its hooks (G5) and its gate (A1), a server's secrets taken out of
+  what comes back; its `sh` is a command under `bash`'s rules, what it is handed to read judged with
+  it. Its calls come many at once, so the person's answer to one settles what it can for the rest: a
+  grant for the session those it covers, a no every call of that program. A program that awaits a
+  call for each item of a list in turn would wait for every one: once two follow each other down a
+  list the server gave, llx makes the next ahead, and the program finds them answered. Only a tool
+  whose server says that it reads (`readOnlyHint`) is called so, with the values the server gave,
+  through the same hooks and gate, and never where the person would be asked (`Gate::settled`);
+  anything else the program does lets go of what came ahead, and the person is told how many calls
+  it did not come to. Nothing goes wrong quietly: a command that fails throws, a call with no answer
+  is told as one that may have been done, a number JavaScript would round comes as its text, and
+  variables that are gone are said to be. What a tool takes its server says; what it gives most do
+  not, and a model that does not know spends a turn on each tool to see. So llx learns it from the
+  answers: the names of fields and the kinds of values, never a value, kept between sessions beside
+  the settings. The tool's description tells both from the first turn, in a bounded room, and stays
+  the same for the session (C4).
+
 ## Plugin rules (Agent Plugins)
 
 llx is a client of Agent Plugins (`github.com/agentplugins/agent-plugins-spec`), the open format
@@ -353,7 +380,7 @@ cases cite the specification's sections.
   its description and where its `SKILL.md` is; the model reads it, and what it names, through
   `bash`. The person reaches a skill as a command, in the interface's `/` and in an ACP client's
   commands.
-- **G4**: a plugin's MCP servers are reached through `bash`'s MCP action (B1) in every lane that
+- **G4**: a plugin's MCP servers are reached by the programs of `mcp` (B1, B12) in every lane that
   runs the plugin, gated and stopped as the editor's are (R10), each started at its first use.
   A server is the plugin's own program, as its hooks are: in a mode that reaches the workspace it
   runs as it is (the person installed it, so the workspace's sandbox would keep nothing from it),
@@ -364,7 +391,8 @@ cases cite the specification's sections.
 - **G5**: hooks reach the agent through a port (`contracts`), never by name (L5, C1): the agent
   calls it before each tool call (before the gate is asked: a hook's allow or deny settles what
   it can), after each call's result and before the model reads it, and when the model answers
-  with no call (a `continue` is one more turn, with its reasons). A session's start and each
+  with no call (a `continue` is one more turn, with its reasons). A program of `mcp` is one such
+  call, and each call it makes is another (B12). A session's start and each
   prompt the person submits are the app's to take: it runs their hooks before it hands the
   prompt to the agent, and a prompt refused never reaches it.
 - **G6**: a hook is a process of the plugin's own, run by the app with the specification's
@@ -475,8 +503,8 @@ cases cite the specification's sections.
   says a loaded model's context in `probe.rs`, when it has a dialect of its own; one that only
   speaks chat completions needs nothing: the person names it in `settings.json`, under `local`
   when it is a server on their machine, under `hosts` when it is any other.
-- **A tool capability:** an `action` of an existing tool, or the shell (B1). A new tool is a
-  decision recorded here.
+- **A tool capability:** an `action` of an existing tool, or the shell (B1), or a function a program
+  of `mcp` finds (B12). A new tool is a decision recorded here.
 - **A plugin capability:** what the Agent Plugins specification defines, in `packages/plugins`
   (G1-G7), with the conformance cases it answers.
 - **Something that reaches a run:** a kind in `arrivals.rs` and a post to the lane's queue (K4).
@@ -515,8 +543,9 @@ cases cite the specification's sections.
 ## Budgets
 
 - 50,000 lines of working code (S2), 300 per file (S1).
-- The release binary under 5 MiB (CI: `scripts/check --only size`, which warns past 4 MB; raised
-  from 3 MiB by the owner for a release that unwinds a panic, W8); a bundled data
+- The release binary under 7 MiB (CI: `scripts/check --only size`, which warns past 6 MiB; raised
+  by the owner from 3 MiB for a release that unwinds a panic, W8, and from 5 for the engine of
+  B12, 2026-12-25: 6.1 MB on Linux x86-64, the largest it is held on, where 5.1 was); a bundled data
   file counts. The Windows binary is not held to it while it is in beta: with Microsoft's C runtime
   in it, it is 5.3 MB on arm64.
 - Line coverage at least 90% (`scripts/coverage.sh`), raised with coverage, never lowered.

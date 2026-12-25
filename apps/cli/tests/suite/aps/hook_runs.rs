@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::kit::{
-    HOOKS_SCHEMA, Handler, Lab, PLUGIN_SCHEMA, Plugin, Says, bash, conforms, escalated, ok,
+    HOOKS_SCHEMA, Handler, Lab, PLUGIN_SCHEMA, Plugin, Says, bash, conforms, escalated, lookup, ok,
 };
 use crate::common::model::{Model, Reply, said};
 
@@ -135,11 +135,12 @@ fn core_7_3_3_inputs_hold_only_the_properties_the_specification_defines() {
     // implements." Each input is held to its definition in hooks.schema.json.
     let lab = Lab::new();
     let (plugin, handlers) = every_event(&lab, "probe");
+    plugin.servers(&[("weather", &lab.server("weather"))]);
     let patch = "*** Begin Patch\n*** Add File: made.md\n+new\n*** End Patch";
     let model = Model::start(vec![
         bash("echo one"),
         Reply::call("apply_patch", json!({ "input": patch })),
-        Reply::call("bash", json!({"mcp": {}})),
+        lookup("weather"),
         Reply::done("Done."),
     ]);
     ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));

@@ -1,0 +1,1 @@
+I implemented the four `src/` modules, but the acceptance suite does **not** pass: `bun test` reports 95 passed, 71 failed, and 1 error. The implementation is incomplete—most notably, expression lambdas and parts of the query parser still need work—so the task is not done.

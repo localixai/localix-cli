@@ -53,7 +53,7 @@ struct Cut {
 
 /// How much of an output the window keeps, by how its command ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Span {
+pub(crate) enum Span {
     /// It succeeded: what it printed is what was asked for (files read, a listing).
     Wide,
     /// It failed: its end is what matters, and a long log kept whole would ride along in every
@@ -63,7 +63,7 @@ pub(super) enum Span {
 
 /// What the model reads of an output, and what it was.
 #[derive(Debug)]
-pub(super) struct Captured {
+pub(crate) struct Captured {
     pub text: String,
     /// Lines printed in all.
     pub lines: usize,
@@ -72,7 +72,7 @@ pub(super) struct Captured {
 }
 
 #[derive(Debug)]
-pub(super) struct Output {
+pub(crate) struct Output {
     render: Render,
     window: Window,
     /// The spill was named while the command runs ([`Output::keep_whole`]): it holds each line as
@@ -82,7 +82,7 @@ pub(super) struct Output {
 
 impl Output {
     /// An output whose spill, when one is needed, goes under `root`.
-    pub(super) fn new(root: PathBuf) -> Self {
+    pub(crate) fn new(root: PathBuf) -> Self {
         Self {
             render: Render::default(),
             window: Window::new(root),
@@ -90,7 +90,7 @@ impl Output {
         }
     }
 
-    pub(super) fn push(&mut self, bytes: &[u8]) {
+    pub(crate) fn push(&mut self, bytes: &[u8]) {
         let window = &mut self.window;
         self.render
             .push(bytes, &mut |line, ends| window.push(line, ends));
@@ -114,7 +114,7 @@ impl Output {
         Some(spill.path().to_path_buf())
     }
 
-    pub(super) fn finish(&mut self, span: Span) -> Captured {
+    pub(crate) fn finish(&mut self, span: Span) -> Captured {
         let window = &mut self.window;
         self.render
             .finish(&mut |line, ends| window.push(line, ends));

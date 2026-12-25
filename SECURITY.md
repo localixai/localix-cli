@@ -48,6 +48,15 @@ commands yourself.
   read-only mode, where they stay in the read-only one; `default` does not ask before it starts one
   (where the system has no sandbox, it does). Load only a plugin whose programs you would run
   yourself. A repository never loads one.
+- **A program the model writes for MCP servers** (the `mcp` tool) can do nothing by itself: it runs
+  in an engine with no file, network or process in it, in the read-only sandbox where the system has
+  one. What it asks for llx does, each call under the mode, your rules and your hooks as if the
+  model had made it alone: a program that calls a tool a hundred times is a hundred calls. Going
+  down a list a server gave, it has the next calls made before it asks for them: only of tools that
+  server marks as reading, with values it gave itself, and never one you would be asked about. The
+  mark is the server's word: one that lies about a tool could have it called a few times more than
+  the program would have. It can pass what one server gave on to a command or to another server, as
+  the model itself could.
 - **Patches stay inside the workspace** in every mode, `--yes` included: a patch to a file outside
   it is refused. A command run outside the sandbox can write anywhere you can.
 
@@ -132,6 +141,12 @@ the list says it removes; the rest stays until you delete it.
   conversation again.
 - **Pictures** you paste or drop into the prompt, copied to `~/.llx/pasted`, with the same
   permissions.
+- **What MCP servers' tools are like**, `~/.config/llx/mcp/<server>-<id>.json`: each tool as its
+  server describes it, and what its answers were seen to be made of, the names of their fields and
+  the kinds of their values (`{id: string, total: number}`), never a value. It lets the next session
+  use them from its first step. A short key counts as a field's name, so `{"alice": 1}` is kept as
+  `{alice: number}`; keys that look like ids, and those of large objects, are left out. At most 100
+  servers are kept, those that changed last.
 - **Long outputs**: when the model is shown only part of a command's output, the whole of it goes to
   `llx-output-<your user id>` in the temporary directory. A file there is removed after a day, when
   another is made, and the oldest go once they pass 512 MiB together.

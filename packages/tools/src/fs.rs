@@ -9,6 +9,7 @@ mod diff;
 mod patch;
 pub mod picture;
 
+pub(crate) use atomic::write as write_whole;
 pub use patch::PatchTool;
 pub use patch::paths as named_paths;
 pub use patch::{Operation, operations};

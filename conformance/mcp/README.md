@@ -11,8 +11,8 @@ sh scripts/checks/mcp.sh     # or: scripts/check --only mcp
 ```
 
 The suite starts a server for each scenario and runs `client.sh`, which runs
-`apps/server/examples/mcp_conformance.rs`: the session's `bash` MCP action, called the way a model
-calls it, on that server. The scenario decides what the client does (connect, list the tools, call
+`apps/server/examples/mcp_conformance.rs`: a session's servers, reached the way the calls of a
+program reach them, with that server the only one. The scenario decides what the client does (connect, list the tools, call
 one); nothing in the MCP client itself knows of the suite.
 
 `scripts/checks/mcp.sh` judges each scenario more strictly than the suite does. When the suite runs

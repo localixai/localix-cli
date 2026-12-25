@@ -1,7 +1,8 @@
 # Benchmark
 
 A check of llx as an agent, with Codex beside it to compare: the agent implements a small
-TypeScript project for Bun against acceptance tests written in advance, which it may not change.
+TypeScript project for Bun, mends one, or answers from an MCP server, against acceptance tests
+written in advance, which it may not change.
 The tests score the work, so a run is judged by what passes, not by a model or by what the agent
 says.
 Run it often, after a change to the loop, the prompt, the tools or a provider and in between, and
@@ -14,12 +15,23 @@ read the rows of [HISTORY.md](HISTORY.md).
   schedules. Hard enough that runs differ.
 - `tasks/shopkit` (69 tests): six small modules (money, a cart, an LRU cache, CSV, semver, a
   router). Both agents solve it; a quick check that nothing broke.
+- `tasks/debugkit` (307 tests, 38 of them failing): the two references above as one project with nine
+  one-line faults in it. Reading, running and mending, with little to write.
+- `tasks/mcpkit` (4 tests, never shown to the agent): a question over a shop's orders, answered
+  through an MCP server that takes 74 calls, each made from what another returned. The server comes
+  as a plugin: llx loads it, and Codex is given its server as its settings name one. By default each
+  run meets the server for the first time; `--warm` is a server the agent has worked with, which llx
+  knows more of, and `--far 200` one across the network.
 
 Each task has `project/`, what the agent is given (the README, the tests, stubs that throw), and
 `ref/`, a reference implementation that passes every test. `ref/` is never given to the agent.
 `bun benchmark/run.ts --task <task> --check` checks a task after an edit: the two have the same
 tests, `package.json` and `tsconfig.json`, the reference passes everything, and the stubs next to
-nothing (fewer than a tenth of the tests).
+nothing (fewer than a tenth of the tests), or the project fails as many as `task.json` says.
+
+A task may also have `task.json` (its prompt, and how many tests fail before any work), `check/` (tests
+the agent is not given, put beside its work for the score) and `plugin/` (what it is run with, copied
+away from the answers).
 
 ## A run
 
@@ -59,11 +71,36 @@ What the agents think with, and how a run is bounded:
   60 s past it, which is Codex's only bound);
 - `--parallel N`: at most N runs at once (4);
 - `--repeat N`: N runs of each agent (1);
-- `--no-advice`: llx without Jev.
+- `--no-advice`: llx without Jev;
+- `--warm`: each agent does the task once first, uncounted, so its runs start with what llx keeps of
+  an MCP server between sessions. What the runs leave of the task's server in `~/.config/llx/mcp` is
+  taken out at the end;
+- `--far MS`: each call of the task's MCP server takes MS milliseconds, as one across the network
+  does. A server on this machine answers at once and hides whether calls are made together.
 
 After a run, the fixed files are put back from the pristine copy, so an edit through the shell
 cannot help, and a change to them is noted as tampered; then `bun test` is the score. It needs
 `bun` and `git` on the `PATH`, and `codex` for Codex.
+
+## Popular agents, one model
+
+```bash
+OPENROUTER_API_KEY=... bun benchmark/compare.ts                         # every agent on the PATH, three jobs, five runs each
+OPENROUTER_API_KEY=... bun benchmark/compare.ts --agent llx=target/release/llx --keep benchmark/compare/<date>.json
+```
+
+llx, Codex CLI, Claude Code, OpenCode, pi and Copilot CLI on the MCP job (`--far 200`), `debugkit` and
+`shopkit`, all with one model of OpenRouter's on one host at one level of thought. Their calls go
+through a meter on this machine (`lib/meter.ts`), which puts the same model, host and level into
+each, counts the tokens by the host's own word, and keeps the key: no agent is given it. Each agent
+has a clean home of its own with the settings it comes with (`lib/setups.ts`), so nobody's sign-in,
+instructions or plugins take part, and does the MCP job once, uncounted, before the runs that count.
+Every run is written to `compare/<date>.json` as it ends. `--keep` takes an earlier file's rows for the
+agents that are not run now.
+
+The server of the MCP job says that its tools only read, as they do, which some agents wait for
+before they call any together. It counts its calls: an answer found with fewer than the 74 it takes
+went round it, and is not solved.
 
 ## What a run is judged by
 
@@ -103,8 +140,9 @@ The cost is worked out the same way for every agent, from each model request's t
 model's price in llx's catalog (`packages/providers/models`).
 
 `HISTORY.md` is made again from every `run.json` after each run (`bun benchmark/run.ts --history`
-makes it alone): a row per agent per run, with whether it solved the task and its medians. A run
-is one by default (`--repeat N` for more); the history over time is what to read.
+makes it alone): a table a task, a row per agent per run: the model, whether it solved the task, its
+medians and what the run was for (`--note`, so say what changed). A run is one by default (`--repeat N`
+for more); compare rows of one task and one model.
 
 Record on the Mac with nothing heavy running beside it (a build, Docker); the load is in each
 summary.

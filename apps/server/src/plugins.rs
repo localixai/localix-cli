@@ -2,8 +2,8 @@
 //! settings (`plugins` in `settings.json`) and `--plugin-dir`, never from the repository (G2),
 //! their files checked by flowschema behind `plugins::Check` (`schemas.rs`, P8); what did not load
 //! logged and told once (G7). Their skills are listed in the context (G3), their hooks run as a
-//! prompt is taken and around each call (`hooked.rs`, G5, G6), their servers reached through
-//! `bash`'s MCP action (G4).
+//! prompt is taken and around each call (`hooked.rs`, G5, G6), their servers reached by the
+//! programs of `mcp` (G4).
 
 mod hooked;
 mod run;
@@ -138,8 +138,9 @@ impl Plugins {
         run::all(&self.list, event, input, with, stop)
     }
 
-    /// The plugins' MCP servers, for `bash`'s MCP action (G4): none when they have none.
-    pub(crate) fn pool(&self) -> Option<tools::mcp::Pool> {
+    /// A session's MCP servers, the plugins' to begin with (G4); what is learnt of any is kept
+    /// beside the settings.
+    pub(crate) fn pool(&self) -> tools::mcp::Pool {
         let mut named = std::collections::HashSet::new();
         let servers: Vec<tools::mcp::Server> = (self.list.iter())
             .flat_map(|plugin| plugin.servers.iter().map(move |server| (plugin, server)))
@@ -156,7 +157,9 @@ impl Plugins {
                 reached(plugin, &name, &server.transport)
             })
             .collect();
-        (!servers.is_empty()).then(|| tools::mcp::Pool::of_plugins(servers))
+        let settings = crate::settings::path();
+        let kept = settings.and_then(|path| Some(path.parent()?.join("mcp")));
+        tools::mcp::Pool::new(servers, kept)
     }
 
     /// The `<skills>` block of the context: each skill the model may use, where to read it (G3).

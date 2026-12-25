@@ -2,7 +2,7 @@
 //! agent's own, on a gate that names it and a stop of its own (the task's, or the person's `x` on
 //! its row).
 
-use std::sync::OnceLock;
+use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 
 use contracts::chat::Chat;
@@ -16,6 +16,7 @@ use tools::workspace::Workspace;
 
 use crate::mode::{Mode, ModeCell};
 use crate::output::Output;
+use crate::sync::lock;
 
 /// The main session's parts an agent works with.
 pub(crate) struct Kit<'a> {
@@ -33,7 +34,7 @@ pub(crate) struct Kit<'a> {
     /// The model's context window, set at each task (the model can change between them).
     pub window: &'a AtomicU64,
     /// The model the requests go to, set at each task as the window is.
-    pub model: &'a std::sync::Mutex<String>,
+    pub model: &'a Mutex<String>,
     /// How each agent's conversation is prepared for the model.
     pub strategy: &'a dyn agent::history::Strategy,
     pub output: &'a Output,
@@ -42,10 +43,10 @@ pub(crate) struct Kit<'a> {
     /// The mode the context states.
     pub started: Mode,
     pub terminal: bool,
-    /// The tools the main session offers, set once its tools are built: an agent is offered the
+    /// The tools the main session offers, set at each task as its model is: an agent is offered the
     /// same, so its requests start as the main session's do and read the provider's prompt cache
     /// from there.
-    pub main: OnceLock<Vec<ToolSpec>>,
+    pub main: Mutex<Vec<ToolSpec>>,
     /// The main session's latest exchange, which a fork starts from.
     pub forks: super::fork::Forks,
     /// The decision model's advice (C9), when one is reachable: an agent's is a level only.
@@ -85,6 +86,11 @@ impl<'a> Tools<'a> {
         }
     }
 
+    /// What runs a command to its end, the background never taking it.
+    pub(crate) fn shell(&self) -> &BashTool<'a> {
+        &self.bash
+    }
+
     /// Run `work` with the tools as the agent offers them.
     pub(crate) fn with<T>(&self, work: impl FnOnce(&[&dyn Tool]) -> T) -> T {
         let tools: [&dyn Tool; 2] = [&self.bash, &self.patch];
@@ -109,9 +115,10 @@ impl<'a> Tools<'a> {
     /// Run `work` with the tools as the main session offers them, in its order: an agent's own
     /// where it has one, the rest withheld. Before the main session's first task, its own alone.
     pub(crate) fn as_main<T>(&self, work: impl FnOnce(&[&dyn Tool]) -> T) -> T {
-        let Some(main) = self.kit.main.get() else {
+        let main = lock(&self.kit.main).clone();
+        if main.is_empty() {
             return self.with(work);
-        };
+        }
         self.with(|own| {
             // One for each of the main session's tools: those the agent has of its own go unused.
             let withheld: Vec<Withheld> = main.iter().cloned().map(Withheld).collect();
@@ -129,7 +136,7 @@ impl<'a> Tools<'a> {
     }
 }
 
-/// A tool of the main session an agent is offered but may not use (`agents`, `ask`, `jobs`):
+/// A tool of the main session an agent is offered but may not use (`agents`, `ask`, `jobs`, `mcp`):
 /// offered the same, refused when called.
 struct Withheld(ToolSpec);
 

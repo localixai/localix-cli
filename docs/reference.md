@@ -179,16 +179,16 @@ For example, an editor could send this entry for a locally installed server:
 
 Omit `"type": "stdio"` for the v1 request format. v2 advertises `session.mcp.stdio`.
 The servers are started on the first prompt,
-in the session directory, under the existing `bash` gate and sandbox. The agent can list
-and call MCP tools; it does not advertise MCP resources, prompts, sampling or elicitation
-as an MCP client. Provider keys are not inherited. Pass any required server configuration
+in the session directory, under the gate and the sandbox a command has. The agent calls their
+tools from programs it writes ([`mcp`](tools.md#mcp)), offered while the session has servers; it
+does not advertise MCP resources, prompts, sampling or elicitation as an MCP client. Provider keys are not inherited. Pass any required server configuration
 through the client's `env`, not command-line arguments.
 
 Server settings are not saved with session history. Reopening takes the complete new
 `mcpServers` list; an omitted or empty list removes previous client-provided servers. Close
 the session to stop its processes: each server's input is closed and it gets 2 s to exit, then
 SIGTERM and 2 s more, then it is killed with everything it started. A server that cannot
-connect or answer does not shut down `llx`; its error is available through the MCP tool action.
+connect or answer does not shut down `llx`; the model is told why.
 An error the server answers with reaches the model with its code and message, the values of its
 `env` taken out, and the server keeps running. A call that is stopped, or gets no answer in
 30 s, is cancelled with `notifications/cancelled`; after a timeout, a server that does not
@@ -216,7 +216,8 @@ operation as what a rule matches (for example `bash(http://127.0.0.1:4100/mcp to
 an address with a query needs a rule that names it), and the call's arguments in what the person
 reads, the address's query folded to `?…`: the default mode asks, `plan` refuses, `bypass` allows;
 a refusal's reason is what the model reads. The server then has 6 s to start. Neither the model
-nor the person reads the headers' values, a credential apart from its scheme (the token of
+nor the person reads the headers' values (a switch such as `true`, or a number of up to three
+digits, is no secret and stays), a credential apart from its scheme (the token of
 `Bearer <token>`) too, the values of the address's query or the session's id. A redirect is not
 followed. An answer may come as JSON or as an event stream; a stream that closes
 before the answer is resumed from its last event after the wait it asked for. A call you stop is

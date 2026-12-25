@@ -2,12 +2,13 @@
 # llx's MCP client held to the official conformance suite (modelcontextprotocol/conformance, the
 # version conformance/mcp/package-lock.json pins): every client scenario the suite's frozen
 # requirement set scores for each revision llx speaks, run against the client in
-# apps/server/examples/mcp_conformance.rs (the session's `bash` MCP action), and judged here more
-# strictly than the suite judges itself. A scored scenario passes only when the client ended with
-# 0 (conformance/mcp/client.sh records how it ended), the suite made a check of the scenario's own
-# that passed (`wire-schema-valid` alone proves nothing was done), and no check failed or warned:
-# `wire-schema-valid`, every message the client sent valid against the revision's schema, has no
-# exception. Run as a whole set, the suite counts a client that failed before any check as passing.
+# apps/server/examples/mcp_conformance.rs (a session's servers, as the calls of a program reach
+# them), and judged here more strictly than the suite judges itself. A scored scenario passes only
+# when the client ended with 0 (conformance/mcp/client.sh records how it ended), the suite made a
+# check of the scenario's own that passed (`wire-schema-valid` alone proves nothing was done), and no
+# check failed or warned: `wire-schema-valid`, every message the client sent valid against the
+# revision's schema, has no exception. Run as a whole set, the suite counts a client that failed
+# before any check as passing.
 #
 # The scored scenarios that fail are listed in conformance/mcp/REVISION.failing, and the lists
 # only shrink: a failing scenario not listed fails the check (a regression), and so does a listed

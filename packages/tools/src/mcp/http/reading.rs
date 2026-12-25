@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::Agreed;
 use super::halt::{Sending, Went};
 use super::worker::Job;
-use crate::mcp::peer::In;
+use crate::mcp::peer::{BUSY, In};
 use crate::mcp::process::MAX_FRAME;
 use crate::mcp::spec;
 
@@ -134,6 +134,7 @@ impl<'j> Reading<'j> {
                 Some("MCP session expired")
             }
             (401 | 403, _) => Some("MCP server refused access"),
+            (429, _) => Some(BUSY),
             (400..=499, _) => Some("MCP server refused the request"),
             (500..=599, _) => Some("MCP server failed the request"),
             (200, _) => Some("MCP server answered in a type it may not"),
@@ -194,7 +195,7 @@ impl<'j> Reading<'j> {
                 if let (Some(id), true) = (self.offered.take(), message.get("result").is_some()) {
                     crate::lock(&self.job.shared.agreed).session = Some(id);
                 }
-                let _ = self.answer.try_send(In::Message(message));
+                let _ = self.answer.try_send(In::Answer(message));
             }
             // An answer to no request of this exchange's.
             (None, _) => {}

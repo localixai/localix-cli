@@ -5,7 +5,8 @@
 //!
 //! The host's mapping (§7.3.6): `tool_name` is llx's own, `tool_input` the call's arguments as the
 //! model sent them; `bash` running a command has the shell profile, `apply_patch` the
-//! file-modification one; no other call has a profile.
+//! file-modification one, and a call that a program of `mcp` makes the MCP one, or the shell's where
+//! it runs a command; no other call has a profile.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -176,10 +177,12 @@ impl Hooks for Hooked<'_> {
 /// The portable profile of `call`, made in the workspace `root`, when one applies.
 fn profile(call: &ToolCall, root: &Path) -> Option<Profile> {
     match call.name.as_str() {
-        "bash" => match call.arguments.get("mcp") {
-            None => call.arguments["command"].as_str().map(Profile::shell),
-            Some(action) => called(&call.arguments, action),
-        },
+        "bash" => call.arguments["command"].as_str().map(Profile::shell),
+        // A call a program makes, as llx writes it; the program itself, a text, has none.
+        "mcp" => {
+            let tool = call.arguments["tool"].as_str()?;
+            Some(Profile::mcp(tool, &call.arguments["arguments"]))
+        }
         "apply_patch" => {
             let source = (call.arguments.as_str()).or_else(|| call.arguments["input"].as_str())?;
             let operations = operations(source, root);
@@ -187,24 +190,6 @@ fn profile(call: &ToolCall, root: &Path) -> Option<Profile> {
         }
         _ => None,
     }
-}
-
-/// The MCP profile of `bash`'s MCP action `action` (the whole of `input`) when it is one llx
-/// sends as `tools/call`: a server and a tool named, its arguments an object, or none or null,
-/// which `tools/call` carries as `{}` (§7.3.6). Listing servers or tools has none.
-fn called(input: &Value, action: &Value) -> Option<Profile> {
-    let alone = input.as_object().is_some_and(|input| input.len() == 1);
-    let fields = action.as_object()?;
-    let known = (fields.keys()).all(|key| matches!(key.as_str(), "server" | "tool" | "arguments"));
-    fields.get("server")?.as_str()?;
-    let tool = (fields.get("tool")?.as_str())
-        .filter(|tool| !tool.is_empty() && !tool.contains(char::is_control))?;
-    // The action reads null arguments as none, and `tools/call` then carries `{}`.
-    let arguments = match fields.get("arguments") {
-        None | Some(Value::Null) => json!({}),
-        Some(arguments) => Some(arguments.clone()).filter(Value::is_object)?,
-    };
-    (alone && known).then(|| Profile::mcp(tool, &arguments))
 }
 
 /// The `CallToolResult` a completed MCP call returned to the agent: the result llx wrote, its

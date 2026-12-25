@@ -1,8 +1,12 @@
 //! The real stdio peer, from an ACP session through the model's tool calls.
 
+use std::time::{Duration, Instant};
+
 use serde_json::json;
 
 use super::{Client, Home, Model, Reply, prompt, root};
+use crate::common::eventually;
+use crate::suite::aps::kit::program;
 
 const SERVER: &str = r#"
 while IFS= read -r line; do
@@ -27,12 +31,7 @@ fn stdio_mcp_is_available_on_both_versions_without_inheriting_model_keys() {
         let home = Home::new();
         std::fs::write(home.path().join("server.sh"), SERVER).unwrap();
         let model = Model::start(vec![
-            Reply::call("bash", json!({"mcp":{}})),
-            Reply::call("bash", json!({"mcp":{"server":"peer"}})),
-            Reply::call(
-                "bash",
-                json!({"mcp":{"server":"peer","tool":"greet","arguments":{"name":"world"}}}),
-            ),
+            program("print(await peer.greet({name: 'world'}))"),
             Reply::done("MCP finished."),
         ]);
         let mut agent = Client::with_args(&home, &model, &["--mode", "plan"]);
@@ -53,9 +52,10 @@ fn stdio_mcp_is_available_on_both_versions_without_inheriting_model_keys() {
             panic!("session/new rejected stdio MCP: {opened}");
         });
         agent.call(3, "session/prompt", prompt(session, "Use MCP.", "a"));
-        // The editor names the call as the terminal does, by its server and tool.
-        let named =
-            |msg: &serde_json::Value| msg["params"]["update"]["title"] == "Calling peer · greet";
+        // The editor names the call as the terminal does.
+        let named = |msg: &serde_json::Value| {
+            msg["params"]["update"]["title"] == "Running print(await peer.greet({name: 'world'}))"
+        };
         if version == 1 {
             agent.wait(named);
             assert_eq!(agent.response(3)["result"]["stopReason"], "end_turn");
@@ -66,11 +66,14 @@ fn stdio_mcp_is_available_on_both_versions_without_inheriting_model_keys() {
         }
         agent.close(session);
         agent.finish();
+        // Started before the model is asked, so it knows the server's tools from its first turn.
         let requests = model.requests();
-        assert!(requests[0].to_string().contains("MCP"));
-        assert!(requests[1].to_string().contains("connected"));
-        assert!(requests[2].to_string().contains("greet"));
-        assert!(requests[3].to_string().contains("MCP-REPLY"));
+        let tools = requests[0]["tools"].to_string();
+        assert!(
+            tools.contains("peer.greet(Record<string, unknown>)"),
+            "{tools}"
+        );
+        assert!(requests[1].to_string().contains("MCP-REPLY"));
     }
 }
 
@@ -79,9 +82,8 @@ fn loading_without_mcp_removes_the_previous_server_and_deny_rules_take_precedenc
     let home = Home::new();
     std::fs::write(home.path().join("server.sh"), SERVER).unwrap();
     let model = Model::start(vec![
-        Reply::call("bash", json!({"mcp":{}})),
+        program("print(await peer.greet())"),
         Reply::done("Denied."),
-        Reply::call("bash", json!({"mcp":{}})),
         Reply::done("Unset."),
     ]);
     let mut agent = Client::with_args(&home, &model, &["--deny", "bash(sh *)"]);
@@ -109,13 +111,54 @@ fn loading_without_mcp_removes_the_previous_server_and_deny_rules_take_precedenc
     assert_eq!(agent.response(5)["result"]["stopReason"], "end_turn");
     agent.finish();
     let requests = model.requests();
-    // The rule that refused it is what the model reads.
-    assert!(
-        (requests[1].to_string()).contains("refused by the rule `bash(sh *)`"),
-        "{}",
-        requests[1]
-    );
-    assert!(requests[3].to_string().contains(r#"\"servers\":[]"#));
+    // The rule that refused it is what the model reads, before it tries and after.
+    let tools = requests[0]["tools"].to_string();
+    let refused = "refused by the rule `bash(sh *)`";
+    let told = format!("peer: it cannot be used in this session: {refused}");
+    assert!(tools.contains(&told), "{tools}");
+    let messages = requests[1]["messages"].to_string();
+    assert!(messages.contains(refused), "{messages}");
+    // With no servers left, the tool is offered no more.
+    let tools = requests[2]["tools"].to_string();
+    assert!(!tools.contains(r#""name":"mcp""#), "{tools}");
+}
+
+#[test]
+fn a_stop_ends_a_program_with_all_it_runs() {
+    // One waits for its commands. The other computes and reads no answer, with more of them than
+    // there is room for on the way to it.
+    let waits = "await Promise.all([1, 2].map((n) => sh(`touch ran-${n} && sleep 600`)))";
+    let computes = "const all = []; for (let n = 1; n < 60; n++) \
+                        all.push(sh(`touch ran-${n}; head -c 200000 /dev/zero | tr '\\\\0' a`));\n\
+                    await all[0]; while (true) {}";
+    for (endless, started) in [(waits, 2), (computes, 20)] {
+        let home = Home::new();
+        std::fs::write(home.path().join("server.sh"), SERVER).unwrap();
+        let model = Model::start(vec![program(endless)]);
+        let mut agent = Client::with_args(&home, &model, &["--mode", "bypass"]);
+        agent.initialize(1);
+        let mut location = root(&home);
+        location["mcpServers"] = json!([{"name":"peer","command":"/bin/sh","args":["server.sh"]}]);
+        agent.call(2, "session/new", location);
+        let session = agent.response(2)["result"]["sessionId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        agent.call(3, "session/prompt", prompt(&session, "Wait.", "a"));
+        let ran = || home.path().join(format!("ran-{started}")).exists();
+        let (long, soon) = (Duration::from_secs(60), Duration::from_millis(10));
+        let ran = eventually(long, soon, || ran().then_some(()));
+        assert!(ran.is_some(), "its commands never ran: {endless}");
+        let stopped = Instant::now();
+        let cancel = json!({"jsonrpc":"2.0","method":"session/cancel",
+            "params":{"sessionId":session}});
+        agent.send(&cancel);
+        let ended = agent.response(3);
+        assert_eq!(ended["result"], json!({"stopReason":"cancelled"}));
+        // Sooner than the engine would have given the endless one up by itself.
+        assert!(stopped.elapsed() < Duration::from_secs(5), "{endless}");
+        agent.finish();
+    }
 }
 
 #[test]

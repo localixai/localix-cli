@@ -74,7 +74,7 @@ fn what_is_no_answer_breaks_the_request() {
     ];
     for (answer, why) in cases {
         let web = serving(move |_| answer.clone());
-        let mut peer = connect(&web).unwrap();
+        let peer = connect(&web).unwrap();
         let failed = peer.request(list(), Instant::now() + SOON, &never);
         assert_eq!(failed, Err(Failure::Broken(why)), "{why}");
     }
@@ -105,7 +105,7 @@ fn a_stream_resumed_is_answered_with_a_stream_or_not_at_all() {
             ],
             Method::Get | Method::Delete => resumed.clone(),
         });
-        let mut peer = connect(&web).unwrap();
+        let peer = connect(&web).unwrap();
         let failed = peer.request(list(), Instant::now() + SOON, &never);
         assert_eq!(failed, Err(Failure::Broken(why)), "{why}");
     }

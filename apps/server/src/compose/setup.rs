@@ -57,7 +57,7 @@ pub(crate) struct Seat {
     pub ui: Option<Ui>,
     pub schema: Option<crate::shape::Checked>,
     /// An ACP lane's MCP servers, never the desk's: the editor's, local or over HTTP, with the
-    /// plugins' already beside them. None: the lane makes the plugins' own.
+    /// plugins' already beside them. None: the plugins' alone.
     pub mcp: Option<std::sync::Arc<tools::mcp::Pool>>,
     /// The mode the lane works in, held by its ACP connection too, so a mode the client picks
     /// takes effect at the next question, even in the task running; none: the lane's own.

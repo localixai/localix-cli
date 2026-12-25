@@ -1,15 +1,16 @@
 use std::io::Cursor;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::environment::reserved;
 use super::*;
 use crate::mcp::config::Transport;
 use crate::mcp::fakes::{SOON, list, never};
 use crate::mcp::parse;
-use crate::mcp::peer::{In, LATE, PING, Peer, STOPPED};
+use crate::mcp::peer::{LATE, PING, Peer, STOPPED};
 use crate::mcp::spec::Ask;
 use crate::mcp::tests::{SERVER, server};
 use crate::testing::Scratch;
@@ -96,7 +97,7 @@ fn each_word_reaches_the_command_as_one_literal_argument() {
     };
     let script = format!("exec {}", shell::argv(command, args));
     let output = within(Duration::from_secs(10), move || {
-        let child = std::process::Command::new("/bin/sh")
+        let child = Command::new("/bin/sh")
             .arg("-c")
             .arg(script)
             .stdout(Stdio::piped())
@@ -132,32 +133,32 @@ fn variables_that_change_how_the_launcher_starts_are_never_passed() {
     }
 }
 
-fn frames(input: &[u8]) -> Vec<Value> {
-    let (send, receive) = sync_channel(16);
+/// How many messages the reader takes of `input`, and why it stops.
+fn frames(input: &[u8]) -> (usize, &'static str) {
     let (back, _written) = sync_channel(16);
-    read(Cursor::new(input.to_vec()), &send, &back);
-    drop(send);
-    let messages = receive.into_iter().map(|message| match message {
-        In::Message(value) => value,
-        In::Broken(why) | In::Lost(_, why) => panic!("broken: {why}"),
-    });
-    messages.collect()
+    let mut messages = vec![];
+    let input = Cursor::new(input.to_vec());
+    let why = read(input, &mut |message| messages.push(message), &back);
+    (messages.len(), why)
 }
 
 #[test]
 fn the_reader_takes_whole_json_rpc_lines_and_stops_at_the_first_bad_one() {
+    let closed = "MCP server closed stdout";
+    let odd = "MCP server wrote on its stdout what is no MCP message";
     let two = b"{\"jsonrpc\":\"2.0\",\"id\":1}\n{\"jsonrpc\":\"2.0\",\"id\":2}\n";
-    assert_eq!(frames(two).len(), 2);
+    assert_eq!(frames(two), (2, closed));
     let unfinished = b"{\"jsonrpc\":\"2.0\",\"id\":1}\n{\"jsonrpc\":\"2.0\",\"id\":2}";
-    assert_eq!(frames(unfinished).len(), 1);
+    assert_eq!(frames(unfinished), (1, closed));
     let old = b"{\"jsonrpc\":\"1.0\",\"id\":1}\n{\"jsonrpc\":\"2.0\",\"id\":2}\n";
-    assert!(frames(old).is_empty());
+    assert_eq!(frames(old), (0, odd));
     let garbage = b"{\"jsonrpc\":\"2.0\",\"id\":1}\nnot json\n{\"jsonrpc\":\"2.0\",\"id\":3}\n";
-    assert_eq!(frames(garbage).len(), 1);
+    assert_eq!(frames(garbage), (1, odd));
     let mut huge = b"{\"jsonrpc\":\"2.0\",\"pad\":\"".to_vec();
     huge.extend(std::iter::repeat_n(b'a', MAX_FRAME));
     huge.extend(b"\"}\n");
-    assert!(frames(&huge).is_empty());
+    let long = "MCP server sent more than 8 MB at once";
+    assert_eq!(frames(&huge), (0, long));
 }
 
 #[test]
@@ -175,15 +176,39 @@ fn a_server_that_never_answers_is_given_up_at_the_deadline_and_initialize_never_
 }
 
 #[test]
-fn a_server_that_exits_or_writes_garbage_is_said_to_have_closed() {
-    for mode in ["exit", "garbage"] {
+fn a_server_that_exits_or_writes_garbage_is_told_by_what_it_did() {
+    for (mode, why) in [
+        ("exit", "MCP server closed stdout"),
+        (
+            "garbage",
+            "MCP server wrote on its stdout what is no MCP message",
+        ),
+    ] {
         let dir = Scratch::new();
-        assert_eq!(
-            start(&dir, mode, SOON).err(),
-            Some(Failure::Broken("MCP server closed stdout")),
-            "{mode}"
-        );
+        let error = start(&dir, mode, SOON).err();
+        assert_eq!(error, Some(Failure::Broken(why)), "{mode}");
     }
+}
+
+#[test]
+fn a_server_that_answers_one_at_a_time_is_not_late_while_it_goes_on_answering() {
+    let dir = Scratch::new();
+    let peer = start(&dir, "steady", SOON).unwrap();
+    // Eight at once, 100 ms each: the last is answered long after the 400 ms one has.
+    let answered = Mutex::new(vec![]);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            let thread = std::thread::Builder::new().name("call".into());
+            let slow = || {
+                let deadline = Instant::now() + Duration::from_millis(400);
+                let answer = peer.request(call(), deadline, &never);
+                answered.lock().unwrap().push(answer);
+            };
+            thread.spawn_scoped(scope, slow).unwrap();
+        }
+    });
+    let answered = answered.into_inner().unwrap();
+    assert!(answered.iter().all(Result::is_ok), "{answered:?}");
 }
 
 #[test]
@@ -199,7 +224,7 @@ fn an_unknown_protocol_version_is_refused() {
 #[test]
 fn a_stop_before_the_request_is_sent_sends_nothing() {
     let dir = Scratch::new();
-    let mut peer = start(&dir, "slow", SOON).unwrap();
+    let peer = start(&dir, "slow", SOON).unwrap();
     let stopped = || true;
     let error = peer.request(call(), Instant::now() + SOON, &stopped);
     assert_eq!(error, Err(Failure::Abandoned(STOPPED)));
@@ -215,7 +240,7 @@ fn a_stop_before_the_request_is_sent_sends_nothing() {
 fn a_stop_cancels_the_request_at_once_and_tells_the_server() {
     let (error, log) = within(Duration::from_secs(5), || {
         let dir = Scratch::new();
-        let mut peer = start(&dir, "slow", SOON).unwrap();
+        let peer = start(&dir, "slow", SOON).unwrap();
         // The person stops once the server has the call.
         let stopped = || file(&dir, "log").contains("tools/call");
         let error = peer.request(call(), Instant::now() + SOON, &stopped);
@@ -256,11 +281,17 @@ fn the_servers_ping_between_calls_is_answered_after_any_number_of_notifications(
 fn a_server_that_reads_nothing_more_is_sent_sigterm_at_once() {
     let dir = Scratch::new();
     let peer = start(&dir, "nolisten", SOON).unwrap();
-    let big = json!({"pad":"a".repeat(60_000)});
+    let pad = json!({"pad":"a".repeat(60_000)});
+    // Each call goes out and is given up at once.
+    let asked = AtomicBool::new(true);
+    let stopped = || !asked.fetch_xor(true, Ordering::Relaxed);
+    let big = || Ask::CallTool {
+        name: "t".into(),
+        arguments: pad.as_object().unwrap().clone(),
+    };
     // Its input pipe fills, then the writer's queue: the end of its input could never reach it.
     let mut written = 0;
-    let mut peer = peer;
-    while (peer.notify(frame(&big).unwrap(), Instant::now() + SOON)).is_ok() {
+    while peer.request(big(), Instant::now() + SOON, &stopped) == Err(Failure::Abandoned(STOPPED)) {
         written += 1;
         assert!(written < 1000, "the queue never filled");
     }
@@ -273,7 +304,7 @@ fn a_server_that_reads_nothing_more_is_sent_sigterm_at_once() {
 #[test]
 fn an_answer_with_both_a_result_and_an_error_breaks_the_peer() {
     let dir = Scratch::new();
-    let mut peer = start(&dir, "both", SOON).unwrap();
+    let peer = start(&dir, "both", SOON).unwrap();
     let call = peer.request(call(), Instant::now() + SOON, &never);
     assert!(matches!(call, Err(Failure::Broken(_))), "{call:?}");
 }
@@ -290,7 +321,7 @@ fn a_server_that_closes_its_output_first_is_waited_for_until_it_exits() {
 #[test]
 fn a_late_request_is_cancelled_and_the_server_kept_while_it_answers_a_ping() {
     let dir = Scratch::new();
-    let mut peer = start(&dir, "tardy", SOON).unwrap();
+    let peer = start(&dir, "tardy", SOON).unwrap();
     let soon = Instant::now() + Duration::from_millis(200);
     let late = peer.request(call(), soon, &never);
     assert_eq!(late, Err(Failure::Abandoned(LATE)));
@@ -313,7 +344,7 @@ fn a_late_request_is_cancelled_and_the_server_kept_while_it_answers_a_ping() {
 fn a_late_request_to_a_server_that_answers_no_ping_breaks_it() {
     let error = within(Duration::from_secs(5) + PING, || {
         let dir = Scratch::new();
-        let mut peer = start(&dir, "stuck", SOON).unwrap();
+        let peer = start(&dir, "stuck", SOON).unwrap();
         let soon = Instant::now() + Duration::from_millis(200);
         peer.request(call(), soon, &never)
     });
@@ -353,7 +384,7 @@ fn a_server_that_ignores_both_is_killed_after_its_grace() {
 #[test]
 fn the_servers_own_requests_get_ping_answered_and_others_refused() {
     let dir = Scratch::new();
-    let mut peer = start(&dir, "ping", SOON).unwrap();
+    let peer = start(&dir, "ping", SOON).unwrap();
     assert!(peer.tools);
     let result = peer.request(call(), Instant::now() + SOON, &never);
     assert_eq!(result.unwrap()["content"][0]["text"], "answered");
@@ -362,21 +393,22 @@ fn the_servers_own_requests_get_ping_answered_and_others_refused() {
 #[test]
 fn an_error_answer_is_the_servers_and_an_oversized_frame_breaks_the_peer() {
     let dir = Scratch::new();
-    let mut peer = start(&dir, "error", SOON).unwrap();
+    let peer = start(&dir, "error", SOON).unwrap();
     let rejected = peer.request(call(), Instant::now() + SOON, &never);
     let error =
         json!({"code":-32000,"message":"boom: s3cr3t-value","data":{"detail":"s3cr3t-value"}});
     assert_eq!(rejected, Err(Failure::Rejected(error)));
     let dir = Scratch::new();
-    let mut peer = start(&dir, "huge", SOON).unwrap();
+    let peer = start(&dir, "huge", SOON).unwrap();
     let listed = peer.request(list(), Instant::now() + SOON, &never);
-    assert_eq!(listed, Err(Failure::Broken("MCP server closed stdout")));
+    let long = "MCP server sent more than 8 MB at once";
+    assert_eq!(listed, Err(Failure::Broken(long)));
 }
 
 #[test]
 fn a_request_larger_than_a_frame_is_not_sent() {
     let dir = Scratch::new();
-    let mut peer = start(&dir, "normal", SOON).unwrap();
+    let peer = start(&dir, "normal", SOON).unwrap();
     let mut arguments = serde_json::Map::new();
     arguments.insert("text".into(), json!("a".repeat(MAX_FRAME)));
     let big = Ask::CallTool {
@@ -401,7 +433,7 @@ fn a_start_stopped_or_late_before_the_launch_launches_nothing() {
 fn a_server_that_reads_none_of_its_answers_breaks_the_connection() {
     let error = within(Duration::from_secs(5), || {
         let dir = Scratch::new();
-        let mut peer = start(&dir, "flood", SOON).unwrap();
+        let peer = start(&dir, "flood", SOON).unwrap();
         peer.request(list(), Instant::now() + SOON, &never)
     });
     let unread = Failure::Broken("MCP server is not reading its answers");

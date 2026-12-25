@@ -58,6 +58,12 @@ pub enum Verdict {
 
 pub trait Gate: Send + Sync {
     fn check(&self, effect: Effect) -> Verdict;
+
+    /// The answer to `effect` that takes no person: nothing where one would be asked. What a tool
+    /// does before it is asked to goes by it, so that never brings up a question.
+    fn settled(&self, _effect: Effect) -> Option<Verdict> {
+        None
+    }
 }
 
 /// A gate that allows everything, for tests. The app answers its own gate in every mode, `--yes`
@@ -67,5 +73,9 @@ pub struct Open;
 impl Gate for Open {
     fn check(&self, _: Effect) -> Verdict {
         Verdict::Allow
+    }
+
+    fn settled(&self, _: Effect) -> Option<Verdict> {
+        Some(Verdict::Allow)
     }
 }

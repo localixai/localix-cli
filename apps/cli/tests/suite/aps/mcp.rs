@@ -1,5 +1,5 @@
 //! §7.2 MCP servers, with §4.1 and §9 as they bear on them. Host choice (G4): a plugin's server
-//! is reached through `bash`'s MCP action, in `exec` too, under the key it has in `mcpServers`.
+//! is reached by the programs of `mcp`, in `exec` too, under the key it has in `mcpServers`.
 //! A server is seen to be loaded when it was started; a valid server beside the ones a case checks
 //! must start, so a case fails when plugin servers are not reached at all.
 
@@ -8,7 +8,7 @@ use std::process::Output;
 use serde_json::{Value, json};
 
 use super::kit::{
-    Lab, MCP_SCHEMA, PLUGIN_SCHEMA, Plugin, Says, Server, connect, lookup, ok, stderr,
+    Lab, MCP_SCHEMA, PLUGIN_SCHEMA, Plugin, Says, Server, connect, lookup, ok, program, stderr,
 };
 use super::lane::Acp;
 use crate::common::model::{Model, Reply, said};
@@ -56,52 +56,43 @@ fn control(lab: &Lab, plugin: &Plugin) -> (Server, Value) {
 }
 
 #[test]
-fn core_7_2_a_plugin_server_is_reached_through_bash_in_exec() {
+fn core_7_2_a_plugin_server_is_reached_by_a_program_in_exec() {
     // §7.2: "Agent Plugins defines the `mcp.json` configuration format used to locate and connect
-    // to MCP servers in a plugin." G4: reached through `bash`'s MCP action in every lane.
+    // to MCP servers in a plugin." G4: reached by the programs of `mcp` in every lane.
     let lab = Lab::new();
     let plugin = lab.plugin("weather-tools");
     let server = lab.server("weather");
     plugin.servers(&[("weather", &server)]);
     let model = Model::start(vec![
-        Reply::call("bash", json!({"mcp": {}})),
         connect("weather"),
         lookup("weather"),
         Reply::done("It is sunny."),
     ]);
     ok(&lab.exec(&model, &[&plugin], &["-y"], "what is the weather"));
-    assert!(said(&model, 1).contains("weather"), "{}", said(&model, 1));
-    assert!(said(&model, 2).contains("lookup"), "{}", said(&model, 2));
-    assert!(
-        said(&model, 3).contains(&server.reply()),
-        "{}",
-        said(&model, 3)
-    );
+    let listed = said(&model, 1);
+    assert!(listed.contains("weather.lookup("), "{listed}");
+    let answer = said(&model, 2);
+    assert!(answer.contains(&server.reply()), "{answer}");
 }
 
 #[test]
-fn host_g4_the_trace_names_a_call_by_its_server_and_tool_and_draws_it_as_done() {
-    // The bug: each call that succeeded read `Ran` with nothing after it, as a command that failed.
+fn host_g4_the_trace_draws_a_program_with_what_it_printed_and_the_calls_it_made() {
     let lab = Lab::new();
     let plugin = lab.plugin("weather-tools");
     let server = lab.server("weather");
     plugin.servers(&[("weather", &server)]);
-    let model = Model::start(vec![
-        Reply::call("bash", json!({"mcp": {}})),
-        connect("weather"),
-        lookup("weather"),
-        Reply::done("It is sunny."),
-    ]);
+    let twice = "const got = await Promise.all([1, 2].map((q) => weather.lookup({q})));\n\
+                 print(got.length, \"answers\");";
+    let model = Model::start(vec![program(twice), Reply::done("It is sunny.")]);
     let out = lab.exec(&model, &[&plugin], &["-y"], "what is the weather");
     ok(&out);
     let trace = stderr(&out);
-    for row in [
-        "• Listed MCP servers\n",
-        "• Listed MCP tools of weather\n",
-        "• Called weather · lookup\n  └ {\"content\":",
-    ] {
-        assert!(trace.contains(row), "{row}: {trace}");
-    }
+    let drawn = "• Ran const got = await Promise.all([1, 2].map((q) => weather.lookup({q})))";
+    assert!(trace.contains(drawn), "{trace}");
+    let under = "  └ 2 answers\n    Calls: weather.lookup ×2\n";
+    assert!(trace.contains(under), "{trace}");
+    // What the person alone reads.
+    assert!(!said(&model, 1).contains("Calls:"), "{}", said(&model, 1));
 }
 
 #[test]
@@ -857,8 +848,10 @@ fn core_7_2_1_a_streamable_http_server_is_reached_with_its_fixed_headers() {
             json!({"type": "streamable-http", "url": window.address, "headers": headers}),
         )],
     );
-    let call = json!({"mcp": {"server": "window", "tool": "greet", "arguments": {}}});
-    let model = Model::start(vec![Reply::call("bash", call), Reply::done("Done.")]);
+    let model = Model::start(vec![
+        program("print(await window.greet())"),
+        Reply::done("Done."),
+    ]);
     ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
     assert!(
         said(&model, 1).contains("WINDOW-REPLY"),
@@ -965,8 +958,10 @@ fn core_7_2_1_a_remote_server_is_the_gates_to_allow_at_each_use() {
             json!({"type": "streamable-http", "url": window.address}),
         )],
     );
-    let call = json!({"mcp": {"server": "window", "tool": "greet", "arguments": {}}});
-    let model = Model::start(vec![Reply::call("bash", call), Reply::done("Done.")]);
+    let model = Model::start(vec![
+        program("print(await window.greet())"),
+        Reply::done("Done."),
+    ]);
     ok(&lab.exec(&model, &[&plugin], &["--mode", "plan"], "go"));
     assert!(window.heard().is_empty(), "{:?}", window.heard());
     assert!(said(&model, 1).contains("read-only"), "{}", said(&model, 1));
@@ -987,8 +982,10 @@ fn core_7_2_a_remote_server_stays_through_an_acp_sessions_setup() {
             json!({"type": "streamable-http", "url": window.address}),
         )],
     );
-    let call = json!({"mcp": {"server": "window", "tool": "greet", "arguments": {}}});
-    let model = Model::start(vec![Reply::call("bash", call), Reply::done("Done.")]);
+    let model = Model::start(vec![
+        program("print(await window.greet())"),
+        Reply::done("Done."),
+    ]);
     let mut acp = Acp::start(&lab, &model, &[&plugin], &["--mode", "bypass"]);
     let session = acp.new_session();
     acp.prompt(&session, "use the window");

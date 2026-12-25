@@ -68,7 +68,7 @@ pub(super) fn ended(call: &Call, label: &Label, outcome: Outcome, cancelled: boo
 
 fn kind(tool: &str) -> &'static str {
     match tool {
-        "bash" => "execute",
+        "bash" | "mcp" => "execute",
         "apply_patch" => "edit",
         _ => "other",
     }

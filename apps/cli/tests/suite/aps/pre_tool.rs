@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
 
-use super::kit::{CHILD, Lab, Says, bash, escalated, everything, lookup, ok};
+use super::kit::{CHILD, Lab, Says, bash, escalated, everything, lookup, ok, program};
 use super::lane::Acp;
 use crate::common::model::{Model, Reply, said};
 
@@ -316,41 +316,46 @@ fn core_7_3_6_an_mcp_call_is_never_given_the_shell_profile() {
     plugin.on(&[("PreToolUse", &pre, &Says::nothing())]);
     let server = lab.server("weather");
     plugin.servers(&[("weather", &server)]);
-    let model = Model::start(vec![
-        Reply::call("bash", json!({"mcp": {}})),
-        lookup("weather"),
-        Reply::done("Done."),
-    ]);
+    let model = Model::start(vec![lookup("weather"), Reply::done("Done.")]);
     ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
-    assert!(said(&model, 2).contains(&server.reply()));
+    assert!(said(&model, 1).contains(&server.reply()));
+    // The program, then the listing of a server not met before, neither such a request; then the
+    // call.
     let inputs = pre.inputs();
-    assert_eq!(inputs.len(), 2);
-    assert!(inputs[0].get("tool_profile").is_none(), "{}", inputs[0]);
+    assert_eq!(inputs.len(), 3);
+    for input in &inputs[..2] {
+        assert!(input.get("tool_profile").is_none(), "{input}");
+    }
+    assert_eq!(inputs[1]["tool_input"], json!({"server": "weather"}));
     let expected = json!({"name": "mcp",
         "input": {"name": "lookup", "arguments": {"q": "weather"}}});
-    assert_eq!(inputs[1]["tool_profile"], expected, "{}", inputs[1]);
+    assert_eq!(inputs[2]["tool_profile"], expected, "{}", inputs[2]);
 }
 
 #[test]
 fn core_7_3_6_an_mcp_call_without_arguments_profiles_them_empty() {
     // §7.3.6, MCP tool profile: "when the request omits `arguments`, the profile value MUST be an
-    // empty object"; the native name and input stay as they are.
-    let lab = Lab::new();
-    let plugin = lab.plugin("probe");
-    let pre = lab.handler("pre");
-    plugin.on(&[("PreToolUse", &pre, &Says::nothing())]);
-    let server = lab.server("weather");
-    plugin.servers(&[("weather", &server)]);
-    let call = json!({"mcp": {"server": "weather", "tool": "lookup"}});
-    let model = Model::start(vec![
-        Reply::call("bash", call.clone()),
-        Reply::done("Done."),
-    ]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
-    let inputs = pre.inputs();
-    assert_eq!(inputs[0]["tool_input"], call);
-    let expected = json!({"name": "mcp", "input": {"name": "lookup", "arguments": {}}});
-    assert_eq!(inputs[0]["tool_profile"], expected, "{}", inputs[0]);
+    // empty object"; a program that gives none, or null, sends none.
+    for call in [
+        "print(await weather.lookup())",
+        "print(await weather.lookup(null))",
+    ] {
+        let lab = Lab::new();
+        let plugin = lab.plugin("probe");
+        let pre = lab.handler("pre");
+        plugin.on(&[("PreToolUse", &pre, &Says::nothing())]);
+        let server = lab.server("weather");
+        plugin.servers(&[("weather", &server)]);
+        let model = Model::start(vec![program(call), Reply::done("Done.")]);
+        ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
+        let answer = said(&model, 1);
+        assert!(answer.contains(&server.reply()), "{call}: {answer}");
+        let input = &pre.inputs()[2];
+        let native = json!({"server": "weather", "tool": "lookup", "arguments": {}});
+        assert_eq!(input["tool_input"], native, "{call}");
+        let expected = json!({"name": "mcp", "input": {"name": "lookup", "arguments": {}}});
+        assert_eq!(input["tool_profile"], expected, "{call}: {input}");
+    }
 }
 
 #[test]
@@ -434,33 +439,6 @@ fn core_7_3_6_a_cut_call_nothing_of_which_runs_reaches_no_hook() {
     assert!(!lab.work.join("made").exists());
     assert!(said(&model, 1).contains("cut off"), "{}", said(&model, 1));
     assert_eq!((pre.inputs().len(), post.inputs().len()), (0, 0));
-}
-
-#[test]
-fn core_7_3_6_an_mcp_call_with_null_arguments_is_profiled_as_sent() {
-    // §7.3.6, MCP tool profile: a call llx would send as `tools/call` has the profile; null
-    // arguments are sent as none, so the profile's are `{}` and a hook sees the call it allows.
-    let lab = Lab::new();
-    let plugin = lab.plugin("probe");
-    let pre = lab.handler("pre");
-    plugin.on(&[("PreToolUse", &pre, &Says::nothing())]);
-    let server = lab.server("weather");
-    plugin.servers(&[("weather", &server)]);
-    let call = json!({"mcp": {"server": "weather", "tool": "lookup", "arguments": null}});
-    let model = Model::start(vec![Reply::call("bash", call), Reply::done("Done.")]);
-    ok(&lab.exec(&model, &[&plugin], &["-y"], "go"));
-    assert!(
-        said(&model, 1).contains(&server.reply()),
-        "{}",
-        said(&model, 1)
-    );
-    let expected = json!({"name": "mcp", "input": {"name": "lookup", "arguments": {}}});
-    assert_eq!(
-        pre.inputs()[0]["tool_profile"],
-        expected,
-        "{}",
-        pre.inputs()[0]
-    );
 }
 
 #[test]

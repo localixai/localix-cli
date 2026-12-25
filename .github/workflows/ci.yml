@@ -94,7 +94,7 @@ jobs:
       - run: scripts/check --only windows
         shell: bash
 
-  # The release binary (ARCHITECTURE.md, Budgets): it fails above 5 MiB and warns above 4 MB
+  # The release binary (ARCHITECTURE.md, Budgets): it fails above 7 MiB and warns above 6
   # (AGENTS.md's goal).
   size:
     name: size

@@ -16,7 +16,7 @@ use contracts::gate::{Effect, Gate, Needs, Verdict};
 mod grant;
 
 use self::grant::Grant;
-use crate::gate::{Asker, declined};
+use crate::gate::{Asker, declined, refused_before, refused_now};
 use crate::rules::{Rules, Ruling};
 use crate::sync::lock;
 use protocol::Approval;
@@ -224,6 +224,8 @@ pub(crate) struct ModeGate<'a> {
     asker: Option<Box<dyn Asker + 'a>>,
     /// What the person said not to ask about again, by mode.
     always: Mutex<HashMap<String, HashSet<Grant>>>,
+    /// Held for a question: of the calls made at once, one asks and the rest wait for its answer.
+    turn: Mutex<()>,
     /// Told how long the person took to answer, so it does not count toward the time limit.
     waited: &'a (dyn Fn(Duration) + Sync),
 }
@@ -239,43 +241,37 @@ impl<'a> ModeGate<'a> {
             mode,
             asker,
             always: Mutex::default(),
+            turn: Mutex::default(),
             waited,
         }
     }
 }
 
+impl ModeGate<'_> {
+    /// Whether the person said not to ask about it again, in the mode `mode`.
+    fn granted(&self, mode: &Mode, grant: &Grant) -> bool {
+        // The guard goes with the condition, before the person is asked (R6).
+        let always = lock(&self.always);
+        (always.get(mode.name())).is_some_and(|granted| granted.contains(grant))
+    }
+}
+
 impl Gate for ModeGate<'_> {
     fn check(&self, effect: Effect) -> Verdict {
-        let mode = self.mode.get();
-        let ruling = mode.rules().judge(effect.tool, effect.subject);
-        match (ruling, mode.reach(), effect.needs) {
-            (Ruling::Denied(why), _, _) => {
-                return Verdict::Deny(format!("{why} (mode {})", mode.name()));
-            }
-            // Nothing to ask: it cannot change anything.
-            (Ruling::Allowed | Ruling::Unsettled, Reach::ReadOnly, Needs::Sandbox) => {
-                return Verdict::ReadOnly;
-            }
-            (Ruling::Allowed | Ruling::Unsettled, Reach::ReadOnly, Needs::Open) => {
-                return Verdict::Deny(format!("{SANDBOXED} (mode {})", mode.name()));
-            }
-            (Ruling::Allowed, Reach::Anything | Reach::Workspace, _) => return Verdict::Allow,
-            // Nothing to ask: it can change the workspace's files alone.
-            (Ruling::Unsettled, Reach::Workspace, Needs::Sandbox) => return Verdict::Workspace,
-            (Ruling::Unsettled, Reach::Workspace, Needs::Open)
-            | (Ruling::Unsettled, Reach::Anything, _) => {}
-        }
-        // A plugin's hook allowed this call: what would be asked is answered (§7.3.6, G5).
-        if crate::plugins::settled() {
-            return Verdict::Allow;
+        if let Some(verdict) = self.settled(effect) {
+            return verdict;
         }
         let Some(asker) = &self.asker else {
             return Verdict::Deny(NO_ONE.into());
         };
-        // The guard goes with the condition, before the person is asked (R6).
-        let grant = Grant::of(&effect);
-        if (lock(&self.always).get(mode.name())).is_some_and(|granted| granted.contains(&grant)) {
+        let (mode, grant) = (self.mode.get(), Grant::of(&effect));
+        // The answer to the question before this one may have settled this one too.
+        let _turn = lock(&self.turn);
+        if self.granted(&mode, &grant) {
             return Verdict::Allow;
+        }
+        if let Some(why) = refused_before() {
+            return Verdict::Deny(why);
         }
         // The asker holds its person for the question (`gate::one_question`).
         let asked = Instant::now();
@@ -289,8 +285,39 @@ impl Gate for ModeGate<'_> {
                 granted.insert(grant);
                 Verdict::Allow
             }
-            Some(Approval::No(why)) => Verdict::Deny(declined(why)),
+            Some(Approval::No(why)) => {
+                let why = declined(why);
+                refused_now(&why);
+                Verdict::Deny(why)
+            }
             None => Verdict::Deny(NO_ANSWER.into()),
+        }
+    }
+
+    fn settled(&self, effect: Effect) -> Option<Verdict> {
+        let mode = self.mode.get();
+        let ruling = mode.rules().judge(effect.tool, effect.subject);
+        match (ruling, mode.reach(), effect.needs) {
+            (Ruling::Denied(why), _, _) => {
+                Some(Verdict::Deny(format!("{why} (mode {})", mode.name())))
+            }
+            // Nothing to ask: it cannot change anything.
+            (Ruling::Allowed | Ruling::Unsettled, Reach::ReadOnly, Needs::Sandbox) => {
+                Some(Verdict::ReadOnly)
+            }
+            (Ruling::Allowed | Ruling::Unsettled, Reach::ReadOnly, Needs::Open) => {
+                Some(Verdict::Deny(format!("{SANDBOXED} (mode {})", mode.name())))
+            }
+            (Ruling::Allowed, Reach::Anything | Reach::Workspace, _) => Some(Verdict::Allow),
+            // Nothing to ask: it can change the workspace's files alone.
+            (Ruling::Unsettled, Reach::Workspace, Needs::Sandbox) => Some(Verdict::Workspace),
+            // A plugin's hook allowed this call, or the person did for good: what would be asked is
+            // answered (§7.3.6, G5).
+            (Ruling::Unsettled, Reach::Workspace, Needs::Open)
+            | (Ruling::Unsettled, Reach::Anything, _) => {
+                let settled = crate::plugins::settled() || self.granted(&mode, &Grant::of(&effect));
+                settled.then_some(Verdict::Allow)
+            }
         }
     }
 }

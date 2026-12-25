@@ -5,10 +5,10 @@
 # runs (.github/workflows/ci.yml calls `scripts/check --only ...`): change them here, once.
 
 SKIPPED=99
-# The release binary's hard cap (5 MiB, ARCHITECTURE.md's Budgets), and the goal above which it
-# warns (4 MB, AGENTS.md).
-SIZE_LIMIT=5242880
-SIZE_GOAL=4000000
+# The release binary's hard cap (7 MiB, ARCHITECTURE.md's Budgets), and the goal above which it
+# warns (6 MiB, AGENTS.md).
+SIZE_LIMIT=7340032
+SIZE_GOAL=6291456
 
 run_check() {
   run_scope=$2
@@ -24,7 +24,7 @@ describe() {
     test) echo "cargo test" ;;
     windows) echo "on Windows: clippy, and the tests that run there; elsewhere clippy for it (skipped without the target)" ;;
     coverage) echo "scripts/coverage.sh: line coverage, at least 90% (needs cargo-llvm-cov)" ;;
-    size) echo "the release build: llx fails above 5 MiB, warns above 4 MB" ;;
+    size) echo "the release build: llx fails above 7 MiB, warns above 6" ;;
     mcp) echo "scripts/checks/mcp.sh: the MCP client against the official conformance suite (skipped without node_modules)" ;;
     site) echo "npm run build in site/: types, build, prerender (skipped without node_modules)" ;;
     action) echo "action/test.sh: the GitHub Action's script on a stub llx" ;;
@@ -78,6 +78,9 @@ check_windows() {
         echo "the Rust target is absent: run \`rustup target add $windows_target\` to check what Windows builds"
         return "$SKIPPED"
       fi
+      # The engine's C code is no lint's to read, and only Windows has what compiles it.
+      export CC_x86_64_pc_windows_msvc="$PWD/scripts/checks/no-cc"
+      export AR_x86_64_pc_windows_msvc="$PWD/scripts/checks/no-cc"
       unused_dependencies --target "$windows_target" &&
         cargo check --locked --workspace --tests --target "$windows_target"
       ;;
@@ -99,14 +102,14 @@ check_size() {
   size_bytes=$(wc -c <"$size_bin" | tr -d ' ')
   note "release llx on $(tool_platform): $size_bytes B (fails above $SIZE_LIMIT, warns above $SIZE_GOAL)"
   if [ "$size_bytes" -gt "$SIZE_LIMIT" ]; then
-    echo "the release binary is $size_bytes B, over its cap of $SIZE_LIMIT B (5 MiB):"
+    echo "the release binary is $size_bytes B, over its cap of $SIZE_LIMIT B (7 MiB):"
     echo "a dependency has to earn its size (AGENTS.md)"
     return 1
   fi
   if [ "$size_bytes" -gt "$SIZE_GOAL" ]; then
-    note "warning: the release binary is $size_bytes B, past the $SIZE_GOAL B (4 MB) goal"
+    note "warning: the release binary is $size_bytes B, past the $SIZE_GOAL B (6 MiB) goal"
     if [ -n "${GITHUB_ACTIONS:-}" ]; then
-      echo "::warning title=binary size::the release binary is $size_bytes B, past the $SIZE_GOAL B (4 MB) goal"
+      echo "::warning title=binary size::the release binary is $size_bytes B, past the $SIZE_GOAL B (6 MiB) goal"
     fi
   fi
 }
@@ -149,7 +152,7 @@ check_secrets() {
 # Every shell script of the repository, tracked or new.
 shell_files() {
   git ls-files --cached --others --exclude-standard -- \
-    '*.sh' scripts/check scripts/setup scripts/ci-docker 'scripts/hooks/*' |
+    '*.sh' scripts/check scripts/setup scripts/ci-docker scripts/checks/no-cc 'scripts/hooks/*' |
     while IFS= read -r shell_file; do
       if [ -f "$shell_file" ]; then printf '%s\n' "$shell_file"; fi
     done

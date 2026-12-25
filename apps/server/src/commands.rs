@@ -25,6 +25,10 @@ use run::{Front, Kind};
 /// The process's command line parsed and its command run, a session shown at this terminal
 /// through `front`, the binary's side; the process's exit code.
 pub fn main(front: &'static dyn Front) -> i32 {
+    // llx started by llx, to run the model's programs (B12): it reads and keeps nothing.
+    if std::env::args_os().nth(1).as_deref() == Some(tools::mcp::ENGINE.as_ref()) {
+        return tools::mcp::engine();
+    }
     if let Some(config) = provider_kit::store::dir(compose::APP) {
         // On Windows a file is as private as the folder it is in: the keys' own is made the
         // person's alone before anything is kept there.

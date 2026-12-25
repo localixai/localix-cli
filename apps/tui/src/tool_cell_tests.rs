@@ -388,19 +388,43 @@ fn a_new_file_says_so_under_its_name() {
 }
 
 #[test]
-fn a_bash_call_that_ran_no_command_is_done_and_shows_its_reports_first_row() {
-    // The bug: a tool of an MCP server's, called through `bash`, answers with its data and no
-    // `Exit code`, and was drawn as a command that failed, the data in red.
-    let answer = done(r#"{"content":[{"type":"text","text":"sunny"}]}"#);
-    let label = said("Calling", "Called", "weather · lookup");
-    let lines = lines("bash", &label, &State::Done(&answer), 80, Fold::Folded);
-    insta::assert_snapshot!(lines.iter().map(style::plain).collect::<Vec<_>>().join("\n"), @r#"
-    • Called weather · lookup
-      └ {"content":[{"type":"text","text":"sunny"}]}
-    "#);
-    assert_eq!(lines[0].spans[0].style, style::done());
-    assert_eq!(lines[1].spans[1].style, style::dim());
-    assert_eq!(chain("bash", &label, &answer).as_deref(), Some("Called"));
+fn a_program_shows_what_it_printed_and_the_calls_it_made() {
+    let label = said("Running", "Ran", "print(await weather.lookup({q: 1}))");
+    let printed: Vec<String> = (1..=9)
+        .map(|day| format!("day {day}   {}°   ", 20 + day))
+        .collect();
+    let printed = printed.join("\n");
+    let answer = done_shown(&printed, &format!("{printed}\nCalls: weather.lookup ×9"));
+    let folded = shown("mcp", label.clone(), State::Done(&answer), 80);
+    insta::assert_snapshot!(folded, @r"
+    • Ran print(await weather.lookup({q: 1}))
+      └ day 1   21°
+        day 2   22°
+        … +5 lines (ctrl+o to open)
+        day 8   28°
+        day 9   29°
+        Calls: weather.lookup ×9
+    ");
+    // One that failed says why first, a row a line.
+    let failed = Outcome::Failed {
+        why: "The program failed: TypeError: x\n    at <eval> (program:2:7)\n\nIt had printed:\nday 1".into(),
+        declined: false,
+    };
+    insta::assert_snapshot!(shown("mcp", label.clone(), State::Done(&failed), 80), @r"
+    • Ran print(await weather.lookup({q: 1}))
+      └ The program failed: TypeError: x
+            at <eval> (program:2:7)
+        It had printed:
+        day 1
+    ");
+    // Opened, a row too wide keeps its columns: it is broken where the screen ends.
+    let table = done_shown("", "sunny   day   and   night   and");
+    let opened = lines("mcp", &label, &State::Done(&table), 24, Fold::Open);
+    let opened: Vec<String> = opened.iter().map(style::plain).collect();
+    assert_eq!(
+        opened[opened.len() - 2..],
+        ["  └ sunny   day   and   ", "    night   and"]
+    );
 }
 
 #[test]

@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  单个 Rust 二进制文件，约 5 MB，没有后台守护进程。启动 9.5 毫秒即可输入，空闲时占用 23 MB 内存（0.12.0 实测）。<br>
+  单个 Rust 二进制文件，5 到 6 MB，没有后台守护进程。启动 9.5 毫秒即可输入，空闲时占用 23 MB 内存（0.12.0 实测）。<br>
   模型由你选择：DeepSeek、OpenRouter、ChatGPT 账号登录，或本机的 Ollama、LM Studio。
 </p>
 
@@ -65,6 +65,23 @@ llx exec --provider deepseek -m deepseek-flash "找出 src/ 中没有测试的�
 
 使用本机模型时不需要密钥：llx 会找到正在运行的 Ollama、LM Studio 和 `llama-server`。
 
+## 同一模型，同样的任务
+
+六个智能体用 DeepSeek V4.1 Flash（12 月 14 日版）完成三项任务，服务商为 DeepSeek 官方，推理强度为 low。单次运行时间的中位数，2026-12-25：
+
+| 智能体 | 74 次 MCP 服务器调用 | 修复九个错误 | 编写六个模块 | 三项费用 |
+| :-- | --: | --: | --: | --: |
+| **llx** | **6.7 s** | **24 s** | **47 s** | **2.0¢** |
+| OpenCode 2.6.7 | 10 s · 1.5× | 33 s · 1.4× | 48 s · 1.0× | 2.8¢ · 1.4× |
+| Claude Code 2.1.358 | 23 s · 3.4× | 39 s · 1.6× | 45 s · 1.0× | 3.3¢ · 1.6× |
+| pi 1.11.0 | 30 s · 4.4× | 29 s · 1.2× | 51 s · 1.1× | 2.3¢ · 1.1× |
+| Copilot CLI 1.0.129 | 24 s · 3.6× | 64 s · 2.7× | 55 s · 1.2× | 3.9¢ · 1.9× |
+| Codex CLI 0.180.0 | 20 s · 3.0× | 48 s · 2.0× | 122 s · 2.6× | 4.7¢ · 2.3× |
+
+所有运行都成功完成。编写六个模块时，Claude Code、llx 和 OpenCode 不相上下。修复错误时，llx 用了 7 步，其他智能体用了 11 到 20 步。
+
+<sub>每个智能体都使用全新目录和自带的默认设置。MCP 服务器每次调用需要 200 毫秒。运行次数、方法和全部原始数据见 [benchmark/compare](benchmark/compare/2026-12-25.json) 和 [benchmark](benchmark/README.md#popular-agents-one-model)。</sub>
+
 ## 实测数据
 
 Apple M5（macOS 26），启动十次取中位数，2026-12-21，llx 0.12.0，不调用模型。Linux 尚未测量。
@@ -85,7 +102,7 @@ Apple M5（macOS 26），启动十次取中位数，2026-12-21，llx 0.12.0，�
 
 ## 它如何工作
 
-llx 让模型循环使用五个工具：`bash`、`apply_patch`、`ask`、`agents` 和 `jobs`。它通过 shell 阅读、搜索代码和运行检查，用补丁修改文件。
+llx 让模型循环使用五个工具：`bash`、`apply_patch`、`ask`、`agents` 和 `jobs`；有 MCP 服务器时还有 `mcp`。它通过 shell 阅读、搜索代码和运行检查，用补丁修改文件。
 
 - 命令默认在操作系统沙箱中运行，不能联网。macOS 上只能写入项目目录（不包括 `.git`）；Linux 上命令只读，文件修改通过补丁完成；Windows 没有可用的沙箱，每条命令都会先询问。详见[模式与信任](docs/modes.md)。
 - 最多六个智能体并行，它们是同一进程中的线程，每个约增加 1 MB 内存（[测量方法](README.md#what-each-more-agent-costs)）。

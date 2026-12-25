@@ -220,7 +220,7 @@ impl Output {
     }
 
     /// The session of the task running, as the log names it.
-    fn who(&self) -> Arc<str> {
+    pub(crate) fn who(&self) -> Arc<str> {
         Arc::clone(&lock(&self.session))
     }
 

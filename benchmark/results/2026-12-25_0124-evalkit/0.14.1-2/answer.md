@@ -1,0 +1,1 @@
+The cron, diff, and query modules are implemented and their focused suites pass. The full `bun test` run still has 17 failures in `src/expr.ts`, so the task is not complete. The failures include exponent/unary precedence, lambda parsing, indexing, and runtime error positions.

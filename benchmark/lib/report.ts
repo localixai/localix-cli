@@ -16,7 +16,7 @@ export type Result = {
 /** A run of run.ts: what was run, where, and each agent's results. */
 export type Run = {
   when: string; task: string; tests: number; provider: string; model: string; reasoning: string;
-  advice: boolean; timeout_s: number; repeat: number; note: string; machine: string; load: number | string;
+  advice: boolean; warm?: boolean; far?: number; timeout_s: number; repeat: number; note: string; machine: string; load: number | string;
   agents: Agent[]; runs: Result[];
 };
 
@@ -37,7 +37,7 @@ export function summary(run: Run): string {
   if (run.note) lines.push(run.note, "");
   lines.push(
     `${run.tests} tests; ${run.model} (${run.provider}), reasoning ${run.reasoning}; llx's advisor (Jev) ` +
-      `${run.advice ? "on" : "off"}; ${run.timeout_s} s a run, runs an agent: ${run.repeat}; ${run.machine}, load ${run.load}.`,
+      `${run.advice ? "on" : "off"}; ${run.warm ? "each agent did the task once before; " : ""}${run.far ? `each call of the server takes ${run.far} ms; ` : ""}${run.timeout_s} s a run, runs an agent: ${run.repeat}; ${run.machine}, load ${run.load}.`,
     "",
     ...table(["agent", "kind", "version", "bytes", "sha256"],
       run.agents.map((a) => [a.label, a.kind, version(a), a.bytes ?? "—", a.sha256 ?? "—"])),
@@ -60,33 +60,36 @@ export function summary(run: Run): string {
   return lines.join("\n") + "\n";
 }
 
-/** HISTORY.md: a row per agent per run of run.ts, its medians over the runs. */
+/** HISTORY.md: each task's runs of run.ts by the date, a row an agent, its medians over the runs. */
 export function history(results: string): string {
-  const rows: (string | number)[][] = [];
+  const tasks = new Map<string, (string | number)[][]>();
   for (const name of fs.readdirSync(results).sort()) {
     const file = path.join(results, name, "run.json");
     if (!fs.existsSync(file)) continue;
     const run: Run = JSON.parse(fs.readFileSync(file, "utf8"));
+    const rows = tasks.get(run.task) ?? [];
+    tasks.set(run.task, rows);
     for (const a of run.agents) {
       const rs = run.runs.filter((r) => r.label === a.label);
       const med = (key: (r: Result) => number) => median(rs.map(key));
-      const jev = a.kind !== "llx" ? "—" : run.advice ? `on, ${med((r) => r.advised ?? 0)}` : "off";
+      const walls = rs.map((r) => r.wall_s);
       rows.push([
-        `[${run.when}](results/${name}/summary.md)`, run.task, a.label, version(a), jev, rs.length,
-        `${rs.filter((r) => r.solved).length}/${rs.length}`, `${med((r) => r.pass)}, ${Math.min(...rs.map((r) => r.pass))} of ${run.tests}`,
-        med((r) => r.wall_s), med((r) => r.turns), med((r) => r.cost_usd).toFixed(4), med((r) => r.cache_pct),
-        med((r) => r.output_tokens), run.load,
+        `[${run.when}](results/${name}/summary.md)`, a.label + (run.far ? `, ${run.far} ms away` : "") + (run.warm ? ", warm" : ""), version(a), `${run.model}, ${run.reasoning}`,
+        `${rs.filter((r) => r.solved).length}/${rs.length}`, `${med((r) => r.pass)} of ${run.tests}`,
+        med((r) => r.wall_s), `${Math.min(...walls)}–${Math.max(...walls)}`, med((r) => r.turns), med((r) => r.calls),
+        med((r) => r.input_tokens), med((r) => r.output_tokens), med((r) => r.cost_usd).toFixed(4),
+        med((r) => r.cache_pct), rs.filter((r) => r.tampered.length).length || "", run.note.replaceAll("|", "/"),
       ]);
     }
   }
+  const head = ["when", "agent", "version", "model", "solved", "pass", "wall s", "min–max", "turns", "calls",
+    "input tokens", "output tokens", "cost $", "cache %", "tampered", "what the run was for"];
   return [
     "# Benchmark history", "",
-    "A row per agent per run of `run.ts`, its medians over the runs: whether it solved the task " +
-      "(every test passed), the time it took, the turns (model requests), llx's advisor (Jev): on or " +
-      "off, and how often it sent the model back, the cost at the model's price, the share of input " +
-      "read from the prompt cache. Made again from `results/*/run.json` by each run " +
-      "(`bun benchmark/run.ts --history`).", "",
-    ...table(["when", "task", "agent", "version", "Jev", "runs", "solved", "pass (median, min)", "wall s", "turns",
-      "cost $", "cache %", "output tokens", "load"], rows),
+    "Each task's runs of `run.ts` by their date, a row an agent, medians over its runs. Compare rows of " +
+      "one task and one model; those of one date ran at the same minute. The cost is at the model's " +
+      "price; `tampered` counts the runs that changed the fixed files or went round the task's server. " +
+      "Made again from `results/*/run.json` by each run (`bun benchmark/run.ts --history`).",
+    ...[...tasks].sort().flatMap(([task, rows]) => ["", `## ${task}`, "", ...table(head, rows)]),
   ].join("\n") + "\n";
 }

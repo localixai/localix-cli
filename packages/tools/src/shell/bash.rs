@@ -17,7 +17,10 @@ use super::process::{self, Ending, Finished, Job};
 use super::sandbox;
 use crate::workspace::{Workspace, written};
 
+mod ran;
 mod spec;
+
+pub(crate) use ran::{Undone, whole};
 
 const NAME: &str = "bash";
 const DEFAULT_TIMEOUT_MS: u64 = 120_000;

@@ -18,10 +18,6 @@ pub(crate) fn label(name: &str, args: &Value) -> protocol::Label {
         subject,
     };
     match name {
-        "bash" if args.get("mcp").is_some() => {
-            let (verb, subject) = mcp(&args["mcp"]);
-            what(verb, one_line(&subject))
-        }
         "bash" => {
             let mut subject = one_line(text("command"));
             if !text("workdir").is_empty() {
@@ -37,6 +33,10 @@ pub(crate) fn label(name: &str, args: &Value) -> protocol::Label {
                 paths.join(", ")
             };
             what(("Patching", "Patched"), subject)
+        }
+        "mcp" => {
+            let program = args.as_str().unwrap_or_else(|| text("input"));
+            what(("Running", "Ran"), one_line(program))
         }
         "ask" => {
             let n = args
@@ -61,24 +61,12 @@ pub(crate) fn label(name: &str, args: &Value) -> protocol::Label {
 pub(crate) fn works_on(name: &str, args: &Value) -> protocol::WorksOn {
     let text = |key: &str| args.get(key).and_then(Value::as_str);
     match (name, text("command")) {
-        ("bash", Some(command)) if args.get("mcp").is_none() => protocol::WorksOn::Command {
+        ("bash", Some(command)) => protocol::WorksOn::Command {
             command: command.into(),
             directory: text("workdir").unwrap_or_default().into(),
         },
         ("apply_patch", _) => protocol::WorksOn::Files(tools::fs::named_paths(args)),
         _ => protocol::WorksOn::Other,
-    }
-}
-
-/// How `bash`'s call to an MCP server reads: `Called weather · lookup`, by its server and tool; what
-/// it lists, when it names no tool.
-fn mcp(action: &Value) -> ((&'static str, &'static str), String) {
-    let named = |key: &str| action.get(key).and_then(Value::as_str);
-    match (named("server"), named("tool")) {
-        (Some(server), Some(tool)) => (("Calling", "Called"), format!("{server} · {tool}")),
-        (Some(server), None) => (("Listing", "Listed"), format!("MCP tools of {server}")),
-        (None, None) if action.is_object() => (("Listing", "Listed"), "MCP servers".into()),
-        (None, Some(_) | None) => (("Calling", "Called"), "MCP".into()),
     }
 }
 

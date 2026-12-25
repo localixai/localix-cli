@@ -194,7 +194,7 @@ llx loads plugins in the [Agent Plugins](https://github.com/agentplugins/agent-p
 ```
 
 - Its skills are listed to the model, which reads one when a task calls for it.
-- Its MCP servers are reached through `bash`'s `mcp` action. A remote one is asked about as network access at each use.
+- Its MCP servers are called by programs the model writes with the [`mcp`](tools.md#mcp) tool. A remote one is asked about as network access at each use.
 - Its hooks run around each prompt, each message sent to a running task, and each call. A hook that cannot start is said once a session, and llx goes on without it.
 
 Hooks and local MCP servers are programs that run with your rights, outside the sandbox. A read-only mode such as `plan` keeps the servers in its sandbox, but not the hooks ([Security](../SECURITY.md#what-llx-can-do-on-your-machine)). A repository never loads a plugin by itself.

@@ -403,3 +403,118 @@ fn a_system_with_no_sandbox_is_not_said_to_have_one() {
         assert!(said.contains("no sandbox"), "{said}");
     }
 }
+
+/// Says not to ask again, once the others had the time to come and wait behind it.
+struct Unhurried(AtomicUsize);
+
+impl Asker for &Unhurried {
+    fn approve(&self, _: &Effect, _: &str) -> Option<Approval> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        let (_held, never) = std::sync::mpsc::sync_channel::<()>(0);
+        let _ = never.recv_timeout(Duration::from_millis(200));
+        Some(Approval::Always)
+    }
+}
+
+#[test]
+fn calls_made_at_once_ask_one_question_when_its_answer_settles_them_all() {
+    // A program calls a server many times at once: each was a question of its own, though the first
+    // was answered with "don't ask again".
+    let mode = ModeCell::new(built("default"));
+    let unhurried = Unhurried(AtomicUsize::new(0));
+    let waited = |_: Duration| {};
+    let gate = ModeGate::new(&mode, Some(Box::new(&unhurried)), &waited);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            let call = std::thread::Builder::new().name("call".into());
+            let ask = || assert_eq!(gate.check(open("bash")), Verdict::Allow);
+            call.spawn_scoped(scope, ask).unwrap();
+        }
+    });
+    assert_eq!(unhurried.0.load(Ordering::SeqCst), 1);
+}
+
+/// Says no to every question.
+struct Never(AtomicUsize);
+
+impl Asker for &Never {
+    fn approve(&self, _: &Effect, _: &str) -> Option<Approval> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        let (_held, never) = std::sync::mpsc::sync_channel::<()>(0);
+        let _ = never.recv_timeout(Duration::from_millis(200));
+        Some(Approval::No(Some("use the cache".into())))
+    }
+}
+
+#[test]
+fn one_no_answers_every_call_of_a_program_and_none_of_the_next() {
+    use contracts::chat::ToolCall;
+    use contracts::hooks::Hooks;
+    use contracts::tool::{ToolError, ToolOutput};
+    let mode = ModeCell::new(built("default"));
+    let never = Never(AtomicUsize::new(0));
+    let waited = |_: Duration| {};
+    let gate = ModeGate::new(&mode, Some(Box::new(&never)), &waited);
+    let output = crate::output::Output::new(false, false, None);
+    let calls = crate::compose::Calls::new(&output, None);
+    // As a program's calls come: many at once, and more as those end.
+    let program = |id: &str| {
+        let call = ToolCall {
+            id: id.into(),
+            name: "mcp".into(),
+            arguments: serde_json::Value::Null,
+        };
+        let work = || {
+            let refused = || match gate.check(open("bash")) {
+                Verdict::Deny(why) => Err(ToolError::Failed(why)),
+                Verdict::Allow | Verdict::Workspace | Verdict::ReadOnly => {
+                    Ok(ToolOutput::default())
+                }
+            };
+            for _ in 0..3 {
+                // Each call reads the person's own words.
+                let why = calls.call(&call, &refused).unwrap_err().to_string();
+                assert!(why.contains("use the cache"), "{why}");
+            }
+        };
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                let thread = std::thread::Builder::new().name("call".into());
+                thread.spawn_scoped(scope, work).unwrap();
+            }
+        });
+    };
+    program("program-0");
+    assert_eq!(never.0.load(Ordering::SeqCst), 1);
+    program("program-1");
+    assert_eq!(never.0.load(Ordering::SeqCst), 2);
+    // The model's own calls are each a question, whatever a program was told.
+    for asked in [3, 4] {
+        assert!(denied(gate.check(open("bash"))).contains("use the cache"));
+        assert_eq!(never.0.load(Ordering::SeqCst), asked);
+    }
+}
+
+#[test]
+fn what_takes_no_person_is_settled_and_what_would_be_asked_is_not_until_they_said_always() {
+    let mode = ModeCell::new(built("default"));
+    let asked = AtomicUsize::new(0);
+    let gate = ModeGate::new(&mode, Some(Box::new(Always(&asked))), &|_| {});
+    assert_eq!(gate.settled(effect("bash")), Some(Verdict::Workspace));
+    assert_eq!(gate.settled(open("bash")), None);
+    assert_eq!(gate.check(open("bash")), Verdict::Allow);
+    // Asked once, by the call that was made: settled from then on.
+    assert_eq!(gate.settled(open("bash")), Some(Verdict::Allow));
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    mode.set(built("plan"));
+    assert!(matches!(gate.settled(open("bash")), Some(Verdict::Deny(_))));
+    // Once the task is stopped it is refused, asked or not.
+    let stopped = crate::gate::Stoppable {
+        inner: &gate,
+        stopped: &|| true,
+    };
+    assert!(matches!(
+        stopped.settled(effect("bash")),
+        Some(Verdict::Deny(_))
+    ));
+}

@@ -1,6 +1,6 @@
 # Tools
 
-llx has five tools, and with `--schema` a sixth, `result`, offered with every request and called once the work is done. The
+llx has five tools; where a session has MCP servers (a plugin's, an editor's) also `mcp`, and with `--schema` also `result`, offered with every request and called once the work is done. The
 set is deliberately minimal: a new capability goes into one of them (as an `action`), or is left
 to the shell. The model works as you do at a terminal: it reads with `cat`,
 `sed -n` and `rg` and runs the checks in the shell, and changes files with a patch, as free text with
@@ -15,6 +15,7 @@ working tree (`git status --short`, 20 rows at most) and its last five commits, 
 | [`ask`](#ask) | A question to you |
 | [`agents`](#agents) | Other agents, in parallel |
 | [`jobs`](#jobs) | Monitors, schedules, and the commands `bash` runs in the background |
+| [`mcp`](#mcp) | Only with MCP servers: a program that calls their tools |
 | [`result`](#result) | Only with `--schema`, once the work is done: the data in your shape |
 
 A turn's calls run in the order the model wrote them; those whose tool allows it run at once.
@@ -56,7 +57,7 @@ Starts other agents and works with them, in parallel. The model starts one only 
 
 - `spawn` (a task, a short name, and `context`) starts one on a thread of its own and returns at once; `send` tells one more (read at its next step while it works, or a new task once it is done); `wait` (some or all, `timeout_ms`: 30 s by default, 600 s at most) returns the answers that came; `list` shows them; `close` ends one. At most 6 are open and 8 working, a closed one that has not stopped yet among them.
 - An agent's answer, its final message, reaches the main agent by itself at its next step as an `<agent_result>` message; a task does not end while its agents work.
-- An agent is a session of its own whose parent is the main one: it has the same tools but `agents`, `ask` and `jobs` (one level, and nobody to answer it), offered the same way, and asks the same gate, its approvals marked `[agent name]` and asked one at a time.
+- An agent is a session of its own whose parent is the main one: it has the same tools but `agents`, `ask`, `jobs` and `mcp` (one level, and nobody to answer it), offered the same way, and asks the same gate, its approvals marked `[agent name]` and asked one at a time.
 - By default an agent is a fork: its conversation is the main one as the last request sent it, then the turn that started it, so it reads nothing again and its first request starts where the provider's prompt cache already holds the main session's. With `context: "fresh"` it opens with the context alone and sees nothing of the main conversation.
 - It stops with the task (Ctrl-C, the time limit) or alone (`x` on its row), and what it spends counts in the task's turns and cost (and in `--json`'s `turn` events and `usage`).
 - Its tasks are saved as a session that names its parent; `llx sessions` lists the main ones with how many agents each started, and `resume` never picks an agent's.
@@ -69,6 +70,26 @@ Work that comes back later.
 - A job stopped by the agent (`stop`) says nothing more; one you stop (`x` on its row) is told to the agent with your next task, and opens none of its own.
 - `schedule` gives a `prompt` back as a task of its own at a time: `in` (`45m`, `2h`, `1d`), once; or a 5-field `cron` in local time (`*/10 * * * *`, `0 9 * * 1-5`; when both day fields are restricted a day matches either, and a field that starts with `*`, `*/2` too, is not: a day then matches both), once or `recurring` (for 7 days at most). It runs between tasks, behind what you queued, while the session is open (not in `exec`; not restored by `resume`; no jitter).
 - At most 8 monitors and 50 jobs. `list`, `stop`.
+
+## mcp
+
+Offered while the session has MCP servers: [a plugin's](usage.md#plugins) or [an editor's](reference.md#mcp-servers). The model writes a JavaScript program, as free text, in which each server is an object and each of its tools a function:
+
+```js
+const { orders } = await shop.list_orders({ page: 1 });
+const all = await Promise.all(orders.map((id) => shop.get_order({ order_id: id })));
+const paid = all.filter((order) => order.status === "paid");
+print(paid.length, paid.reduce((sum, order) => sum + order.total, 0));
+```
+
+- One program does what would take the model a turn for each call. Calls started together run at the same time, 32 at once and 2,000 in a program. What they give stays in the program: the model reads what it prints, cut as [`bash`](#bash)'s output is, and nothing else.
+- The variables at the top of a program are still there in the next one, and the model is told their names, so a second question about the same data asks the servers for nothing. They go when the session ends, when you stop a program or it runs past a limit below, and when their data no longer fits; the model is told that too.
+- A program that goes down a list a server gave it, one call after another, does not wait for each: from the second on, llx makes the next calls ahead, and the program finds them answered. Only tools whose server marks them as reading (`readOnlyHint`) are called so, never one you would be asked about, and never again in that program once it does anything else. A program that ends early leaves a few calls made for nothing; you see how many.
+- A call gives the tool's data: its structured content, or its text, parsed where that is JSON. A whole number JavaScript cannot hold (past 2^53, an id most likely) comes as its text, and goes back to the server as the number it was. A call that fails or is refused throws, and the program may catch it.
+- `sh(command, input)` runs a command as `bash` does, with `input` on its stdin and 120 s at most, and gives its stdout. One that fails throws, with its `code`, `stdout` and `stderr` on the error, so a program never goes on as if it had worked; what one that did well says on its stderr, the model is told after the program. The gate, your rules and the hooks see a command and its input as one, `command <<'INPUT'`, so what a shell is handed to run is judged too. `types("shop.get_order")` says all there is on one tool, `types("shop")` a line on each.
+- Few servers say what their tools give. llx learns it from the answers: the names of the fields and the kinds of their values, never a value. It is kept [on this machine](../SECURITY.md#what-llx-keeps-on-this-machine) and told to the model from the first turn of the next session, so its first program can be the whole job.
+- The program can do nothing else: its engine has no files, network or processes in it, holds 512 MB at most, and stops a program after 10 s of computing without a pause, or 10 minutes in all, your time over a question left out. Every call it makes passes the gate, [your rules](modes.md#rules) and the hooks as one made alone does: `--deny "bash(rm *)"` holds for `sh` too. Say no to one of them and the rest of that program's calls are refused with it.
+- You see the program, what it printed and the calls it made (`Calls: shop.get_order ×40`); the log has each call with its arguments. When a program fails, the model reads why, on which line, which calls were made by then, and which got no answer, so may have been done or not.
 
 ## result
 

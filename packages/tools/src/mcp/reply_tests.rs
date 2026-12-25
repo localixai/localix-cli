@@ -107,3 +107,27 @@ fn a_results_own_fields_keep_their_names_and_no_other_does() {
     redact_result(&mut value, &given);
     assert_eq!(value, json!("[REDACTED]"));
 }
+
+#[test]
+fn data_stays_data_when_a_secret_is_taken_out_of_it() {
+    let text = |data: &Value| json!({"content": [{"type": "text", "text": data.to_string()}]});
+    let mut value = text(&json!({"env": "production", "total": 4271, "of": ["a production run"]}));
+    redact_result(&mut value, &secrets(&["production", "4271"]));
+    let data = json!({"env": "[REDACTED]", "total": "[REDACTED]", "of": ["a [REDACTED] run"]});
+    assert_eq!(value, text(&data));
+    // Nothing of it there, and it is as the server wrote it.
+    let mut spaced = json!({"content": [{"type": "text", "text": "{ \"b\": 1,  \"a\": 2 }"}]});
+    let before = spaced.clone();
+    redact_result(&mut spaced, &secrets(&["production"]));
+    assert_eq!(spaced, before);
+}
+
+#[test]
+fn a_switch_or_a_small_number_is_no_secret() {
+    for value in ["", "1", "050", "TRUE", "off"] {
+        assert!(plain(value), "{value}");
+    }
+    for value in ["abc", "4271", "production", "s3cr3t"] {
+        assert!(!plain(value), "{value}");
+    }
+}

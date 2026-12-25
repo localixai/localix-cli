@@ -23,7 +23,7 @@ fn no_request_goes_before_the_server_took_the_end_of_the_handshake() {
         }
         _ => json_result(sent, &tools()),
     }));
-    let mut peer = connect(&web).unwrap();
+    let peer = connect(&web).unwrap();
     peer.request(list(), Instant::now() + SOON, &never).unwrap();
     let sent = web.sent();
     let at = |rpc: &str| sent.iter().find(|sent| sent.rpc() == rpc).unwrap().at;
@@ -36,7 +36,7 @@ fn no_request_goes_before_the_server_took_the_end_of_the_handshake() {
 #[test]
 fn the_session_and_the_version_go_on_every_message_after_the_handshake() {
     let web = serving(|sent| json_result(sent, &tools()));
-    let mut peer = connect(&web).unwrap();
+    let peer = connect(&web).unwrap();
     let listed = peer.request(list(), Instant::now() + SOON, &never).unwrap();
     assert_eq!(listed, tools());
     let sent = web.sent();
@@ -82,7 +82,7 @@ fn an_event_stream_is_read_and_the_servers_own_request_in_it_answered() {
             Says::Closed(None, None),
         ]
     });
-    let mut peer = connect(&web).unwrap();
+    let peer = connect(&web).unwrap();
     assert_eq!(
         peer.request(list(), Instant::now() + SOON, &never).unwrap(),
         tools()
@@ -113,7 +113,7 @@ fn a_stream_closed_before_the_answer_is_resumed_after_its_retry() {
             ]
         }
     });
-    let mut peer = connect(&web).unwrap();
+    let peer = connect(&web).unwrap();
     assert_eq!(
         peer.request(list(), Instant::now() + SOON, &never).unwrap(),
         tools()
@@ -141,7 +141,7 @@ fn a_stopped_call_is_cancelled_and_its_silent_exchange_joined_with_the_session()
             Says::Hang,
         ]
     });
-    let mut peer = connect(&web).unwrap();
+    let peer = connect(&web).unwrap();
     let stop = AtomicBool::new(false);
     let started = Instant::now();
     let failed = std::thread::scope(|scope| {
@@ -223,7 +223,7 @@ fn a_request_given_up_is_not_resumed() {
         ],
         Method::Get | Method::Delete => vec![head(405, &[])],
     });
-    let mut peer = connect(&web).unwrap();
+    let peer = connect(&web).unwrap();
     let stopped = || web.sent().iter().any(|sent| sent.rpc() == "tools/list");
     let failed = peer.request(list(), Instant::now() + SOON, &stopped);
     assert_eq!(failed, Err(Failure::Abandoned(STOPPED)));
@@ -251,7 +251,7 @@ fn a_cancellation_never_overtakes_its_request() {
         _ => Duration::ZERO,
     };
     let slow = Arc::new(Scripted::new(answer).travelling(travel));
-    let mut peer = connect(&slow).unwrap();
+    let peer = connect(&slow).unwrap();
     let started = Instant::now();
     let stopped = || started.elapsed() > Duration::from_millis(50);
     let failed = peer.request(list(), Instant::now() + SOON, &stopped);
@@ -286,7 +286,7 @@ fn a_session_the_server_ended_ends_every_use_of_it() {
             Says::Event(json!({"jsonrpc":"2.0","id":2,"result":tools()}).to_string()),
         ],
     }));
-    let mut peer = connect(&web).unwrap();
+    let peer = connect(&web).unwrap();
     let failed = peer.request(list(), Instant::now() + SOON, &never);
     assert_eq!(failed, Err(Failure::Broken("MCP session expired")));
     let before = web.sent().len();
@@ -294,6 +294,24 @@ fn a_session_the_server_ended_ends_every_use_of_it() {
     assert_eq!(again, Err(Failure::Broken("MCP session expired")));
     drop(peer);
     assert_eq!(web.sent().len(), before);
+}
+
+/// A server asked too often refuses that one request: it is told as its answer, and the session goes
+/// on.
+#[test]
+fn a_server_asked_too_often_says_so_and_its_session_stays() {
+    let web = serving(|sent| match sent.body["id"] == 2 {
+        true => vec![head(429, &[])],
+        false => json_result(sent, &tools()),
+    });
+    let peer = connect(&web).unwrap();
+    let ask = || peer.request(list(), Instant::now() + SOON, &never);
+    let refused = ask().unwrap_err();
+    assert!(
+        matches!(&refused, Failure::Rejected(why) if why["code"] == 429),
+        "{refused:?}"
+    );
+    assert!(ask().is_ok());
 }
 
 /// The session is the one the handshake's answer opened: an id another answer names is not taken.
@@ -304,7 +322,7 @@ fn the_session_is_the_one_the_handshake_opened() {
         answer[0] = head(200, &[JSON, ("Mcp-Session-Id", "s-2")]);
         answer
     });
-    let mut peer = connect(&web).unwrap();
+    let peer = connect(&web).unwrap();
     for _ in 0..2 {
         peer.request(list(), Instant::now() + SOON, &never).unwrap();
     }
@@ -347,7 +365,7 @@ fn a_request_that_never_went_out_is_not_cancelled() {
         _ => Duration::ZERO,
     };
     let web = Arc::new(Scripted::new(answer).travelling(travel));
-    let mut peer = connect(&web).unwrap();
+    let peer = connect(&web).unwrap();
     let started = Instant::now();
     let stopped = || started.elapsed() > Duration::from_millis(50);
     let failed = peer.request(list(), Instant::now() + SOON, &stopped);
@@ -375,7 +393,7 @@ fn an_answer_the_server_did_not_take_fails_the_request() {
             Says::Event(json!({"jsonrpc":"2.0","id":2,"result":tools()}).to_string()),
         ],
     }));
-    let mut peer = connect(&web).unwrap();
+    let peer = connect(&web).unwrap();
     let failed = peer.request(list(), Instant::now() + SOON, &never);
     assert_eq!(
         failed,
@@ -394,7 +412,7 @@ fn a_wait_past_the_deadline_makes_a_late_request() {
             Says::Closed(Some("e-0".into()), Some(5000)),
         ],
     });
-    let mut peer = connect(&web).unwrap();
+    let peer = connect(&web).unwrap();
     let deadline = Instant::now() + Duration::from_millis(500);
     let failed = peer.request(list(), deadline, &never);
     assert_eq!(failed, Err(Failure::Abandoned(LATE)));
@@ -421,7 +439,7 @@ fn a_stuck_servers_session_ends_after_every_message_it_was_sent() {
         _ => Duration::ZERO,
     };
     let web = Arc::new(Scripted::new(answer).travelling(travel));
-    let mut peer = connect(&web).unwrap();
+    let peer = connect(&web).unwrap();
     let deadline = Instant::now() + Duration::from_millis(300);
     let failed = peer.request(list(), deadline, &never);
     assert_eq!(failed, Err(Failure::Broken(LATE)));
@@ -441,7 +459,7 @@ fn a_call_the_server_works_on_long_is_cancelled_while_it_works() {
         answer.extend(json_result(sent, &tools()));
         answer
     });
-    let mut peer = connect(&web).unwrap();
+    let peer = connect(&web).unwrap();
     let started = Instant::now();
     let stopped = || started.elapsed() > Duration::from_millis(50);
     let failed = peer.request(list(), Instant::now() + SOON, &stopped);
@@ -480,7 +498,7 @@ fn a_resumption_on_its_way_goes_before_the_sessions_end() {
         Method::Post | Method::Delete => Duration::ZERO,
     };
     let web = Arc::new(Scripted::new(answer).travelling(travel));
-    let mut peer = connect(&web).unwrap();
+    let peer = connect(&web).unwrap();
     let started = Instant::now();
     let stopped = || started.elapsed() > Duration::from_millis(300);
     let failed = peer.request(list(), Instant::now() + SOON, &stopped);
@@ -504,7 +522,7 @@ fn an_exchange_that_times_out_at_its_deadline_makes_a_late_request() {
             Says::Fail(WebError::Unanswered("timed out".into())),
         ],
     });
-    let mut peer = connect(&web).unwrap();
+    let peer = connect(&web).unwrap();
     let deadline = Instant::now() + Duration::from_millis(500);
     let failed = peer.request(list(), deadline, &never);
     assert_eq!(failed, Err(Failure::Abandoned(LATE)));

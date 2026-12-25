@@ -6,7 +6,7 @@ allowed-tools: Bash(llx --help) Bash(llx exec --help) Bash(llx doctor) Bash(llx 
 
 # llx
 
-`llx` is a helper CLI in one binary of about 5 MB that lets you hand self-contained reading tasks and
+`llx` is a helper CLI in one binary of 5 to 6 MB that lets you hand self-contained reading tasks and
 fast choices to another model from the `models.dev` catalog or a local server (Ollama, LM Studio,
 `llama-server`). Its commands run in the OS sandbox (read-only on Linux, project-only on macOS).
 
@@ -212,7 +212,7 @@ Workspace:
           Pictures (PNG, JPEG, GIF, WebP) attached to the first task, as the person's own: a mockup, a screenshot of a bug. Repeat it, or separate them with commas. In a session, drag a picture in, paste its path, or press Ctrl+V for the clipboard's. A file that is missing or not a picture is a usage error, before any model is called
 
       --plugin-dir <DIR>
-          A plugin to load, in the Agent Plugins format: a folder with a plugin.json, its skills listed to the model, its MCP servers reached through bash (local ones started in its folder; remote ones, Streamable HTTP, asked for network access at each use), its hooks run around each prompt, each message sent to a running task and each call. Repeat it. Plugins also come from `plugins` (a list of folders) in ~/.config/llx/settings.json, never from the repository
+          A plugin to load, in the Agent Plugins format: a folder with a plugin.json, its skills listed to the model, its MCP servers called by programs it writes (local ones started in its folder; remote ones, Streamable HTTP, asked for network access at each use), its hooks run around each prompt, each message sent to a running task and each call. Repeat it. Plugins also come from `plugins` (a list of folders) in ~/.config/llx/settings.json, never from the repository
 
 Approvals:
   -y, --yes

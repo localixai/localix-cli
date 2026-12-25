@@ -11,11 +11,15 @@ fn call(name: &str, arguments: Value) -> ToolCall {
 }
 
 #[test]
-fn a_command_has_the_shell_profile_and_an_mcp_call_none() {
+fn a_command_and_a_call_a_program_makes_have_their_profiles_and_the_program_none() {
     let root = Path::new("/w");
     let shell = profile(&call("bash", json!({"command": "ls -a"})), root).unwrap();
     assert_eq!(shell, Profile::shell("ls -a"));
-    assert_eq!(profile(&call("bash", json!({"mcp": {}})), root), None);
+    let made = json!({"server": "weather", "tool": "lookup", "arguments": {"q": 1}});
+    let made = profile(&call("mcp", made), root).unwrap();
+    assert_eq!(made, Profile::mcp("lookup", &json!({"q": 1})));
+    let program = json!("await weather.lookup({q: 1})");
+    assert_eq!(profile(&call("mcp", program), root), None);
     assert_eq!(
         profile(&call("agents", json!({"action": "list"})), root),
         None

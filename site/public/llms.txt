@@ -1,12 +1,12 @@
 # llx
 
 > llx is a lightweight, high-performance coding agent for your terminal, editor and CI, built in
-> Rust with dedicated agent libraries (flowdown, flowschema, flowapi): one binary of about 5 MB, ready to
+> Rust with dedicated agent libraries (flowdown, flowschema, flowapi): one binary of 5 to 6 MB, ready to
 > type in 9.5 ms with 23 MB of memory at rest (0.12.0 on an Apple M5, 2026-12-21).
 > `llx exec` runs one task and ends with the model's answer, and with `--schema` data matching
 > your JSON Schema, with an exit code and `--json` events as a contract. The same binary is a
 > minimal agent at the terminal (`llx`, five tools: `bash`, `apply_patch`, `ask`, `agents`,
-> `jobs`), and for other agents a helper on a compatible model (`llx exec`) and a quick choice
+> `jobs`; with MCP servers also `mcp`, programs that call theirs), and for other agents a helper on a compatible model (`llx exec`) and a quick choice
 > about stdin or each of many files (`llx decide`). It works with compatible models from the
 > models.dev catalog or a local server and runs on macOS, Linux and, in beta, Windows.
 

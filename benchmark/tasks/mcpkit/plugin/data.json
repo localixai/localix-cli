@@ -1,0 +1,2395 @@
+{
+ "customers": [
+  {
+   "id": "c01",
+   "name": "Fay 1",
+   "country": "CY",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c02",
+   "name": "Ann 2",
+   "country": "FR",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c03",
+   "name": "Di 3",
+   "country": "DE",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c04",
+   "name": "Gus 4",
+   "country": "FR",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c05",
+   "name": "Bo 5",
+   "country": "CY",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c06",
+   "name": "Ann 6",
+   "country": "DE",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c07",
+   "name": "Di 7",
+   "country": "FR",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c08",
+   "name": "Bo 8",
+   "country": "CY",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c09",
+   "name": "Bo 9",
+   "country": "FR",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c10",
+   "name": "Bo 10",
+   "country": "FR",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c11",
+   "name": "Bo 11",
+   "country": "FR",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c12",
+   "name": "Bo 12",
+   "country": "DE",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c13",
+   "name": "Cy 13",
+   "country": "FR",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c14",
+   "name": "Cy 14",
+   "country": "DE",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c15",
+   "name": "Ed 15",
+   "country": "CY",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c16",
+   "name": "Gus 16",
+   "country": "FR",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c17",
+   "name": "Fay 17",
+   "country": "DE",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c18",
+   "name": "Fay 18",
+   "country": "FR",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c19",
+   "name": "Di 19",
+   "country": "DE",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c20",
+   "name": "Ed 20",
+   "country": "FR",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c21",
+   "name": "Ed 21",
+   "country": "DE",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c22",
+   "name": "Bo 22",
+   "country": "DE",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c23",
+   "name": "Gus 23",
+   "country": "DE",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  },
+  {
+   "id": "c24",
+   "name": "Gus 24",
+   "country": "FR",
+   "notes": "lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum "
+  }
+ ],
+ "orders": [
+  {
+   "id": "o010",
+   "customer": "c01",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-27",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-21",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-28",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "pen",
+     "qty": 1,
+     "price_cents": 452
+    }
+   ]
+  },
+  {
+   "id": "o011",
+   "customer": "c01",
+   "status": "open",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-23",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-17",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-27",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "mug",
+     "qty": 5,
+     "price_cents": 607
+    },
+    {
+     "sku": "pen",
+     "qty": 5,
+     "price_cents": 3981
+    },
+    {
+     "sku": "mug",
+     "qty": 5,
+     "price_cents": 2498
+    },
+    {
+     "sku": "bag",
+     "qty": 1,
+     "price_cents": 1005
+    }
+   ]
+  },
+  {
+   "id": "o020",
+   "customer": "c02",
+   "status": "refunded",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-23",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-14",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-27",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-28",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "pen",
+     "qty": 1,
+     "price_cents": 2482
+    },
+    {
+     "sku": "pen",
+     "qty": 3,
+     "price_cents": 499
+    },
+    {
+     "sku": "mug",
+     "qty": 5,
+     "price_cents": 344
+    }
+   ]
+  },
+  {
+   "id": "o030",
+   "customer": "c03",
+   "status": "open",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-20",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-28",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-21",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "pen",
+     "qty": 2,
+     "price_cents": 2963
+    },
+    {
+     "sku": "pen",
+     "qty": 1,
+     "price_cents": 2452
+    },
+    {
+     "sku": "cap",
+     "qty": 5,
+     "price_cents": 2127
+    }
+   ]
+  },
+  {
+   "id": "o031",
+   "customer": "c03",
+   "status": "refunded",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-19",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-26",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "pen",
+     "qty": 3,
+     "price_cents": 722
+    },
+    {
+     "sku": "bag",
+     "qty": 4,
+     "price_cents": 260
+    },
+    {
+     "sku": "mug",
+     "qty": 5,
+     "price_cents": 2447
+    },
+    {
+     "sku": "cap",
+     "qty": 3,
+     "price_cents": 2947
+    }
+   ]
+  },
+  {
+   "id": "o032",
+   "customer": "c03",
+   "status": "refunded",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-25",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-28",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 1,
+     "price_cents": 348
+    },
+    {
+     "sku": "cap",
+     "qty": 5,
+     "price_cents": 2890
+    },
+    {
+     "sku": "bag",
+     "qty": 3,
+     "price_cents": 3035
+    }
+   ]
+  },
+  {
+   "id": "o040",
+   "customer": "c04",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-21",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-15",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-25",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "pen",
+     "qty": 3,
+     "price_cents": 629
+    }
+   ]
+  },
+  {
+   "id": "o041",
+   "customer": "c04",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-22",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-22",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-25",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-15",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 5,
+     "price_cents": 1238
+    },
+    {
+     "sku": "pen",
+     "qty": 4,
+     "price_cents": 3638
+    },
+    {
+     "sku": "cap",
+     "qty": 4,
+     "price_cents": 1569
+    },
+    {
+     "sku": "bag",
+     "qty": 2,
+     "price_cents": 718
+    }
+   ]
+  },
+  {
+   "id": "o050",
+   "customer": "c05",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-17",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-10",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-25",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-28",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-15",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "cap",
+     "qty": 1,
+     "price_cents": 696
+    },
+    {
+     "sku": "bag",
+     "qty": 5,
+     "price_cents": 1612
+    },
+    {
+     "sku": "cap",
+     "qty": 2,
+     "price_cents": 2928
+    }
+   ]
+  },
+  {
+   "id": "o060",
+   "customer": "c06",
+   "status": "open",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-22",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-22",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-22",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-25",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "mug",
+     "qty": 2,
+     "price_cents": 375
+    },
+    {
+     "sku": "pen",
+     "qty": 4,
+     "price_cents": 764
+    },
+    {
+     "sku": "mug",
+     "qty": 3,
+     "price_cents": 2560
+    },
+    {
+     "sku": "mug",
+     "qty": 1,
+     "price_cents": 100
+    }
+   ]
+  },
+  {
+   "id": "o061",
+   "customer": "c06",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-27",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-21",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-10",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 2,
+     "price_cents": 2698
+    },
+    {
+     "sku": "cap",
+     "qty": 3,
+     "price_cents": 2566
+    }
+   ]
+  },
+  {
+   "id": "o062",
+   "customer": "c06",
+   "status": "refunded",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-25",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-25",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 3,
+     "price_cents": 451
+    },
+    {
+     "sku": "pen",
+     "qty": 1,
+     "price_cents": 3170
+    },
+    {
+     "sku": "cap",
+     "qty": 3,
+     "price_cents": 2060
+    },
+    {
+     "sku": "pen",
+     "qty": 5,
+     "price_cents": 194
+    }
+   ]
+  },
+  {
+   "id": "o070",
+   "customer": "c07",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-27",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-10",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-26",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-19",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "cap",
+     "qty": 2,
+     "price_cents": 1556
+    },
+    {
+     "sku": "pen",
+     "qty": 5,
+     "price_cents": 2318
+    },
+    {
+     "sku": "cap",
+     "qty": 2,
+     "price_cents": 2611
+    }
+   ]
+  },
+  {
+   "id": "o071",
+   "customer": "c07",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-17",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-22",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-17",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-16",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-26",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "cap",
+     "qty": 1,
+     "price_cents": 214
+    },
+    {
+     "sku": "cap",
+     "qty": 4,
+     "price_cents": 1161
+    },
+    {
+     "sku": "pen",
+     "qty": 5,
+     "price_cents": 1510
+    },
+    {
+     "sku": "bag",
+     "qty": 3,
+     "price_cents": 1593
+    }
+   ]
+  },
+  {
+   "id": "o080",
+   "customer": "c08",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-25",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-16",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-20",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-16",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-25",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 3,
+     "price_cents": 3375
+    }
+   ]
+  },
+  {
+   "id": "o090",
+   "customer": "c09",
+   "status": "open",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-16",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-25",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-15",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-23",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-20",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 4,
+     "price_cents": 1744
+    }
+   ]
+  },
+  {
+   "id": "o100",
+   "customer": "c10",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-14",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-10",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-14",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-28",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 3,
+     "price_cents": 738
+    },
+    {
+     "sku": "pen",
+     "qty": 1,
+     "price_cents": 158
+    }
+   ]
+  },
+  {
+   "id": "o110",
+   "customer": "c11",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-23",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-16",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-16",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-10",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-18",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "cap",
+     "qty": 5,
+     "price_cents": 1085
+    },
+    {
+     "sku": "cap",
+     "qty": 3,
+     "price_cents": 2329
+    }
+   ]
+  },
+  {
+   "id": "o111",
+   "customer": "c11",
+   "status": "open",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-14",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-11",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-21",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-28",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "pen",
+     "qty": 5,
+     "price_cents": 721
+    },
+    {
+     "sku": "mug",
+     "qty": 4,
+     "price_cents": 3280
+    },
+    {
+     "sku": "pen",
+     "qty": 5,
+     "price_cents": 116
+    },
+    {
+     "sku": "pen",
+     "qty": 2,
+     "price_cents": 679
+    }
+   ]
+  },
+  {
+   "id": "o112",
+   "customer": "c11",
+   "status": "open",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-27",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-11",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-20",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-26",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "mug",
+     "qty": 5,
+     "price_cents": 332
+    },
+    {
+     "sku": "pen",
+     "qty": 2,
+     "price_cents": 1234
+    },
+    {
+     "sku": "mug",
+     "qty": 1,
+     "price_cents": 2179
+    },
+    {
+     "sku": "bag",
+     "qty": 5,
+     "price_cents": 214
+    }
+   ]
+  },
+  {
+   "id": "o120",
+   "customer": "c12",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-18",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-26",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-27",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-25",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "cap",
+     "qty": 5,
+     "price_cents": 3756
+    },
+    {
+     "sku": "pen",
+     "qty": 4,
+     "price_cents": 661
+    }
+   ]
+  },
+  {
+   "id": "o121",
+   "customer": "c12",
+   "status": "open",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-22",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-20",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 1,
+     "price_cents": 971
+    },
+    {
+     "sku": "cap",
+     "qty": 1,
+     "price_cents": 3774
+    }
+   ]
+  },
+  {
+   "id": "o130",
+   "customer": "c13",
+   "status": "refunded",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-14",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-18",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-14",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-17",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 4,
+     "price_cents": 766
+    }
+   ]
+  },
+  {
+   "id": "o131",
+   "customer": "c13",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-15",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-23",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-26",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-22",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-20",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "pen",
+     "qty": 3,
+     "price_cents": 1404
+    },
+    {
+     "sku": "mug",
+     "qty": 3,
+     "price_cents": 179
+    },
+    {
+     "sku": "cap",
+     "qty": 5,
+     "price_cents": 1978
+    },
+    {
+     "sku": "bag",
+     "qty": 1,
+     "price_cents": 1674
+    }
+   ]
+  },
+  {
+   "id": "o132",
+   "customer": "c13",
+   "status": "refunded",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-26",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-19",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-26",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "mug",
+     "qty": 1,
+     "price_cents": 1187
+    },
+    {
+     "sku": "cap",
+     "qty": 1,
+     "price_cents": 3810
+    }
+   ]
+  },
+  {
+   "id": "o140",
+   "customer": "c14",
+   "status": "open",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-18",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-22",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-14",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-27",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-26",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "cap",
+     "qty": 1,
+     "price_cents": 1243
+    },
+    {
+     "sku": "mug",
+     "qty": 2,
+     "price_cents": 1842
+    },
+    {
+     "sku": "mug",
+     "qty": 3,
+     "price_cents": 3943
+    },
+    {
+     "sku": "mug",
+     "qty": 1,
+     "price_cents": 3383
+    }
+   ]
+  },
+  {
+   "id": "o150",
+   "customer": "c15",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-18",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-10",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 3,
+     "price_cents": 2646
+    },
+    {
+     "sku": "pen",
+     "qty": 1,
+     "price_cents": 2258
+    },
+    {
+     "sku": "pen",
+     "qty": 1,
+     "price_cents": 761
+    }
+   ]
+  },
+  {
+   "id": "o151",
+   "customer": "c15",
+   "status": "refunded",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-11",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-15",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-16",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-19",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-19",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "cap",
+     "qty": 4,
+     "price_cents": 2148
+    },
+    {
+     "sku": "pen",
+     "qty": 3,
+     "price_cents": 1521
+    }
+   ]
+  },
+  {
+   "id": "o152",
+   "customer": "c15",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-18",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-11",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-10",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-10",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-26",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 2,
+     "price_cents": 3928
+    },
+    {
+     "sku": "bag",
+     "qty": 1,
+     "price_cents": 2796
+    }
+   ]
+  },
+  {
+   "id": "o160",
+   "customer": "c16",
+   "status": "open",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-26",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-19",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-16",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-17",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-20",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "pen",
+     "qty": 4,
+     "price_cents": 1523
+    },
+    {
+     "sku": "mug",
+     "qty": 2,
+     "price_cents": 158
+    }
+   ]
+  },
+  {
+   "id": "o161",
+   "customer": "c16",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-18",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-23",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-15",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-11",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "cap",
+     "qty": 5,
+     "price_cents": 1092
+    },
+    {
+     "sku": "cap",
+     "qty": 1,
+     "price_cents": 1981
+    },
+    {
+     "sku": "pen",
+     "qty": 2,
+     "price_cents": 1201
+    },
+    {
+     "sku": "bag",
+     "qty": 1,
+     "price_cents": 1178
+    }
+   ]
+  },
+  {
+   "id": "o170",
+   "customer": "c17",
+   "status": "refunded",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-17",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-11",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-19",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-16",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-21",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "mug",
+     "qty": 3,
+     "price_cents": 1663
+    },
+    {
+     "sku": "mug",
+     "qty": 4,
+     "price_cents": 1242
+    }
+   ]
+  },
+  {
+   "id": "o171",
+   "customer": "c17",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-17",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-26",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-10",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-18",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "pen",
+     "qty": 4,
+     "price_cents": 2503
+    }
+   ]
+  },
+  {
+   "id": "o172",
+   "customer": "c17",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-22",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-10",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-19",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-19",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-17",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "pen",
+     "qty": 5,
+     "price_cents": 1695
+    }
+   ]
+  },
+  {
+   "id": "o180",
+   "customer": "c18",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-19",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-14",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-11",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-26",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-23",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "mug",
+     "qty": 5,
+     "price_cents": 3368
+    },
+    {
+     "sku": "pen",
+     "qty": 1,
+     "price_cents": 227
+    }
+   ]
+  },
+  {
+   "id": "o181",
+   "customer": "c18",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-14",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-21",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-22",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "mug",
+     "qty": 5,
+     "price_cents": 2888
+    }
+   ]
+  },
+  {
+   "id": "o190",
+   "customer": "c19",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-26",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-27",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 3,
+     "price_cents": 3414
+    }
+   ]
+  },
+  {
+   "id": "o191",
+   "customer": "c19",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-18",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-17",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-16",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-17",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 1,
+     "price_cents": 2062
+    },
+    {
+     "sku": "cap",
+     "qty": 1,
+     "price_cents": 2627
+    },
+    {
+     "sku": "pen",
+     "qty": 1,
+     "price_cents": 2556
+    },
+    {
+     "sku": "pen",
+     "qty": 3,
+     "price_cents": 1140
+    }
+   ]
+  },
+  {
+   "id": "o200",
+   "customer": "c20",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-10",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-25",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-11",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-25",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-18",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "pen",
+     "qty": 4,
+     "price_cents": 1291
+    }
+   ]
+  },
+  {
+   "id": "o201",
+   "customer": "c20",
+   "status": "refunded",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-27",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "cap",
+     "qty": 1,
+     "price_cents": 3934
+    },
+    {
+     "sku": "bag",
+     "qty": 1,
+     "price_cents": 1286
+    }
+   ]
+  },
+  {
+   "id": "o202",
+   "customer": "c20",
+   "status": "open",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-26",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-18",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-22",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "pen",
+     "qty": 1,
+     "price_cents": 2481
+    },
+    {
+     "sku": "mug",
+     "qty": 2,
+     "price_cents": 3161
+    }
+   ]
+  },
+  {
+   "id": "o210",
+   "customer": "c21",
+   "status": "refunded",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-21",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-17",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-25",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-25",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "mug",
+     "qty": 2,
+     "price_cents": 114
+    },
+    {
+     "sku": "bag",
+     "qty": 4,
+     "price_cents": 1760
+    },
+    {
+     "sku": "cap",
+     "qty": 2,
+     "price_cents": 1804
+    },
+    {
+     "sku": "cap",
+     "qty": 4,
+     "price_cents": 1394
+    }
+   ]
+  },
+  {
+   "id": "o220",
+   "customer": "c22",
+   "status": "refunded",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-20",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-22",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-16",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-10",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "cap",
+     "qty": 3,
+     "price_cents": 366
+    },
+    {
+     "sku": "bag",
+     "qty": 4,
+     "price_cents": 3663
+    },
+    {
+     "sku": "mug",
+     "qty": 3,
+     "price_cents": 3890
+    }
+   ]
+  },
+  {
+   "id": "o230",
+   "customer": "c23",
+   "status": "refunded",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-13",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-11",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-19",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-14",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-17",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 5,
+     "price_cents": 1392
+    },
+    {
+     "sku": "pen",
+     "qty": 3,
+     "price_cents": 3315
+    },
+    {
+     "sku": "bag",
+     "qty": 1,
+     "price_cents": 3425
+    }
+   ]
+  },
+  {
+   "id": "o240",
+   "customer": "c24",
+   "status": "paid",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-12",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-11",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-23",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-24",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-14",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 1,
+     "price_cents": 3835
+    },
+    {
+     "sku": "pen",
+     "qty": 2,
+     "price_cents": 2034
+    },
+    {
+     "sku": "bag",
+     "qty": 3,
+     "price_cents": 1254
+    }
+   ]
+  },
+  {
+   "id": "o241",
+   "customer": "c24",
+   "status": "refunded",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-18",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-18",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-22",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-17",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-19",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "bag",
+     "qty": 1,
+     "price_cents": 785
+    },
+    {
+     "sku": "pen",
+     "qty": 1,
+     "price_cents": 951
+    },
+    {
+     "sku": "bag",
+     "qty": 5,
+     "price_cents": 1001
+    },
+    {
+     "sku": "bag",
+     "qty": 3,
+     "price_cents": 3209
+    }
+   ]
+  },
+  {
+   "id": "o242",
+   "customer": "c24",
+   "status": "open",
+   "currency": "EUR",
+   "audit": [
+    {
+     "at": "2026-11-23",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-14",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-27",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-16",
+     "by": "system",
+     "event": "touched touched touched touched "
+    },
+    {
+     "at": "2026-11-17",
+     "by": "system",
+     "event": "touched touched touched touched "
+    }
+   ],
+   "lines": [
+    {
+     "sku": "pen",
+     "qty": 3,
+     "price_cents": 2376
+    }
+   ]
+  }
+ ]
+}

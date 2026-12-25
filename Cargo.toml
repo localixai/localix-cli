@@ -212,6 +212,9 @@ flowapi-rust = { git = "https://github.com/localixai/flowapi", tag = "v0.5.0" }
 log = "0.4"
 # Already in the tree through ureq's gzip: the built-in model catalog, kept deflated.
 miniz_oxide = "0.9.1"
+# The JavaScript engine a program over MCP servers runs in (QuickJS, in C, built with the crate): for
+# `tools` alone, and never in the process that holds the session.
+rquickjs = { version = "0.15", default-features = false, features = ["std"] }
 sha2 = "0.11.3"
 # The repository's structure rules only (`apps/cli/tests/suite/repo/structure.rs`): the sources read
 # as Rust, so a comment or a string names no module and a path in a macro does. Already in the tree

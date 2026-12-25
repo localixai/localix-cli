@@ -87,10 +87,8 @@ impl Rig<'_> {
             self.interrupt.stop();
         } else {
             crate::meta::title::start(self, goal);
-            if let Some(mcp) = self.mcp {
-                mcp.prepare();
-            }
         }
+        self.agent.tools = self.offer.now();
         self.jobs.queue().begin();
         let at = self.conversation.as_ref().map_or(0, |c| c.messages().len());
         self.checkpoints.push(crate::checkpoints::Task {

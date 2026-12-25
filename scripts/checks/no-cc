@@ -1,0 +1,17 @@
+#!/bin/sh
+# A C compiler and an archiver that make nothing but the empty file they are asked for: what Windows'
+# lint is given elsewhere (run.sh, check_windows) for the JavaScript engine's C code, which no machine
+# but a Windows one can compile, and no lint reads.
+out=
+for word in "$@"; do
+  if [ -n "$out" ]; then
+    : >"$word"
+    out=
+    continue
+  fi
+  case $word in
+    -o) out=next ;;
+    [-/]Fo*) : >"${word#?Fo}" ;;
+    [-/]out:* | [-/]OUT:*) : >"${word#*:}" ;;
+  esac
+done

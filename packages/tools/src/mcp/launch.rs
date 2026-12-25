@@ -1,6 +1,6 @@
-//! A server made ready for a use, none of it under the pool's lock (R6): a stdio one with the gate
-//! asked its whole command and the sandbox it runs in, its process started; an HTTP one with the
-//! gate asked for this very use, as an effect beyond any sandbox (B1, B6), its session opened.
+//! A server made ready for a use, no lock held meanwhile (R6): a stdio one with the gate asked its
+//! whole command and the sandbox it runs in, its process started; an HTTP one with the gate asked
+//! for this very use, as an effect beyond any sandbox (B1, B6), its session opened.
 
 use std::time::{Duration, Instant};
 
@@ -10,8 +10,9 @@ use serde_json::{Map, Value};
 use super::config::{Transport, shown};
 use super::failure::Failure;
 use super::peer::{Peer, STOPPED};
-use super::reply::{Secrets, redact};
-use super::{Bash, Lent, STARTUP};
+use super::pool::{Entry, Lent};
+use super::reply::{Secrets, list, redact};
+use super::{STARTUP, Servers};
 use crate::shell::{self, Scope};
 use crate::workspace::written;
 
@@ -22,98 +23,103 @@ pub(super) enum Use<'u> {
     Call(&'u str, &'u Map<String, Value>),
 }
 
-impl Bash<'_> {
-    /// Start the configured local servers before the first model request. An unavailable server
-    /// does not prevent the rest of the session from running. An HTTP server waits for its first
-    /// use: each use is the gate's to allow.
+impl Servers<'_> {
+    /// Start the configured local servers, side by side, before the first model request. An
+    /// unavailable server does not prevent the rest of the session from running. An HTTP server
+    /// waits for its first use: each use is the gate's to allow.
     pub fn prepare(&self) {
         let deadline = Instant::now() + STARTUP;
         // A plugin's server waits for its first use: most sessions never need most of them.
-        let waiting: Vec<_> = crate::lock(&self.pool.0)
-            .iter()
-            .filter(|entry| !entry.connected() && entry.failed.is_none())
+        let waiting: Vec<_> = (self.pool.entries().into_iter())
+            .filter(|entry| entry.running().is_none() && entry.failed().is_none())
             .filter(|entry| entry.server.plugin.is_none())
             .filter(|entry| matches!(entry.server.transport, Transport::Stdio { .. }))
-            .map(|entry| entry.server.name.clone())
             .collect();
-        for name in waiting {
-            if (self.stopped)() || Instant::now() >= deadline {
-                break;
-            }
-            let Ok(mut lent) = self.pool.lend(&name) else {
-                continue;
-            };
-            // A refused launch is not retried without an explicit configuration change.
+        let start = |entry: &Entry| {
             let startup = deadline.saturating_duration_since(Instant::now());
-            lent.failed = (self.connect(&mut lent, None, startup).err())
-                .filter(|_| !(self.stopped)())
-                .map(|why| why.told(&Secrets::of(&lent.server, None)));
-        }
+            // A refused launch is not retried without an explicit configuration change.
+            if let Err(why) = self.connect(entry, None, startup)
+                && !(self.stopped)()
+            {
+                entry.fail(why.told(&Secrets::of(&entry.server, None)));
+            }
+        };
+        std::thread::scope(|scope| {
+            for entry in &waiting {
+                let thread = std::thread::Builder::new().name("llx-mcp-start".into());
+                // With no thread for it, it starts at its first use.
+                let _ = thread.spawn_scoped(scope, || start(entry));
+            }
+        });
     }
 
-    /// `lent`'s server ready for `using` (`None`: started ahead of any use), started anew when it
-    /// is not running where this use may run, within `startup` from the gate's answer: the time the
-    /// person took to give it is not the server's.
-    pub(super) fn connect(
+    /// `entry`'s server connected for `using` (`None`: ahead of any use), started when it does not
+    /// run where this use may run, within `startup` from the gate's answer: the time the person
+    /// took to give it is not the server's.
+    pub(super) fn connect<'e>(
         &self,
-        lent: &mut Lent<'_>,
+        entry: &'e Entry,
         using: Option<Use<'_>>,
         startup: Duration,
-    ) -> Result<(), Failure> {
-        if (self.stopped)() {
-            return Err(Failure::Abandoned(STOPPED));
-        }
-        let scope = match &lent.server.transport {
+    ) -> Result<Lent<'e>, Failure> {
+        let unstopped = || match (self.stopped)() {
+            true => Err(Failure::Abandoned(STOPPED)),
+            false => Ok(()),
+        };
+        unstopped()?;
+        let scope = match &entry.server.transport {
             Transport::Stdio { command, args, env } => {
-                self.permit_stdio(lent, &shell::argv(command, args), env, using)?
+                self.permit_stdio(entry, &shell::argv(command, args), env, using)?
             }
             Transport::Http { address, .. } => {
-                self.permit_http(lent, address, using.unwrap_or(Use::List))?
+                self.permit_http(entry, address, using.unwrap_or(Use::List))?
             }
         };
         // The person may have stopped while the gate asked them: nothing starts then.
-        if (self.stopped)() {
-            return Err(Failure::Abandoned(STOPPED));
-        }
-        if (lent.peer.as_ref()).is_some_and(|(running, _)| *running == scope) {
-            return Ok(());
-        }
-        // The one running in another scope ends before its successor starts.
-        lent.peer = None;
+        unstopped()?;
         let deadline = Instant::now() + startup;
-        let peer = match lent.server.transport {
+        let within = (deadline, self.stopped as &dyn Fn() -> bool);
+        entry.lend(scope, within, |server| match &server.transport {
             Transport::Stdio { .. } => {
                 let hidden = (self.hidden)();
-                let server = &lent.server;
-                Peer::stdio(
+                let peer = Peer::stdio(
                     server,
                     self.workspace,
                     &hidden,
                     scope,
                     deadline,
                     self.stopped,
-                )?
+                )?;
+                // Its tools as they are now: those kept may be an older server's. One that does not
+                // list them may still be called.
+                let lists = matches!(using, Some(Use::List));
+                if peer.tools
+                    && !lists
+                    && let Ok(mut tools) = list(&peer, deadline, self.stopped)
+                {
+                    redact(&mut tools, &Secrets::of(server, Some(&peer)));
+                    entry.listed(&tools);
+                }
+                Ok(peer)
             }
-            Transport::Http { .. } => Peer::http(&lent.server, self.web, deadline, self.stopped)?,
-        };
-        lent.peer = Some((scope, peer));
-        Ok(())
+            Transport::Http { .. } => Peer::http(server, self.web, deadline, self.stopped),
+        })
     }
 
     /// The scope a stdio server runs this use in: the gate's answer to its whole command.
     fn permit_stdio(
         &self,
-        lent: &Lent<'_>,
+        entry: &Entry,
         command: &str,
         env: &[super::config::Variable],
         using: Option<Use<'_>>,
     ) -> Result<Scope, Failure> {
-        let server = &lent.server;
+        let server = &entry.server;
         let (action, given) = match using {
             None | Some(Use::List) => ("connect to MCP".to_owned(), String::new()),
             Some(Use::Call(tool, arguments)) => (
                 format!("call MCP tool {tool} via"),
-                format!(": {}", given(lent, arguments)),
+                format!(": {}", given(entry, arguments)),
             ),
         };
         let vars = (env.iter())
@@ -151,13 +157,8 @@ impl Bash<'_> {
 
     /// Whether an HTTP server may be used so: llx itself goes on the network, and what the tool
     /// does there no sandbox keeps, so only an allow lets it through.
-    fn permit_http(
-        &self,
-        lent: &Lent<'_>,
-        address: &str,
-        using: Use<'_>,
-    ) -> Result<Scope, Failure> {
-        let server = &lent.server;
+    fn permit_http(&self, entry: &Entry, address: &str, using: Use<'_>) -> Result<Scope, Failure> {
+        let server = &entry.server;
         // A rule is matched against the whole address; the person is shown it with its query
         // folded, and the arguments with every secret taken out, the session's id among them.
         let place = shown(address);
@@ -171,7 +172,7 @@ impl Bash<'_> {
                 format!(
                     "call MCP tool {tool} of {} at {place}: {}",
                     server.name,
-                    given(lent, arguments)
+                    given(entry, arguments)
                 ),
             ),
         };
@@ -191,10 +192,12 @@ impl Bash<'_> {
     }
 }
 
-/// A call's `arguments` as the person is shown them: whole, but for the secrets of `lent`'s server.
-fn given(lent: &Lent<'_>, arguments: &Map<String, Value>) -> Value {
+/// A call's `arguments` as the person is shown them: whole, but for the secrets of `entry`'s server.
+fn given(entry: &Entry, arguments: &Map<String, Value>) -> Value {
     let mut given = Value::Object(arguments.clone());
-    let peer = lent.peer.as_ref().map(|(_, peer)| peer);
-    redact(&mut given, &Secrets::of(&lent.server, peer));
+    redact(
+        &mut given,
+        &Secrets::of(&entry.server, entry.running().as_deref()),
+    );
     given
 }

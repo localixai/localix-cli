@@ -16,23 +16,21 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use contracts::web::{Method, Request, Web};
-use serde_json::Value;
 
 use self::halt::Halt;
 use self::worker::{Job, Kind};
 use super::config::{Server, Transport};
 use super::failure::Failure;
-use super::peer::{GRACE, In, wait_on};
+use super::peer::{GRACE, In};
 use super::process::MAX_FRAME;
 
-/// The most exchanges a session runs at once: a call, its cancellation and a ping, with room.
-pub(super) const WORKERS: usize = 8;
+/// The most exchanges a session runs at once: the calls a program makes together, each with its
+/// cancellation and its ping, with room.
+pub(super) const WORKERS: usize = 64;
 
 pub(super) struct Session {
     shared: Arc<Shared>,
-    running: Vec<Running>,
-    /// The way back of each request whose answer is still waited for.
-    answers: Vec<(u64, Receiver<In>)>,
+    running: Mutex<Vec<Running>>,
 }
 
 /// An exchange under way: the request it carries, if it is one, its stop, its deadline and its
@@ -78,8 +76,7 @@ impl Session {
         };
         Ok(Self {
             shared: Arc::new(shared),
-            running: Vec::new(),
-            answers: Vec::new(),
+            running: Mutex::default(),
         })
     }
 
@@ -94,14 +91,14 @@ impl Session {
     }
 
     /// The request `id` (`opening` the session: the handshake) posted on a worker of its own,
-    /// given up at `deadline`; its answer, or why none came, waits for [`Session::wait`].
+    /// given up at `deadline`: where its answer, or why none came, waits.
     pub(super) fn request(
-        &mut self,
+        &self,
         frame: Vec<u8>,
         id: u64,
         opening: bool,
         deadline: Instant,
-    ) -> Result<(), Failure> {
+    ) -> Result<Receiver<In>, Failure> {
         let (answer, back) = sync_channel(1);
         let kind = Kind::Request {
             id,
@@ -109,48 +106,18 @@ impl Session {
             opening,
         };
         self.start(kind, frame, deadline)?;
-        self.answers.push((id, back));
-        Ok(())
-    }
-
-    /// A notification posted on a worker of its own.
-    pub(super) fn notify(&mut self, frame: Vec<u8>, deadline: Instant) -> Result<(), Failure> {
-        self.start(Kind::Notice { after: None }, frame, deadline)
+        Ok(back)
     }
 
     /// A notification posted and its exchange waited for: what is sent after it reaches the
     /// server after it, and a server that did not take it (anything but 202) fails the session.
-    pub(super) fn deliver(&mut self, frame: Vec<u8>, deadline: Instant) -> Result<(), Failure> {
-        self.notify(frame, deadline)?;
-        let Some(running) = self.running.pop() else {
-            return Err(Failure::Broken("MCP notification was not sent"));
-        };
-        match running.worker.join() {
+    pub(super) fn deliver(&self, frame: Vec<u8>, deadline: Instant) -> Result<(), Failure> {
+        let kind = Kind::Notice { after: None };
+        match self.exchange(kind, frame, deadline)?.worker.join() {
             Ok(Ok(())) => Ok(()),
             Ok(Err(why)) => Err(Failure::Broken(why)),
             Err(_) => Err(Failure::Broken("MCP notification failed")),
         }
-    }
-
-    /// Request `id`'s answer, waited for until `deadline` or a stop; its way back closed after,
-    /// whatever came, so a late answer waits nowhere.
-    pub(super) fn wait(
-        &mut self,
-        id: u64,
-        deadline: Instant,
-        stopped: &dyn Fn() -> bool,
-    ) -> Result<Value, Failure> {
-        let at = self.answers.iter().position(|(waiting, _)| *waiting == id);
-        let Some((_, back)) = at.map(|at| self.answers.swap_remove(at)) else {
-            return Err(Failure::Broken("MCP request was not sent"));
-        };
-        wait_on(
-            &back,
-            id,
-            deadline,
-            stopped,
-            "MCP exchange ended without an answer",
-        )
     }
 
     /// Request `id` given up: its exchange told to stop (it reads, resumes and sends nothing
@@ -159,12 +126,14 @@ impl Session {
     /// slow the server is to answer, it has the cancellation while it works. A cancellation that
     /// still reached it first, on another connection, names a request it does not know, which
     /// the specification has it ignore.
-    pub(super) fn cancel(&mut self, id: u64, frame: Vec<u8>) -> Result<(), Failure> {
-        let running = self.running.iter().find(|running| running.id == Some(id));
+    pub(super) fn cancel(&self, id: u64, frame: Vec<u8>) -> Result<(), Failure> {
+        let running = (crate::lock(&self.running).iter())
+            .find(|running| running.id == Some(id))
+            .map(|running| (Arc::clone(&running.halt), running.deadline + GRACE));
         let (after, deadline) = match running {
-            Some(running) => {
-                running.halt.halt();
-                (Some(Arc::clone(&running.halt)), running.deadline + GRACE)
+            Some((halt, deadline)) => {
+                halt.halt();
+                (Some(halt), deadline)
             }
             None => (None, Instant::now() + GRACE),
         };
@@ -177,8 +146,9 @@ impl Session {
     /// session (a server that will not answers 405, which is as good); every worker joined. A
     /// worker held in a read the server never ends returns at its deadline at the latest.
     pub(super) fn end(&mut self) {
-        let (requests, notices): (Vec<_>, Vec<_>) = (std::mem::take(&mut self.running).into_iter())
-            .partition(|running| running.id.is_some());
+        let running = std::mem::take(&mut *crate::lock(&self.running));
+        let (requests, notices): (Vec<_>, Vec<_>) =
+            (running.into_iter()).partition(|running| running.id.is_some());
         for running in &requests {
             running.halt.halt();
         }
@@ -206,18 +176,25 @@ impl Session {
         }
     }
 
-    fn start(&mut self, kind: Kind, frame: Vec<u8>, deadline: Instant) -> Result<(), Failure> {
+    /// An exchange started, and kept until it ends.
+    fn start(&self, kind: Kind, frame: Vec<u8>, deadline: Instant) -> Result<(), Failure> {
+        // The workers that ended are joined; a session with too many still going is broken.
+        let mut running = crate::lock(&self.running);
+        let (done, going): (Vec<_>, Vec<_>) = (std::mem::take(&mut *running).into_iter())
+            .partition(|running| running.worker.is_finished());
+        *running = going;
+        let started = match running.len() < WORKERS {
+            true => (self.exchange(kind, frame, deadline)).map(|exchange| running.push(exchange)),
+            false => Err(Failure::Broken("MCP server has too many requests open")),
+        };
+        drop(running);
+        (done.into_iter()).for_each(|running| drop(running.worker.join()));
+        started
+    }
+
+    fn exchange(&self, kind: Kind, frame: Vec<u8>, deadline: Instant) -> Result<Running, Failure> {
         if crate::lock(&self.shared.agreed).expired {
             return Err(Failure::Broken("MCP session expired"));
-        }
-        // The workers that ended are joined; a session with too many still going is broken.
-        let (done, going): (Vec<_>, Vec<_>) = (std::mem::take(&mut self.running).into_iter())
-            .partition(|running| running.worker.is_finished());
-        self.running = going;
-        done.into_iter()
-            .for_each(|running| drop(running.worker.join()));
-        if self.running.len() >= WORKERS {
-            return Err(Failure::Broken("MCP server has too many requests open"));
         }
         let id = match &kind {
             Kind::Request { id, .. } => Some(*id),
@@ -235,13 +212,12 @@ impl Session {
             .name("llx-mcp-http".into())
             .spawn(move || worker::run(&job))
             .map_err(|_private| Failure::Broken("cannot start an MCP exchange"))?;
-        self.running.push(Running {
+        Ok(Running {
             id,
             halt,
             deadline,
             worker,
-        });
-        Ok(())
+        })
     }
 }
 

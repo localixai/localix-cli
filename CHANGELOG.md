@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+- **MCP servers are called by a program, and a job of many calls takes one step.** The model writes
+  a short JavaScript program in which each server is an object and each of its tools a function; it
+  makes many calls at once, computes on what they give, and only what it prints comes back. It is a
+  tool of its own, `mcp`, offered while the session has servers, in place of `bash`'s `mcp` action,
+  which took a step for every call. A job of 74 calls to a server 200 ms away takes gpt-6.1-terra
+  and gpt-6-luna 10 s, where it took 86 s and 83 s; with the server on the same machine it takes 9
+  s, where it took 63 s and 68 s, and 15 s and 12 s when llx never met the server. All 36 runs were
+  right, where gpt-6-luna got 4 of 10 wrong. The variables of a program stay for the next one and
+  the model is told their names, so a second question about the same data asks for none of it again.
+  It runs in an engine with no files, network or processes in it, and each call it makes passes your
+  rules and hooks as before. The engine adds 0.7 to 1 MB to the binary ([Tools](docs/tools.md#mcp)).
+- **A program that waits for each call before the next does not have to.** Many models go down a
+  list in a plain loop, and with a server 200 ms away a job of 74 calls then took DeepSeek V4.1
+  Flash up to 34 s. From the second call on llx makes the next ones ahead, and the slowest of those
+  runs takes 8.5 s. It does so only for tools their server marks as reading (`readOnlyHint`), never
+  where you would be asked, and says how many calls it made for nothing. Up to 32 calls run at once,
+  where 16 did ([Tools](docs/tools.md#mcp)).
+- **Calls made at once ask one question.** A program that calls a remote server many times asks about
+  the first; "don't ask again" lets the others through, and a no refuses the whole program. Agents
+  that waited to ask the same thing are settled by one answer too.
+- **In an editor, an approval can also be "don't ask again"**, for what it names, as at the terminal:
+  a server's address, one command word for word, one file. It offered yes or no alone.
+- **For plugin hooks**, a call of a server's tool now comes as the tool `mcp`, its input `server`,
+  `tool` and `arguments`, where it came as `bash` with an `mcp` field; its portable `mcp` profile is as
+  it was. The program that makes it comes first, as a call of `mcp` whose input is the program's text.
+  A hook that looked for the old shape must look for the new one.
+- **llx learns what an MCP server's tools give.** Few servers say it, so the model spent a step on
+  each to find out. llx keeps the names of the fields and the kinds of their values, never a value, in
+  `~/.config/llx/mcp`, and tells the model from the first step of the next session.
+- **An editor's local MCP servers start side by side** before the first prompt, not one after another.
+- **A setting of an MCP server's is no longer taken for its secret.** With `DEBUG=1` in its
+  environment, every 1 in what it answered read `[REDACTED]`. A switch or a number of up to three
+  digits stays; a value taken out of JSON leaves it JSON.
+- **An MCP server that answers one call at a time is not given up while it goes on answering**, one
+  that is asked too often (429) keeps its session, and an answer may be 8 MB, where it was 1.
 - **The ← list says how many older sessions it leaves out**, under its last row. It stopped at 20
   without a word.
 - **An editor titles a finished call with what was done**: "Ran cargo test", where it kept

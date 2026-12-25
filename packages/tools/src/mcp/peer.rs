@@ -1,49 +1,129 @@
 //! One connection to a server, whichever transport carries it (a child's stdio, or Streamable
-//! HTTP): its handshake, requests within a deadline, and a request given up cancelled as the
-//! specification says.
+//! HTTP): its handshake, any number of requests at once, each within its deadline and with a way
+//! back of its own, and a request given up cancelled as the specification says.
 
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use contracts::web::Web;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::config::Server;
 use super::failure::Failure;
 use super::http::Session;
-use super::process::Pipe;
+use super::process::{self, Pipe, read};
 use super::spec::{self, Ask};
 use crate::shell::Scope;
 use crate::workspace::Workspace;
 
-const CHECK_STOP: Duration = Duration::from_millis(25);
+pub(super) const CHECK_STOP: Duration = Duration::from_millis(25);
 pub(super) const STOPPED: &str = "MCP request cancelled";
 pub(super) const LATE: &str = "MCP server did not answer in time";
+pub(super) const BUSY: &str = "it is asked too often: make fewer calls at once";
 pub(super) const PING: Duration = Duration::from_secs(2);
 pub(super) const GRACE: Duration = Duration::from_secs(2);
+/// The messages that wait for a stdio server to read them: the requests a program makes at once, and
+/// a burst of answers to the server's own.
+const ROOM: usize = 64;
 
-/// What reaches a peer from its transport.
+/// What comes back for a request.
 pub(super) enum In {
-    /// A message for a request of ours.
-    Message(Value),
-    /// The connection broke, and why.
-    Broken(&'static str),
-    /// The request `id` came to nothing, and why (an HTTP exchange of its own that failed).
-    Lost(u64, &'static str),
+    /// The server's answer to it.
+    Answer(Value),
+    /// It came to nothing, and why: the connection broke, or its own exchange failed.
+    Lost(&'static str),
 }
 
-/// The transport a peer's messages go out on: a child's stdio, read on one channel for every
-/// answer, or an HTTP session, with a way back of its own for each request.
+/// The transport a peer's messages go out on: a child's stdio, where one reader hands each answer
+/// to its request, or an HTTP session, where each request is an exchange of its own.
 enum Link {
-    Stdio { pipe: Pipe, receive: Receiver<In> },
+    Stdio { pipe: Pipe, answers: Arc<Answers> },
     Http(Session),
 }
 
 pub(super) struct Peer {
     link: Link,
-    next: u64,
+    next: AtomicU64,
     pub(super) tools: bool,
+}
+
+/// The ways back of the requests a stdio server owes an answer, by their ids.
+struct Answers {
+    owed: Mutex<Owed>,
+    /// When it last gave one: a server that answers one request at a time is not late with the last
+    /// of many while it goes on answering the others.
+    heard: Mutex<Instant>,
+}
+
+impl Default for Answers {
+    fn default() -> Self {
+        Self {
+            owed: Mutex::default(),
+            heard: Mutex::new(Instant::now()),
+        }
+    }
+}
+
+enum Owed {
+    To(BTreeMap<u64, SyncSender<In>>),
+    /// The server's output ended, and why: it answers nothing more.
+    Nothing(&'static str),
+}
+
+impl Default for Owed {
+    fn default() -> Self {
+        Self::To(BTreeMap::new())
+    }
+}
+
+impl Answers {
+    /// The way back of request `id`, made before it is sent.
+    fn expect(&self, id: u64) -> Receiver<In> {
+        // Room for the one answer a request has.
+        let (answer, back) = sync_channel(1);
+        match &mut *crate::lock(&self.owed) {
+            Owed::To(waiting) => {
+                waiting.insert(id, answer);
+            }
+            Owed::Nothing(why) => {
+                let _ = answer.try_send(In::Lost(why));
+            }
+        }
+        back
+    }
+
+    /// `message` handed to the request it answers; one nobody waits for (given up, or never made)
+    /// is passed over.
+    fn give(&self, message: Value) {
+        let to = match &mut *crate::lock(&self.owed) {
+            Owed::To(waiting) => message["id"].as_u64().and_then(|id| waiting.remove(&id)),
+            Owed::Nothing(_) => None,
+        };
+        if let Some(answer) = to {
+            *crate::lock(&self.heard) = Instant::now();
+            let _ = answer.try_send(In::Answer(message));
+        }
+    }
+
+    /// Request `id` is given up.
+    fn forget(&self, id: u64) {
+        if let Owed::To(waiting) = &mut *crate::lock(&self.owed) {
+            waiting.remove(&id);
+        }
+    }
+
+    /// The server answers nothing more: every request that waits is told `why`.
+    fn end(&self, why: &'static str) {
+        let was = std::mem::replace(&mut *crate::lock(&self.owed), Owed::Nothing(why));
+        if let Owed::To(waiting) = was {
+            for answer in waiting.into_values() {
+                let _ = answer.try_send(In::Lost(why));
+            }
+        }
+    }
 }
 
 impl Peer {
@@ -59,9 +139,13 @@ impl Peer {
         // An old peer may have taken seconds to end since the caller looked: nothing launches
         // once the person stopped or the time is up.
         on_time(deadline, stopped)?;
-        let (inbound, receive) = sync_channel(4);
-        let pipe = Pipe::start(server, workspace, hidden, scope, inbound)?;
-        Self::open(Link::Stdio { pipe, receive }, deadline, stopped)
+        let answers = Arc::new(Answers::default());
+        let to = Arc::clone(&answers);
+        let launched = process::launched(server, workspace, hidden, scope)?;
+        let pipe = Pipe::start(launched, ROOM, move |stdout, back| {
+            to.end(read(stdout, &mut |message| to.give(message), back));
+        })?;
+        Self::open(Link::Stdio { pipe, answers }, deadline, stopped)
     }
 
     /// An HTTP server's session, its handshake made by `deadline`.
@@ -79,16 +163,16 @@ impl Peer {
     fn open(link: Link, deadline: Instant, stopped: &dyn Fn() -> bool) -> Result<Self, Failure> {
         let mut peer = Self {
             link,
-            next: 0,
+            next: AtomicU64::new(1),
             tools: false,
         };
         // Never cancelled, as the specification asks: a start given up ends the server instead.
-        let initialize = peer.send(Ask::Initialize, deadline)?;
-        let init = peer.wait(initialize, deadline, stopped)?;
+        let (_, back) = peer.send(Ask::Initialize, deadline)?;
+        let init = answer(&back, &|| deadline, stopped)?;
         let incompatible = Failure::Broken("incompatible MCP server initialization");
         peer.tools = spec::handshake(&init).ok_or(incompatible)?;
         let initialized = spec::initialized()?;
-        match &mut peer.link {
+        match &peer.link {
             Link::Stdio { pipe, .. } => pipe.write(initialized)?,
             // Each message its own exchange: no request may overtake the end of the handshake.
             Link::Http(session) => {
@@ -104,15 +188,20 @@ impl Peer {
     /// as any other id is. One that ran out of time is followed by a ping: a server that answers
     /// it was slow and stays, one that does not is stuck.
     pub(super) fn request(
-        &mut self,
+        &self,
         ask: Ask,
         deadline: Instant,
         stopped: &dyn Fn() -> bool,
     ) -> Result<Value, Failure> {
         // Asked to stop while the gate asked the person, or already late: nothing is sent.
         on_time(deadline, stopped)?;
-        let id = self.send(ask, deadline)?;
-        let why = match self.wait(id, deadline, stopped) {
+        let wait = deadline.saturating_duration_since(Instant::now());
+        let (id, back) = self.send(ask, deadline)?;
+        let until = || match &self.link {
+            Link::Stdio { answers, .. } => deadline.max(*crate::lock(&answers.heard) + wait),
+            Link::Http(_) => deadline,
+        };
+        let why = match answer(&back, &until, stopped) {
             Err(Failure::Abandoned(why)) => why,
             answer @ (Ok(_)
             | Err(Failure::Rejected(_) | Failure::Broken(_) | Failure::Refused(_))) => {
@@ -122,17 +211,20 @@ impl Peer {
         // Over HTTP, its exchange stops, and the cancellation goes once the request reached the
         // server, never ahead of it.
         let cancelled = spec::cancelled(id, why)?;
-        if let Link::Http(session) = &mut self.link {
-            session.cancel(id, cancelled)?;
-        } else {
-            self.notify(cancelled, Instant::now() + GRACE)?;
+        match &self.link {
+            Link::Stdio { pipe, answers } => {
+                answers.forget(id);
+                pipe.write(cancelled)?;
+            }
+            Link::Http(session) => session.cancel(id, cancelled)?,
         }
         if why != LATE {
             return Err(Failure::Abandoned(why));
         }
         // Any answer, an error too, shows the server still reads and writes.
-        let ping = self.send(Ask::Ping, Instant::now() + PING)?;
-        match self.wait(ping, Instant::now() + PING, stopped) {
+        let soon = Instant::now() + PING;
+        let (_, pong) = self.send(Ask::Ping, soon)?;
+        match answer(&pong, &|| soon, stopped) {
             Ok(_) | Err(Failure::Rejected(_) | Failure::Abandoned(STOPPED)) => {
                 Err(Failure::Abandoned(why))
             }
@@ -142,31 +234,20 @@ impl Peer {
         }
     }
 
-    fn send(&mut self, ask: Ask, deadline: Instant) -> Result<u64, Failure> {
-        self.next += 1;
-        let id = self.next;
+    /// `ask` sent: its id, and where its answer comes.
+    fn send(&self, ask: Ask, deadline: Instant) -> Result<(u64, Receiver<In>), Failure> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
         let opening = matches!(ask, Ask::Initialize);
         let frame = spec::request(ask, id)?;
-        match &mut self.link {
-            Link::Stdio { pipe, .. } => pipe.write(frame)?,
-            Link::Http(session) => session.request(frame, id, opening, deadline)?,
-        }
-        Ok(id)
-    }
-
-    /// The answer to request `id`; the transport has answered the server's own requests.
-    fn wait(
-        &mut self,
-        id: u64,
-        deadline: Instant,
-        stopped: &dyn Fn() -> bool,
-    ) -> Result<Value, Failure> {
-        match &mut self.link {
-            Link::Stdio { receive, .. } => {
-                wait_on(receive, id, deadline, stopped, "MCP server closed stdout")
+        let back = match &self.link {
+            Link::Stdio { pipe, answers } => {
+                let back = answers.expect(id);
+                pipe.write(frame)?;
+                back
             }
-            Link::Http(session) => session.wait(id, deadline, stopped),
-        }
+            Link::Http(session) => session.request(frame, id, opening, deadline)?,
+        };
+        Ok((id, back))
     }
 
     /// The id of its session, an HTTP server's that gave one.
@@ -176,14 +257,6 @@ impl Peer {
             Link::Http(session) => session.id(),
         }
     }
-
-    /// A notification sent, which nothing answers.
-    pub(super) fn notify(&mut self, frame: Vec<u8>, deadline: Instant) -> Result<(), Failure> {
-        match &mut self.link {
-            Link::Stdio { pipe, .. } => pipe.write(frame),
-            Link::Http(session) => session.notify(frame, deadline),
-        }
-    }
 }
 
 impl Drop for Peer {
@@ -191,46 +264,39 @@ impl Drop for Peer {
     /// HTTP's session deleted and its exchanges joined.
     fn drop(&mut self) {
         match &mut self.link {
-            Link::Stdio { pipe, receive } => pipe.end(receive),
+            Link::Stdio { pipe, .. } => pipe.end(),
             Link::Http(session) => session.end(),
         }
     }
 }
 
-/// The answer to request `id` from `receive`, waited for until `deadline` or a stop; `closed`
-/// says why there is none when the way back closed.
-pub(super) fn wait_on(
-    receive: &Receiver<In>,
-    id: u64,
-    deadline: Instant,
+/// The answer that comes on `back`, waited for until what `until` says, or a stop.
+fn answer(
+    back: &Receiver<In>,
+    until: &dyn Fn() -> Instant,
     stopped: &dyn Fn() -> bool,
-    closed: &'static str,
 ) -> Result<Value, Failure> {
     loop {
-        on_time(deadline, stopped)?;
-        let left = deadline.saturating_duration_since(Instant::now());
-        match receive.recv_timeout(left.min(CHECK_STOP)) {
-            Ok(In::Message(mut message)) if message["id"] == id => {
-                return spec::answer(&mut message);
+        on_time(until(), stopped)?;
+        let left = until().saturating_duration_since(Instant::now());
+        let lost = match back.recv_timeout(left.min(CHECK_STOP)) {
+            Ok(In::Answer(mut message)) => return spec::answer(&mut message),
+            Err(RecvTimeoutError::Timeout) => continue,
+            // It took no more than this one request, and stands.
+            Ok(In::Lost(BUSY)) => {
+                return Err(Failure::Rejected(json!({"code": 429, "message": BUSY})));
             }
-            Ok(In::Broken(why)) => return Err(Failure::Broken(why)),
-            // A request lost as its time ran out ran out of time, as any other.
-            Ok(In::Lost(lost, why)) if lost == id => {
-                on_time(deadline, stopped)?;
-                return Err(Failure::Broken(why));
-            }
-            Ok(In::Message(_) | In::Lost(..)) | Err(RecvTimeoutError::Timeout) => {}
-            // A way back that closed at the deadline is a request out of time, as any other.
-            Err(RecvTimeoutError::Disconnected) => {
-                on_time(deadline, stopped)?;
-                return Err(Failure::Broken(closed));
-            }
-        }
+            Ok(In::Lost(why)) => why,
+            Err(RecvTimeoutError::Disconnected) => "MCP exchange ended without an answer",
+        };
+        // One lost as its time ran out ran out of time, as any other.
+        on_time(until(), stopped)?;
+        return Err(Failure::Broken(lost));
     }
 }
 
 /// Whether there is still time, and no stop: nothing goes out otherwise.
-fn on_time(deadline: Instant, stopped: &dyn Fn() -> bool) -> Result<(), Failure> {
+pub(super) fn on_time(deadline: Instant, stopped: &dyn Fn() -> bool) -> Result<(), Failure> {
     if stopped() {
         return Err(Failure::Abandoned(STOPPED));
     }

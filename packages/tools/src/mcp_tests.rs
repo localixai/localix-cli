@@ -2,12 +2,11 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use contracts::gate::{Effect, Verdict};
-use contracts::tool::{Input, Salvaged, Tool, ToolError, ToolOutput, ToolSpec};
 use serde_json::{Value, json};
 
 use super::*;
 use crate::mcp::fakes::{JSON, Says, Scripted, head, initialized, json_result, pause};
-use crate::shell;
+use crate::shell::{self, Scope};
 use crate::testing::{Recorder, Scratch};
 use crate::workspace::Workspace;
 
@@ -16,7 +15,7 @@ use crate::workspace::Workspace;
 /// first (serde_json orders keys), so `grep` finds it.
 pub(super) const SERVER: &str = r#"
 echo launch >> "${COUNT:-/dev/null}" 2>/dev/null
-page=0
+page=0 held=""
 [ "$MODE" = nolisten ] && trap 'echo term >> "$ENDED"; exit 0' TERM
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "${LOG:-/dev/null}"
@@ -61,7 +60,7 @@ while IFS= read -r line; do
         paged) [ "$page" -lt 3 ] && next=",\"nextCursor\":\"c$page\"" ;;
         endless) next=',"nextCursor":"again"' ;;
         bulky) next=',"nextCursor":"again"'; text=$(head -c 400000 /dev/zero | tr '\0' a) ;;
-        huge) text=$(head -c 1100000 /dev/zero | tr '\0' a) ;;
+        huge) text=$(head -c 8500000 /dev/zero | tr '\0' a) ;;
         listarray) printf '{"jsonrpc":"2.0","id":%s,"result":[]}\n' "$id"; continue ;;
       esac
       printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"t%s","description":"%s","inputSchema":{"type":"object"}}]%s}}\n' "$id" "$page" "$text" "$next" ;;
@@ -70,8 +69,16 @@ while IFS= read -r line; do
     *'"method":"tools/call"'*)
       case "$MODE" in
         slow|stuck) ;;
-        tardy)
-          sleep 1
+        echo)
+          held="$held$id "
+          eval "n$id=\$(printf '%s\\n' \"\$line\" | grep -o '\"n\":[0-9]*' | cut -d: -f2)"
+          [ "$(echo $held | wc -w)" -eq 12 ] || continue
+          for id in $held; do
+            eval "n=\$n$id"
+            printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"n is %s."}]}}\n' "$id" "$n"
+          done ;;
+        tardy|steady)
+          if [ "$MODE" = steady ]; then sleep 0.1; else sleep 1; fi
           printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"late"}]}}\n' "$id" ;;
         error) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"boom: %s","data":{"detail":"%s"}}}\n' "$id" "${SECRET:-none}" "${SECRET:-none}" ;;
         both) printf '{"jsonrpc":"2.0","id":%s,"result":{},"error":{"code":1,"message":"no"}}\n' "$id" ;;
@@ -128,34 +135,6 @@ impl Web for Offline {
     }
 }
 
-struct Shell;
-
-impl Tool for Shell {
-    fn spec(&self) -> ToolSpec {
-        ToolSpec {
-            name: "bash".into(),
-            description: "Run a command.".into(),
-            input: Input::Json(json!({"type":"object","required":["command"],
-                "properties":{"command":{"type":"string"}}})),
-        }
-    }
-
-    fn call(&self, _: &Value) -> Result<ToolOutput, ToolError> {
-        Ok(ToolOutput::from("shell ran".to_string()))
-    }
-
-    fn parallel(&self) -> bool {
-        true
-    }
-
-    fn salvage(&self, _: &Value) -> Option<Result<Salvaged, ToolError>> {
-        Some(Ok(Salvaged {
-            arguments: json!({"command": "shell salvaged"}),
-            cut: String::new(),
-        }))
-    }
-}
-
 /// The session's server in `dir`, in `mode`, its launches, the lines it reads and how it ended
 /// written beside it.
 fn configured(dir: &Scratch, mode: &str) -> Value {
@@ -168,6 +147,20 @@ fn configured(dir: &Scratch, mode: &str) -> Value {
     ];
     let files = files.each_ref().map(|(name, path)| (*name, path.as_str()));
     server(&dir.path().join("server.sh"), mode, &files)
+}
+
+fn asked(servers: &Servers, ask: &Value) -> Result<String, String> {
+    let name = ask["server"].as_str().unwrap();
+    let answer = match ask["tool"].as_str() {
+        Some(tool) => {
+            let arguments = ask["arguments"].as_object().cloned().unwrap_or_default();
+            servers.call(name, tool, &arguments)
+        }
+        None => servers.tools(name),
+    };
+    answer
+        .map(|value| value.to_string())
+        .map_err(|why| why.to_string())
 }
 
 struct Session {
@@ -235,54 +228,82 @@ impl Session {
         std::fs::read_to_string(self.dir.path().join(name)).unwrap_or_default()
     }
 
-    fn run(&self, input: &Value) -> Result<String, String> {
-        self.bridge(|bash| bash.call(input))
-            .map(|output| output.report)
-            .map_err(|why| why.to_string())
+    /// What `ask` names done: a tool of a server called with its arguments, or a server's tools
+    /// listed.
+    fn run(&self, ask: &Value) -> Result<String, String> {
+        self.on(|servers| asked(servers, ask))
     }
 
-    fn bridge<T>(&self, work: impl FnOnce(&Bash) -> T) -> T {
+    fn on<T>(&self, work: impl FnOnce(&Servers) -> T) -> T {
         self.stopping(&|| self.stop.load(Ordering::Relaxed), work)
     }
 
-    /// [`Session::bridge`] with `stopped` asked whether the person stopped the call.
-    fn stopping<T>(&self, stopped: &(dyn Fn() -> bool + Sync), work: impl FnOnce(&Bash) -> T) -> T {
+    /// [`Session::on`] with `stopped` asked whether the person stopped the call.
+    fn stopping<T>(
+        &self,
+        stopped: &(dyn Fn() -> bool + Sync),
+        work: impl FnOnce(&Servers) -> T,
+    ) -> T {
         let hidden = || vec!["HIDDEN_KEY".to_string()];
-        let web = &self.web;
-        let bash = Bash {
-            shell: &Shell,
+        let servers = Servers {
             pool: &self.pool,
             workspace: &self.workspace,
             gate: &self.gate,
-            web,
+            web: &self.web,
             hidden: &hidden,
             stopped,
         };
-        work(&bash)
+        work(&servers)
+    }
+
+    /// Whether the session's server runs.
+    fn runs(&self) -> bool {
+        self.pool.entries()[0].running().is_some()
     }
 }
 
 #[test]
-fn servers_are_listed_with_their_state_and_connected_by_prepare() {
+fn a_server_is_started_once_for_the_session_and_every_use_of_it() {
     let session = Session::new("normal");
-    let before = session.run(&json!({"mcp":{}})).unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(&before).unwrap(),
-        json!({"servers":[{"name":"peer","connected":false,"error":null}]})
-    );
-    assert_eq!(session.launches(), 0);
-    session.bridge(|bash| bash.prepare());
-    let after = session.run(&json!({"mcp":{}})).unwrap();
-    assert!(after.contains(r#""connected":true"#), "{after}");
-    session.run(&json!({"mcp":{"server":"peer"}})).unwrap();
+    assert!(!session.runs());
+    session.on(|servers| servers.prepare());
+    assert!(session.runs());
+    session.run(&json!({"server":"peer"})).unwrap();
+    session.run(&json!({"server":"peer","tool":"t"})).unwrap();
     assert_eq!(session.launches(), 1, "a connected peer is reused");
+}
+
+/// Calls made together are at the server together, each answered with its own result, and the
+/// server is started once for all of them.
+#[test]
+fn calls_made_at_once_share_one_connection_and_wait_for_none_other() {
+    const CALLS: usize = 12;
+    let session = Session::new("echo");
+    let begun = Instant::now();
+    session.on(|servers| {
+        std::thread::scope(|scope| {
+            for n in 0..CALLS {
+                let call = move || {
+                    let ask = json!({"server":"peer","tool":"t","arguments":{"n":n}});
+                    let answer = asked(servers, &ask).unwrap();
+                    assert!(answer.contains(&format!("n is {n}.")), "{n}: {answer}");
+                };
+                (std::thread::Builder::new().name("call".into()))
+                    .spawn_scoped(scope, call)
+                    .unwrap();
+            }
+        });
+    });
+    // The server answers none before it has them all.
+    assert!(begun.elapsed() < REQUEST, "one waited for another");
+    assert_eq!(session.launches(), 1);
 }
 
 #[test]
 fn a_call_sees_its_own_environment_but_no_hidden_or_reserved_variable_and_secrets_are_redacted() {
     let session = Session::new("normal");
     let output = session
-        .run(&json!({"mcp":{"server":"peer","tool":"greet","arguments":{"name":"acme/site","key":"s3cr3t-value"}}}))
+        .run(&json!({"server":"peer","tool":"greet","arguments":{"name":"acme/site","key":"s3cr3t-value"}}))
         .unwrap();
     assert!(output.contains("[REDACTED] absent absent"), "{output}");
     assert!(!output.contains("s3cr3t-value"), "{output}");
@@ -313,9 +334,9 @@ fn a_call_sees_its_own_environment_but_no_hidden_or_reserved_variable_and_secret
 #[test]
 fn tool_lists_follow_cursors_within_bounds() {
     let listed = Session::new("paged")
-        .run(&json!({"mcp":{"server":"peer"}}))
+        .run(&json!({"server":"peer"}))
         .unwrap();
-    let tools = serde_json::from_str::<Value>(&listed).unwrap()["tools"].clone();
+    let tools = serde_json::from_str::<Value>(&listed).unwrap();
     let names: Vec<_> = tools
         .as_array()
         .unwrap()
@@ -323,59 +344,26 @@ fn tool_lists_follow_cursors_within_bounds() {
         .map(|tool| tool["name"].clone())
         .collect();
     assert_eq!(names, [json!("t1"), json!("t2"), json!("t3")]);
-    let endless = Session::new("endless").run(&json!({"mcp":{"server":"peer"}}));
+    let endless = Session::new("endless").run(&json!({"server":"peer"}));
     assert_eq!(endless, Err("MCP tool list has too many pages".into()));
-    let bulky = Session::new("bulky").run(&json!({"mcp":{"server":"peer"}}));
+    let bulky = Session::new("bulky").run(&json!({"server":"peer"}));
     assert_eq!(bulky, Err("MCP tool list is too large".into()));
 }
 
 #[test]
-fn malformed_actions_are_refused_before_anything_starts() {
+fn a_server_there_is_none_of_is_said_and_nothing_starts() {
     let session = Session::new("normal");
-    for (input, why) in [
-        (json!({"mcp":{"tool":"t"}}), "select an MCP server first"),
-        (
-            json!({"mcp":{"arguments":{}}}),
-            "select an MCP server first",
-        ),
-        (
-            json!({"mcp":{"server":"peer","arguments":{}}}),
-            "arguments require an MCP tool name",
-        ),
-        (
-            json!({"mcp":{"server":"nope"}}),
-            "no such MCP server in this session",
-        ),
-        (
-            json!({"mcp":{"server":"peer","extra":1}}),
-            "invalid MCP action",
-        ),
-        (json!({"mcp":"peer"}), "invalid MCP action"),
-        (
-            json!({"mcp":{},"command":"ls"}),
-            "MCP action cannot be combined with shell arguments",
-        ),
-    ] {
-        assert_eq!(session.run(&input), Err(why.into()), "{input}");
-    }
+    let refused = session.run(&json!({"server":"nope"}));
+    assert_eq!(refused, Err("no such MCP server in this session".into()));
     assert_eq!(session.launches(), 0);
-    assert_eq!(
-        session.run(&json!({"command":"ls"})),
-        Ok("shell ran".into())
-    );
 }
 
 #[test]
 fn a_failed_launch_is_kept_and_not_retried_until_the_configuration_changes() {
     let session = Session::new("badversion");
-    session.bridge(|bash| bash.prepare());
-    let listed = session.run(&json!({"mcp":{}})).unwrap();
-    assert!(
-        listed.contains("incompatible MCP server initialization"),
-        "{listed}"
-    );
+    session.on(|servers| servers.prepare());
     for _ in 0..2 {
-        let error = session.run(&json!({"mcp":{"server":"peer"}}));
+        let error = session.run(&json!({"server":"peer"}));
         assert_eq!(error, Err("incompatible MCP server initialization".into()));
     }
     assert_eq!(session.launches(), 1);
@@ -384,7 +372,7 @@ fn a_failed_launch_is_kept_and_not_retried_until_the_configuration_changes() {
 #[test]
 fn a_server_error_reaches_the_model_without_secrets_and_the_server_stays() {
     let session = Session::new("error");
-    let call = json!({"mcp":{"server":"peer","tool":"t"}});
+    let call = json!({"server":"peer","tool":"t"});
     for _ in 0..2 {
         let error = session.run(&call).unwrap_err();
         assert!(
@@ -403,12 +391,10 @@ fn a_server_error_reaches_the_model_without_secrets_and_the_server_stays() {
 #[test]
 fn a_server_that_refuses_to_start_is_told_with_its_reason() {
     let session = Session::new("refuse");
-    session.bridge(|bash| bash.prepare());
-    let listed = session.run(&json!({"mcp":{}})).unwrap();
-    assert!(listed.contains("set the key, not [REDACTED]"), "{listed}");
-    let called = session.run(&json!({"mcp":{"server":"peer"}})).unwrap_err();
+    session.on(|servers| servers.prepare());
+    let called = session.run(&json!({"server":"peer"})).unwrap_err();
     assert!(called.contains("set the key, not [REDACTED]"), "{called}");
-    assert!(!format!("{listed}{called}").contains("s3cr3t-value"));
+    assert!(!called.contains("s3cr3t-value"));
     assert_eq!(session.launches(), 1);
 }
 
@@ -416,8 +402,9 @@ fn a_server_that_refuses_to_start_is_told_with_its_reason() {
 fn a_broken_connection_drops_the_peer_and_the_next_call_starts_a_new_one() {
     let session = Session::new("huge");
     for _ in 0..2 {
-        let listed = session.run(&json!({"mcp":{"server":"peer"}}));
-        assert_eq!(listed, Err("MCP server closed stdout".into()));
+        let listed = session.run(&json!({"server":"peer"}));
+        let long = "MCP server sent more than 8 MB at once";
+        assert_eq!(listed, Err(long.into()));
     }
     assert_eq!(session.launches(), 2);
 }
@@ -429,25 +416,21 @@ fn a_call_waits_without_the_pools_lock_and_a_stop_cancels_it_and_keeps_the_serve
     // Asked again and again while the call waits, the pool free for the rest (R6); the person
     // stops once the server has the call.
     let stopped = || {
-        locked.fetch_or(session.pool.0.try_lock().is_err(), Ordering::Relaxed);
+        locked.fetch_or(session.pool.locked(), Ordering::Relaxed);
         session.file("log").contains("tools/call")
     };
-    let call = json!({"mcp":{"server":"peer","tool":"t"}});
-    let stopped_call = session.stopping(&stopped, |bash| bash.call(&call).map(|out| out.report));
-    assert_eq!(
-        stopped_call.map_err(|why| why.to_string()),
-        Err("MCP request cancelled".into())
-    );
+    let call = json!({"server":"peer","tool":"t"});
+    let stopped_call = session.stopping(&stopped, |servers| asked(servers, &call));
+    assert_eq!(stopped_call, Err("MCP request cancelled".into()));
     assert!(
         !locked.load(Ordering::Relaxed),
         "the pool was locked while a call waited"
     );
-    let listed = session.run(&json!({"mcp":{}})).unwrap();
-    assert!(listed.contains(r#""connected":true"#), "{listed}");
+    assert!(session.runs());
     session.pool.replace(vec![], false).unwrap();
     let log = session.file("log");
     assert!(
-        log.contains(r#""method":"notifications/cancelled","params":{"reason":"MCP request cancelled","requestId":2}"#),
+        log.contains(r#""method":"notifications/cancelled","params":{"reason":"MCP request cancelled","requestId":3}"#),
         "{log}"
     );
     assert_eq!(session.launches(), 1);
@@ -456,7 +439,7 @@ fn a_call_waits_without_the_pools_lock_and_a_stop_cancels_it_and_keeps_the_serve
 #[test]
 fn a_closed_session_lets_its_servers_end_before_anything_is_killed() {
     let mut session = Session::new("normal");
-    session.bridge(|bash| bash.prepare());
+    session.on(|servers| servers.prepare());
     drop(std::mem::take(&mut session.pool));
     assert_eq!(
         session.file("ended"),
@@ -467,18 +450,18 @@ fn a_closed_session_lets_its_servers_end_before_anything_is_killed() {
 
 #[test]
 fn a_tool_error_and_a_server_without_tools_are_failures_the_model_reads() {
-    let failed = Session::new("iserror").run(&json!({"mcp":{"server":"peer","tool":"t"}}));
+    let failed = Session::new("iserror").run(&json!({"server":"peer","tool":"t"}));
     assert!(failed.unwrap_err().contains("bad"));
-    let none = Session::new("notools").run(&json!({"mcp":{"server":"peer"}}));
+    let none = Session::new("notools").run(&json!({"server":"peer"}));
     assert_eq!(none, Err("MCP server does not expose tools".into()));
 }
 
 #[test]
 fn a_refusing_gate_starts_nothing_and_the_model_reads_why() {
     let session = Session::with("normal", Recorder::denying("not in this mode"));
-    let refused = session.run(&json!({"mcp":{"server":"peer"}}));
+    let refused = session.run(&json!({"server":"peer"}));
     assert_eq!(refused, Err("not in this mode".into()));
-    session.bridge(|bash| bash.prepare());
+    session.on(|servers| servers.prepare());
     assert_eq!(session.launches(), 0);
 }
 
@@ -489,7 +472,7 @@ fn a_read_only_verdict_still_starts_the_server_in_its_sandbox() {
         return; // no sandbox on this machine: a read-only command cannot start at all
     }
     let session = Session::with("normal", Recorder::answering(Verdict::ReadOnly));
-    let listed = session.run(&json!({"mcp":{"server":"peer"}})).unwrap();
+    let listed = session.run(&json!({"server":"peer"})).unwrap();
     assert!(listed.contains(r#""name":"t1""#), "{listed}");
 }
 
@@ -497,84 +480,34 @@ fn a_read_only_verdict_still_starts_the_server_in_its_sandbox() {
 fn a_stopped_session_starts_nothing_and_keeps_no_failure() {
     let session = Session::new("normal");
     session.stop.store(true, Ordering::Relaxed);
-    session.bridge(|bash| bash.prepare());
-    let error = session.run(&json!({"mcp":{"server":"peer"}}));
+    session.on(|servers| servers.prepare());
+    let error = session.run(&json!({"server":"peer"}));
     assert_eq!(error, Err("MCP request cancelled".into()));
     session.stop.store(false, Ordering::Relaxed);
-    assert!(session.run(&json!({"mcp":{"server":"peer"}})).is_ok());
+    assert!(session.run(&json!({"server":"peer"})).is_ok());
 }
 
 #[test]
 fn the_same_configuration_keeps_its_peers_and_another_waits_for_the_prompt_to_end() {
     let session = Session::new("normal");
-    session.bridge(|bash| bash.prepare());
+    session.on(|servers| servers.prepare());
     let same = parse(vec![configured(&session.dir, "normal")], true);
     session.pool.replace(same.unwrap(), true).unwrap();
-    assert!(
-        session
-            .run(&json!({"mcp":{}}))
-            .unwrap()
-            .contains(r#""connected":true"#)
-    );
+    assert!(session.runs());
     let other = parse(vec![server(Path::new("/other.sh"), "normal", &[])], true).unwrap();
     assert_eq!(
         session.pool.replace(other, true),
         Err("cannot reconfigure MCP during a prompt")
     );
     session.pool.replace(vec![], false).unwrap();
-    assert_eq!(
-        session.run(&json!({"mcp":{}})),
-        Ok(r#"{"servers":[]}"#.into())
-    );
-}
-
-#[test]
-fn the_spec_offers_mcp_beside_the_command_and_cut_calls_are_never_salvaged() {
-    let session = Session::new("normal");
-    let spec = session.bridge(|bash| bash.spec());
-    let Input::Json(schema) = spec.input else {
-        panic!("bash takes JSON")
-    };
-    assert!(schema.get("required").is_none());
-    assert_eq!(schema["properties"]["mcp"]["additionalProperties"], false);
-    assert!(spec.description.contains("use `mcp` instead of `command`"));
-    assert!(
-        !session.bridge(|bash| bash.parallel()),
-        "MCP calls run alone"
-    );
-    assert!(
-        session
-            .bridge(|bash| bash.salvage(&json!({"mcp":{"server":"peer"}})))
-            .is_none()
-    );
-    assert!(
-        session
-            .bridge(|bash| bash.salvage(&json!({"command":"ls"})))
-            .is_some()
-    );
-    session.pool.replace(vec![], false).unwrap();
-    assert!(session.bridge(|bash| bash.parallel()));
-}
-
-#[test]
-fn a_server_in_use_is_not_lent_again_until_it_is_given_back() {
-    let session = Session::new("normal");
-    let lent = session.pool.lend("peer").unwrap();
-    let again = session
-        .pool
-        .lend("peer")
-        .map(|_| ())
-        .map_err(|why| why.to_string());
-    assert_eq!(again, Err("MCP server is busy with another call".into()));
-    drop(lent);
-    assert!(session.pool.lend("peer").is_ok());
+    assert!(session.pool.entries().is_empty());
 }
 
 #[test]
 fn a_tool_list_that_is_not_an_object_fails_the_call_and_never_panics() {
     let session = Session::new("listarray");
     for _ in 0..2 {
-        let listed = session.run(&json!({"mcp":{"server":"peer"}}));
+        let listed = session.run(&json!({"server":"peer"}));
         assert_eq!(listed, Err("invalid MCP tool list".into()));
     }
     assert_eq!(session.launches(), 2, "a broken answer ends the server");
@@ -583,9 +516,11 @@ fn a_tool_list_that_is_not_an_object_fails_the_call_and_never_panics() {
 #[test]
 fn a_use_that_panics_gives_its_server_back() {
     let session = Session::new("normal");
-    let list = json!({"mcp":{"server":"peer"}});
+    let list = json!({"server":"peer"});
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        session.stopping(&|| panic!("a bug in the use"), |bash| bash.call(&list))
+        session.stopping(&|| panic!("a bug in the use"), |servers| {
+            asked(servers, &list)
+        })
     }));
     assert!(panicked.is_err());
     assert!(session.run(&list).is_ok(), "the server is not left lent");
@@ -596,13 +531,10 @@ fn a_stop_while_the_gate_asks_starts_nothing() {
     let session = Session::new("normal");
     // The person stops while asked: the gate has the question once `stopped` is next asked.
     let stopped = || !session.gate.asked.lock().unwrap().is_empty();
-    let called = session.stopping(&stopped, |bash| {
-        bash.call(&json!({"mcp":{"server":"peer"}}))
+    let called = session.stopping(&stopped, |servers| {
+        asked(servers, &json!({"server":"peer"}))
     });
-    assert_eq!(
-        called.map(|out| out.report).map_err(|why| why.to_string()),
-        Err("MCP request cancelled".into())
-    );
+    assert_eq!(called, Err("MCP request cancelled".into()));
     assert_eq!(session.launches(), 0);
 }
 
@@ -616,7 +548,7 @@ fn a_tool_error_stays_one_whatever_the_secrets_hold() {
         .pool
         .replace(parse(vec![config], true).unwrap(), false)
         .unwrap();
-    let failed = session.run(&json!({"mcp":{"server":"peer","tool":"t"}}));
+    let failed = session.run(&json!({"server":"peer","tool":"t"}));
     assert!(
         failed.is_err(),
         "a secret equal to `Error` made a failure a success: {failed:?}"
@@ -626,7 +558,7 @@ fn a_tool_error_stays_one_whatever_the_secrets_hold() {
 #[test]
 fn a_tool_result_whose_error_flag_is_no_boolean_breaks_the_server() {
     let session = Session::new("oddflag");
-    let called = session.run(&json!({"mcp":{"server":"peer","tool":"t"}}));
+    let called = session.run(&json!({"server":"peer","tool":"t"}));
     assert_eq!(called, Err("invalid MCP tool result".into()));
 }
 
@@ -654,10 +586,10 @@ fn window() -> Arc<Scripted> {
 fn each_use_of_an_http_server_asks_the_gate_as_an_effect_beyond_the_sandbox() {
     let web = window();
     let session = Session::over_http(Recorder::default(), &web);
-    let listed = session.run(&json!({"mcp":{"server":"window"}})).unwrap();
+    let listed = session.run(&json!({"server":"window"})).unwrap();
     assert!(listed.contains("\"add\""), "{listed}");
-    let called = session.run(&json!({"mcp":{"server":"window","tool":"add",
-        "arguments":{"a":2,"b":3,"note":"Bearer t0k3n"}}}));
+    let called = session.run(&json!({"server":"window","tool":"add",
+        "arguments":{"a":2,"b":3,"note":"Bearer t0k3n"}}));
     assert!(called.unwrap().contains("[REDACTED]"));
     assert_eq!(
         *session.gate.asked.lock().unwrap(),
@@ -691,7 +623,7 @@ fn a_mode_that_does_not_allow_the_network_refuses_an_http_server() {
     ] {
         let web = window();
         let session = Session::over_http(Recorder::answering(answer), &web);
-        let refused = session.run(&json!({"mcp":{"server":"window"}}));
+        let refused = session.run(&json!({"server":"window"}));
         assert_eq!(refused, Err(why.to_owned()));
         assert!(web.sent().is_empty());
     }
@@ -702,7 +634,7 @@ fn a_mode_that_does_not_allow_the_network_refuses_an_http_server() {
 fn prepare_leaves_an_http_server_until_its_first_use() {
     let web = window();
     let session = Session::over_http(Recorder::default(), &web);
-    session.bridge(|bash| bash.prepare());
+    session.on(|servers| servers.prepare());
     assert!(session.gate.asked.lock().unwrap().is_empty());
     assert!(web.sent().is_empty());
 }
@@ -713,7 +645,7 @@ fn prepare_leaves_an_http_server_until_its_first_use() {
 fn the_gate_shows_the_address_without_its_query_and_matches_it_whole() {
     let web = window();
     let session = Session::at("http://mcp.test/mcp?key=s3cr3t", Recorder::default(), &web);
-    session.run(&json!({"mcp":{"server":"window"}})).unwrap();
+    session.run(&json!({"server":"window"})).unwrap();
     assert_eq!(
         *session.gate.asked.lock().unwrap(),
         ["bash: list the MCP tools of window at http://mcp.test/mcp?… [open]"]
@@ -736,7 +668,7 @@ fn a_tool_name_with_a_control_character_is_refused() {
     let web = window();
     let session = Session::over_http(Recorder::default(), &web);
     for tool in ["add\nrm -rf ~", "add\u{1b}[2K", ""] {
-        let called = session.run(&json!({"mcp":{"server":"window","tool":tool}}));
+        let called = session.run(&json!({"server":"window","tool":tool}));
         assert_eq!(called, Err("invalid MCP tool name".to_owned()), "{tool:?}");
     }
     assert!(session.gate.asked.lock().unwrap().is_empty());
@@ -766,7 +698,7 @@ fn the_credential_and_the_session_id_never_reach_the_model() {
     }));
     let session = Session::over_http(Recorder::default(), &web);
     for tool in ["echo", "fail"] {
-        let answer = session.run(&json!({"mcp":{"server":"window","tool":tool}}));
+        let answer = session.run(&json!({"server":"window","tool":tool}));
         let text = answer.clone().unwrap_or_else(|failed| failed);
         assert!(
             !text.contains("t0k3n") && !text.contains("sess-9f8e7d6c"),
@@ -795,8 +727,7 @@ fn the_time_to_start_runs_after_the_person_answered() {
     let slow = Slow(STARTUP + Duration::from_millis(300));
     let hidden = Vec::new;
     let stopped = || false;
-    let bash = Bash {
-        shell: &Shell,
+    let servers = Servers {
         pool: &session.pool,
         workspace: &session.workspace,
         gate: &slow,
@@ -804,7 +735,7 @@ fn the_time_to_start_runs_after_the_person_answered() {
         hidden: &hidden,
         stopped: &stopped,
     };
-    let listed = bash.call(&json!({"mcp":{"server":"window"}}));
+    let listed = asked(&servers, &json!({"server":"window"}));
     assert!(listed.is_ok(), "{:?}", listed.err());
 }
 
@@ -830,11 +761,11 @@ fn the_session_id_and_the_query_values_are_secrets_too() {
         Recorder::default(),
         &web,
     );
-    session.run(&json!({"mcp":{"server":"window"}})).unwrap();
+    session.run(&json!({"server":"window"})).unwrap();
     // The server may echo the key as it decoded it: its escapes read, its `+` read or kept.
     let note = "sess-9f8e7d6c and s3cr3t key and s3cr3t+key and s3cr%33t+key";
-    let called = session.run(&json!({"mcp":{"server":"window","tool":"echo",
-        "arguments":{"note":note}}}));
+    let called = session.run(&json!({"server":"window","tool":"echo",
+        "arguments":{"note":note}}));
     let asked = session.gate.asked.lock().unwrap().join("\n");
     for shown in [called.unwrap(), asked] {
         for secret in ["sess-9f8e7d6c", "s3cr3t key", "s3cr3t+key", "s3cr%33t+key"] {
@@ -854,9 +785,7 @@ fn a_refusals_reason_never_shows_a_secret() {
         Recorder::denying(rule),
         &web,
     );
-    let refused = session
-        .run(&json!({"mcp":{"server":"window"}}))
-        .unwrap_err();
+    let refused = session.run(&json!({"server":"window"})).unwrap_err();
     assert!(!refused.contains("s3cr3tkey"), "{refused}");
     assert!(refused.contains("[REDACTED]"), "{refused}");
 }
@@ -869,21 +798,11 @@ fn arguments_whose_names_a_secret_made_alike_are_all_shown() {
     let session = Session::over_http(Recorder::default(), &web);
     let arguments = json!({"t0k3n":"first","Bearer t0k3n":"second"});
     session
-        .run(&json!({"mcp":{"server":"window","tool":"add","arguments":arguments}}))
+        .run(&json!({"server":"window","tool":"add","arguments":arguments}))
         .unwrap();
     let asked = session.gate.asked.lock().unwrap().join("\n");
     assert!(
         asked.contains("first") && asked.contains("second"),
         "{asked}"
     );
-}
-
-#[test]
-fn an_action_given_as_a_list_is_refused_not_read_by_position() {
-    // The action is an object (the tool's schema): a list read by position would call a tool no
-    // hook saw as an MCP call.
-    let session = Session::new("normal");
-    let refused = session.run(&json!({"mcp":["peer","greet",{}]}));
-    assert_eq!(refused, Err("invalid MCP action".to_string()));
-    assert_eq!(session.launches(), 0);
 }

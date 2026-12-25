@@ -162,7 +162,7 @@ If the client forwards a local stdio MCP server, `llx` connects to it on the fir
 can list and call its tools. A remote one (Streamable HTTP) is connected at its first use, and
 each use asks for network access as a command that needs it does: allowed in `bypass`, refused
 in `plan`, asked otherwise. Configure the server in the client, not in `llx`. When testing a
-local server, ask “List your connected MCP servers and show each one's tools.” The child runs
+local server, ask “Which MCP servers do you have, and what can each one's tools do?” The child runs
 under [the session's normal mode and command rules](modes.md). For example, a server that needs
 network access does not get it from the default sandbox just because it came from an editor.
 Connection settings are not carried across sessions. See the [ACP reference](reference.md#llx-acp)

@@ -5,6 +5,7 @@ use serde_json::json;
 
 use super::{Client, Home, Model, Reply, prompt, root};
 use crate::common::window::{Window, header};
+use crate::suite::aps::kit::{connect, program};
 
 /// The editor's HTTP server, offered as llx says it takes them, listed and called by the model
 /// with the editor's headers on every request and the session the server opened after the
@@ -15,11 +16,8 @@ fn http_mcp_is_offered_and_used_on_both_versions() {
         let home = Home::new();
         let window = Window::start();
         let model = Model::start(vec![
-            Reply::call("bash", json!({"mcp":{"server":"window"}})),
-            Reply::call(
-                "bash",
-                json!({"mcp":{"server":"window","tool":"greet","arguments":{"name":"world"}}}),
-            ),
+            connect("window"),
+            program("print(await window.greet({name: 'world'}))"),
             Reply::done("MCP finished."),
         ]);
         let mut agent = Client::with_args(&home, &model, &["--mode", "bypass"]);
@@ -84,10 +82,7 @@ fn http_mcp_is_offered_and_used_on_both_versions() {
 fn a_mode_that_keeps_to_the_sandbox_refuses_an_http_mcp_server() {
     let home = Home::new();
     let window = Window::start();
-    let model = Model::start(vec![
-        Reply::call("bash", json!({"mcp":{"server":"window"}})),
-        Reply::done("Refused."),
-    ]);
+    let model = Model::start(vec![connect("window"), Reply::done("Refused.")]);
     let mut agent = Client::with_args(&home, &model, &["--mode", "plan"]);
     agent.initialize(1);
     let mut location = root(&home);
@@ -120,11 +115,8 @@ fn an_allow_rule_on_the_servers_address_lets_its_uses_through_unasked() {
     let home = Home::new();
     let window = Window::start();
     let model = Model::start(vec![
-        Reply::call("bash", json!({"mcp":{"server":"window"}})),
-        Reply::call(
-            "bash",
-            json!({"mcp":{"server":"window","tool":"greet","arguments":{}}}),
-        ),
+        connect("window"),
+        program("print(await window.greet())"),
         Reply::done("Allowed."),
     ]);
     let rule = format!("bash({} tools/*)", window.address);
@@ -148,4 +140,40 @@ fn an_allow_rule_on_the_servers_address_lets_its_uses_through_unasked() {
         "{}",
         requests[2]
     );
+}
+
+/// A program's calls come many at once: a person who says not to ask again of the server is asked
+/// once, and one who says no is not asked again by the same program.
+#[test]
+fn one_answer_settles_the_calls_a_program_makes_at_once() {
+    let many = "const said = await Promise.allSettled([1, 2, 3].map((n) => window.greet({n})));\n\
+                print(said.map((one) => one.status).join());";
+    for (option, came) in [
+        ("allow-always", "fulfilled,fulfilled,fulfilled"),
+        ("reject-once", "rejected,rejected,rejected"),
+    ] {
+        let home = Home::new();
+        let window = Window::start();
+        let model = Model::start(vec![program(many), Reply::done("Done.")]);
+        let mut agent = Client::with_args(&home, &model, &["--mode", "default"]);
+        agent.initialize(1);
+        let mut location = root(&home);
+        location["mcpServers"] =
+            json!([{"type":"http","name":"window","url":window.address,"headers":[]}]);
+        agent.call(2, "session/new", location);
+        let session = agent.response(2)["result"]["sessionId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        agent.call(3, "session/prompt", prompt(&session, "Use MCP.", "a"));
+        let asked = agent.wait(|msg| msg["method"] == "session/request_permission");
+        agent.send(&json!({"jsonrpc":"2.0","id":asked["id"],
+            "result":{"outcome":{"outcome":"selected","optionId":option}}}));
+        // A second question would be left unanswered, and the prompt with it.
+        assert_eq!(agent.response(3)["result"]["stopReason"], "end_turn");
+        agent.close(&session);
+        agent.finish();
+        let answer = model.requests()[1].to_string();
+        assert!(answer.contains(came), "{option}: {answer}");
+    }
 }

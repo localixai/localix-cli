@@ -4,7 +4,9 @@
 
 use serde_json::json;
 
-use super::kit::{HOOKS_SCHEMA, Lab, MCP_SCHEMA, Plugin, Says, answering, connect, ok, stderr};
+use super::kit::{
+    HOOKS_SCHEMA, Lab, MCP_SCHEMA, Plugin, Says, answering, connect, ok, program, stderr,
+};
 use crate::common::model::{Model, Reply, said};
 use crate::common::window::Window;
 
@@ -303,8 +305,10 @@ fn core_11_3_a_data_folder_that_cannot_be_made_leaves_the_skills() {
     std::fs::create_dir_all(settings.join("plugins")).unwrap();
     // A file where the plugins' data folders go: none can be made under it.
     std::fs::write(settings.join("plugins/data"), "not a folder").unwrap();
-    let call = json!({"mcp": {"server": "window", "tool": "greet", "arguments": {}}});
-    let model = Model::start(vec![Reply::call("bash", call), Reply::done("Done.")]);
+    let model = Model::start(vec![
+        program("print(await window.greet())"),
+        Reply::done("Done."),
+    ]);
     let out = lab.exec(&model, &[&plugin], &["-y"], "go");
     ok(&out);
     assert!(

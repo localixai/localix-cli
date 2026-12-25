@@ -111,7 +111,7 @@ fn host_g7_a_plugin_folder_that_cannot_be_read_is_reported_and_skipped() {
 #[test]
 fn host_g4_an_acp_session_lists_skills_runs_hooks_and_reaches_servers() {
     // G3, G4, G5: in an ACP session the skills are listed, the hooks run and the plugin's servers
-    // are reached through `bash`'s MCP action.
+    // are reached by a program.
     let lab = Lab::new();
     let plugin = lab.plugin("probe");
     plugin.skill("summarize", "ACP-SKILL-MARK");

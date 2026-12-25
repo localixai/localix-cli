@@ -14,7 +14,7 @@ export function Hero() {
       <h1>A lightweight, high-performance coding agent for your terminal, editor and CI</h1>
       <div className="hero-row">
         <p className="lede">
-          One program of about 5&nbsp;MB, any model you pick, and no service left running.
+          One program of 5 to 6&nbsp;MB, any model you pick, and no service left running.
         </p>
         <div className="hero-have">
           <InstallCommand tabs={INSTALL} />

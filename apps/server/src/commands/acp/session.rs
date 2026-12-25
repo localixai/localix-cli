@@ -114,7 +114,7 @@ impl Lane {
             None => Journal::new(&history.dir, &id, &cwd)?,
         };
         let settings = Settings::new(mode.clone(), modes.clone(), choice.clone());
-        let mcp = Arc::new(plugins.pool().unwrap_or_default());
+        let mcp = Arc::new(plugins.pool());
         mcp.replace(servers, false).map_err(Error::params)?;
         let shared = Shared {
             options: options.clone(),

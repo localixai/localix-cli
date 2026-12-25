@@ -1,21 +1,25 @@
 //! The composition root: the one place that builds the packages and hands them to the agent
 //! through its ports. [`lane()`] builds the chat model; [`assemble`] builds the rest around any
 //! model: the brake, the workspace, the mode's gate, the person, and the tools: `bash`,
-//! `apply_patch`, `ask` in a session, `agents`, `jobs`. What it starts (threads, monitors) is
-//! closed when `assemble` returns, before `main` exits (which would skip their `Drop`).
+//! `apply_patch`, `mcp` while there are MCP servers, `ask` in a session, `agents`, `jobs`. What it
+//! starts (threads, monitors) is closed when `assemble` returns, before `main` exits (which would
+//! skip their `Drop`).
 
 mod lane;
+mod offer;
 mod rig;
 mod setup;
 
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use lane::lane_with;
 pub(crate) use lane::{Models, lane};
+#[cfg(test)]
+pub(crate) use offer::Calls;
 pub(crate) use rig::Rig;
 pub(crate) use setup::{Seat, Shared};
 
 use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use contracts::gate::Gate;
 use contracts::hooks::Hooks;
@@ -175,7 +179,7 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         mode: base.mode,
         started: shared.started.clone(),
         terminal: *terminal,
-        main: OnceLock::new(),
+        main: Mutex::default(),
         forks: crate::agents::fork::Forks::default(),
         advice: advice.as_ref(),
         hooks: shared.plugins.any().then_some(&agents_hooks as &dyn Hooks),

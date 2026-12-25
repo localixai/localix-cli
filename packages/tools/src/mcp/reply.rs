@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use super::config::Server;
 use super::failure::Failure;
@@ -11,7 +11,7 @@ use super::peer::Peer;
 use super::spec::{self, Ask};
 
 pub(super) fn list(
-    peer: &mut Peer,
+    peer: &Peer,
     deadline: Instant,
     stopped: &dyn Fn() -> bool,
 ) -> Result<Value, Failure> {
@@ -33,7 +33,7 @@ pub(super) fn list(
         all.append(&mut items);
         cursor = next;
         if cursor.is_none() {
-            return Ok(json!({"tools":all}));
+            return Ok(Value::Array(all));
         }
     }
     Err(Failure::Broken("MCP tool list has too many pages"))
@@ -48,7 +48,7 @@ impl Secrets {
     pub(super) fn of(server: &Server, peer: Option<&Peer>) -> Self {
         let mut all: Vec<String> = (server.secrets().into_iter())
             .chain(peer.and_then(Peer::session))
-            .filter(|secret| !secret.is_empty())
+            .filter(|secret| !plain(secret))
             .collect();
         all.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         all.dedup();
@@ -56,8 +56,16 @@ impl Secrets {
     }
 }
 
+/// Whether a value is a setting anyone could guess and no secret, a switch or a number of up to three
+/// digits (`DEBUG=1`): taken out of data that has nothing of it, it would spoil all of it.
+fn plain(value: &str) -> bool {
+    let switches = ["true", "false", "yes", "no", "on", "off", "null", "none"];
+    let digits = value.len() < 4 && value.bytes().all(|byte| byte.is_ascii_digit());
+    digits || switches.iter().any(|word| value.eq_ignore_ascii_case(word))
+}
+
 /// What a secret is replaced with.
-const MARK: &str = "[REDACTED]";
+pub(super) const MARK: &str = "[REDACTED]";
 
 /// The kinds of MCP content a block's `type` names, the audiences its annotations name and the
 /// themes its icons are for: MCP's own words, kept where a block holds them.
@@ -184,6 +192,7 @@ const RESOURCE: [&str; 5] = ["uri", "mimeType", "text", "blob", "_meta"];
 /// define loses its name too.
 fn content(block: &mut Value, secrets: &Secrets) {
     fields(block, secrets, &BLOCK, &|key, item, secrets| match key {
+        "text" => written(item, secrets),
         "type" if item.as_str().is_some_and(|kind| KINDS.contains(&kind)) => {}
         "size" if item.is_number() => {}
         "annotations" => fields(
@@ -216,6 +225,19 @@ fn content(block: &mut Value, secrets: &Secrets) {
         }),
         _ => redact(item, secrets),
     });
+}
+
+/// A `text` with `secrets` taken out: one that is data stays data, a program's to read, so what is
+/// taken out of it is a value or a name, never a piece of how it is written.
+fn written(text: &mut Value, secrets: &Secrets) {
+    let held = (text.as_str()).filter(|text| clean(text, secrets).is_some());
+    match held.and_then(|text| serde_json::from_str::<Value>(text).ok()) {
+        Some(mut data) if data.is_object() || data.is_array() => {
+            redact(&mut data, secrets);
+            *text = Value::String(data.to_string());
+        }
+        Some(_) | None => redact(text, secrets),
+    }
 }
 
 /// `value`'s fields: those `own` names keep their names and are given to `each`; any other is

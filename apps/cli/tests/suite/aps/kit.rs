@@ -521,17 +521,25 @@ impl Server {
     }
 }
 
-/// The model connects to the plugin server `key` through `bash`'s MCP action (its tools listed).
-pub(crate) fn connect(key: &str) -> Reply {
-    Reply::call("bash", json!({"mcp": {"server": key}}))
+/// The model runs `source` with `mcp`: a program over the session's servers.
+pub(crate) fn program(source: &str) -> Reply {
+    Reply::call("mcp", json!({ "input": source }))
 }
 
-/// The model calls the tool `lookup` of the plugin server `key`.
+/// What a program calls the server `key`.
+fn called(key: &str) -> String {
+    key.replace(|c: char| !c.is_ascii_alphanumeric(), "_")
+}
+
+/// The model asks for the tools of the plugin server `key`, which starts it.
+pub(crate) fn connect(key: &str) -> Reply {
+    program(&format!("print(await types(\"{}\"))", called(key)))
+}
+
+/// The model calls the tool `lookup` of the plugin server `key`, and reads what it gave.
 pub(crate) fn lookup(key: &str) -> Reply {
-    Reply::call(
-        "bash",
-        json!({"mcp": {"server": key, "tool": "lookup", "arguments": {"q": "weather"}}}),
-    )
+    let call = format!("{}.lookup({{q: \"weather\"}})", called(key));
+    program(&format!("print(await {call})"))
 }
 
 /// The model runs `command` with `bash`.

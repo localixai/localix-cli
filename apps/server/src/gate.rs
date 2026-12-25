@@ -11,10 +11,13 @@ use contracts::gate::{Effect, Gate, Verdict};
 use crate::printable::printable;
 use protocol::Approval;
 
+mod refusal;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
 mod windows;
+
+pub(crate) use self::refusal::{Refusal, refused_before, refused_now};
 
 // The terminal itself, as each system opens and reads it.
 #[cfg(unix)]
@@ -57,6 +60,13 @@ impl Gate for Stoppable<'_> {
             crate::plugins::refused();
         }
         verdict
+    }
+
+    fn settled(&self, effect: Effect) -> Option<Verdict> {
+        match (self.stopped)() {
+            true => Some(self.check(effect)),
+            false => self.inner.settled(effect),
+        }
     }
 }
 

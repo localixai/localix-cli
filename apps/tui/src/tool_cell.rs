@@ -138,9 +138,9 @@ pub(crate) fn body(name: &str, outcome: &Outcome, width: usize, fold: Fold) -> V
         return out;
     }
     let rows = match outcome {
-        Outcome::Failed { why, .. } => {
-            vec![(printable(why), style::failed())]
-        }
+        Outcome::Failed { why, .. } => rows(why.lines())
+            .map(|(row, _)| (row, style::failed()))
+            .collect(),
         // Each question with its answer, as the person reads them, where the tool said so.
         // The person's own answers, whole in the trace too: each wrapped under its question.
         Outcome::Done { shown, .. } if name == "ask" && !shown.is_empty() => {
@@ -148,21 +148,24 @@ pub(crate) fn body(name: &str, outcome: &Outcome, width: usize, fold: Fold) -> V
             return rows_block(rows(shown.lines()).collect(), width, Fold::Open);
         }
         // What these say to the person, where they do: their report is written to the model.
-        Outcome::Done { shown, .. } if matches!(name, "agents" | "jobs") && !shown.is_empty() => {
+        Outcome::Done { shown, .. }
+            if matches!(name, "agents" | "jobs" | "mcp") && !shown.is_empty() =>
+        {
             rows(shown.lines()).collect()
         }
-        // What a command printed is aligned by its columns, not its words: a row too wide is broken
-        // where it ends.
-        Outcome::Done { report, .. } if name == "bash" && fold == Fold::Open => {
-            let broken = |(text, look): (String, Style)| {
+        Outcome::Done { report, .. } => output_rows(name, report),
+    };
+    // What a command or a program printed is aligned by its columns, not its words: a row too wide
+    // is broken where it ends.
+    let printed = matches!(name, "bash" | "mcp") && matches!(outcome, Outcome::Done { .. });
+    let rows = match printed && fold == Fold::Open {
+        true => (rows.into_iter())
+            .flat_map(|(text, look)| {
                 let rows = hard(&text, width.saturating_sub(4));
                 rows.into_iter().map(move |row| (row, look))
-            };
-            (output_rows(name, report).into_iter())
-                .flat_map(broken)
-                .collect()
-        }
-        Outcome::Done { report, .. } => output_rows(name, report),
+            })
+            .collect(),
+        false => rows,
     };
     rows_block(rows, width, fold)
 }
@@ -215,7 +218,7 @@ fn failed(name: &str, outcome: &Outcome) -> bool {
     match outcome {
         Outcome::Failed { .. } => true,
         Outcome::Done { report, .. } => {
-            name == "bash" && ran(report) && !exit_zero(report) && backgrounded(report).is_none()
+            name == "bash" && !exit_zero(report) && backgrounded(report).is_none()
         }
     }
 }
@@ -246,7 +249,7 @@ pub(crate) fn doing(label: &Label) -> String {
 /// when that was not 0; an edit the files it changed; the rest show their report's first row.
 fn output_rows(name: &str, report: &str) -> Vec<(String, Style)> {
     match name {
-        "bash" if ran(report) || backgrounded(report).is_some() => bash_rows(report),
+        "bash" => bash_rows(report),
         // The files as the model reads them (`M src/a.rs`), without the line that says success.
         "apply_patch" => (report.lines().skip(1))
             .map(|line| (printable(line), style::dim()))
@@ -290,12 +293,6 @@ fn rows<'a>(lines: impl Iterator<Item = &'a str>) -> impl Iterator<Item = (Strin
     lines
         .filter(|line| !line.trim().is_empty())
         .map(|line| (printable(&untabbed(line.trim_end())), style::dim()))
-}
-
-/// Whether `bash`'s report is of a command it ran: it has the `Output:` its header ends at, which an
-/// MCP server's answer, one line of data, has not.
-fn ran(report: &str) -> bool {
-    report.lines().any(|line| line == "Output:")
 }
 
 /// Whether a command's report says it exited with 0.

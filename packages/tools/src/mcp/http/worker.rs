@@ -61,8 +61,8 @@ pub(super) fn run(job: &Job) -> Result<(), &'static str> {
         } => job.request(*id, answer, *opening),
     };
     // Its way back holds one message: the answer, or this.
-    if let (Err(why), Kind::Request { id, answer, .. }) = (&outcome, &job.kind) {
-        let _ = answer.try_send(In::Lost(*id, why));
+    if let (Err(why), Kind::Request { answer, .. }) = (&outcome, &job.kind) {
+        let _ = answer.try_send(In::Lost(why));
     }
     // An exchange that ended before its message left will not send it now.
     job.halt.went(Went::Never);

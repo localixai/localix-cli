@@ -1,8 +1,8 @@
 # Contributing
 
 Thanks for helping. llx is meant to stay small and fast: five tools (`bash`, `apply_patch`,
-`ask`, `agents`, `jobs`), synchronous code, no async runtime, and a small release binary
-(about 5 MB). A change that adds a dependency has to earn its size.
+`ask`, `agents`, `jobs`) and `mcp` where there are MCP servers, synchronous code, no async runtime,
+and a small release binary (5 to 6 MB). A change that adds a dependency has to earn its size.
 
 ## Before you start
 
@@ -46,7 +46,7 @@ a change is called done. `--no-verify` skips the hooks. Agents in Claude Code ru
 Under it are the usual commands, which you can still run alone: `cargo fmt --all --check`,
 `cargo clippy --workspace --all-targets -- -D warnings` (then, on libraries and binaries,
 `-D unused_crate_dependencies`), `cargo test --workspace`, the release binary's size (under
-5 MiB, warned above 4 MB), the site's build, the action's tests, the checks' own tests, and the
+7 MiB, warned above 6), the site's build, the action's tests, the checks' own tests, and the
 linters: shellcheck, actionlint, the example workflows' conventions, the Markdown's relative
 links and gitleaks on every commit and on the working tree's changes, at pinned versions it
 downloads once. Two checks CI does not run; run them yourself before a release

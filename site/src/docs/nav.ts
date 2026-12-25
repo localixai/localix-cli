@@ -26,7 +26,7 @@ export const NAV: NavGroup[] = [
   },
   {
     title: 'Reference',
-    blurb: 'The five tools and result, modes and approvals, llx in other agents, the exit codes, the JSON events and llx decide.',
+    blurb: 'The tools and result, modes and approvals, llx in other agents, the exit codes, the JSON events and llx decide.',
     pages: [
       { slug: 'tools', source: 'docs/tools.md' },
       { slug: 'modes', source: 'docs/modes.md' },

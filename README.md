@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  One Rust binary of 5 to 6 MB, and no background daemon. Ready to type in 9.5 ms, with 23 MB of memory at rest (measured on 0.12.0).<br>
+  One Rust binary of 5 to 6 MB, and no background daemon. Ready to type in 8.2 ms, with 14 MB of memory at rest.<br>
   It runs any model you pick, in your terminal, in Zed or VS Code over ACP, or in CI to review pull and merge requests.
 </p>
 
@@ -41,32 +41,32 @@ Six agents did three jobs on DeepSeek V4.1 Flash (the December 14 release), on D
 
 | Agent | 74 calls to an MCP server | Nine bugs to mend | Six modules to write | Price of the three |
 | :-- | --: | --: | --: | --: |
-| **llx** | **6.7 s** | **24 s** | **47 s** | **2.0¢** |
-| OpenCode 2.6.7 | 10 s · 1.5× | 33 s · 1.4× | 48 s · 1.0× | 2.8¢ · 1.4× |
-| Claude Code 2.1.358 | 23 s · 3.4× | 39 s · 1.6× | 45 s · 1.0× | 3.3¢ · 1.6× |
-| pi 1.11.0 | 30 s · 4.4× | 29 s · 1.2× | 51 s · 1.1× | 2.3¢ · 1.1× |
-| Copilot CLI 1.0.129 | 24 s · 3.6× | 64 s · 2.7× | 55 s · 1.2× | 3.9¢ · 1.9× |
-| Codex CLI 0.180.0 | 20 s · 3.0× | 48 s · 2.0× | 122 s · 2.6× | 4.7¢ · 2.3× |
+| **llx 0.15.0** | **6.3 s** | **19 s** | **13 s** | 3.2¢ |
+| OpenCode 2.6.7 | 10 s · 1.6× | 33 s · 1.7× | 48 s · 3.7× | 2.8¢ · 0.9× |
+| Claude Code 2.1.358 | 23 s · 3.6× | 39 s · 2.0× | 45 s · 3.4× | 3.3¢ · 1.0× |
+| pi 1.11.0 | 30 s · 4.7× | 29 s · 1.5× | 51 s · 3.9× | **2.3¢** · 0.7× |
+| Copilot CLI 1.0.129 | 24 s · 3.8× | 64 s · 3.3× | 55 s · 4.2× | 3.9¢ · 1.2× |
+| Codex CLI 0.180.0 | 20 s · 3.2× | 48 s · 2.5× | 122 s · 9.2× | 4.7¢ · 1.5× |
 
-Every run was solved. On the six modules Claude Code, llx and OpenCode are even, as there the model does nothing but write. On the bugs llx took 7 steps, the others 11 to 20.
+Every run was solved. A model writes one word after another, so six modules written in one reply take as long as all six together. llx has the model name the parts that need nothing of each other and does them [at the same time](docs/tools.md#split). Each part reads its own files, which costs more: pi and OpenCode did the three jobs for less. `"split": false` in `settings.json` turns it off.
 
-llx has since learnt to do [independent pieces at the same time](docs/tools.md#split): four runs of the six modules took 16 to 22 s, and seven of the nine bugs 12 to 21 s, at 1.4 to 1.7 times the price of those jobs above.
+llx ran six hours after the others. An older build of it, which had run beside them, was run again beside 0.15.0 and took 73 s for the three jobs, where it had taken 78 s: the six modules went faster (38 s after 47 s), the other two jobs slower (9.7 s after 6.7 s, 26 s after 24 s).
 
-<sub>llx is a build of that morning, before it split work: six runs of the MCP job, five of each of the others. The other agents: three runs of each job, but two of the MCP job for OpenCode and five for pi, which took 9 to 38 s. Every agent had a clean home with the settings it comes with. The MCP server took 200 ms a call, as one across the network does. The price is the host's. On its own GPT models Codex calls MCP servers from a program, as llx, OpenCode and pi do here; on this one it does not. Every run: [benchmark/compare](benchmark/compare/2026-12-25.json); the script and how it is kept fair: [benchmark](benchmark/README.md#popular-agents-one-model).</sub>
+<sub>Five runs of each job for llx, three for the others, but two of the MCP job for OpenCode and five for pi, which took 9 to 38 s. Every agent had a clean home with the settings it comes with. The MCP server took 200 ms a call, as one across the network does. The price is the host's. On its own GPT models Codex calls MCP servers from a program, as llx, OpenCode and pi do here; on this one it does not. Every run: [benchmark/compare](benchmark/compare/2026-12-25.json), and the older llx's [beside the others](benchmark/compare/2026-12-25-before-split-0530.json) and [beside 0.15.0](benchmark/compare/2026-12-25-before-split-1130.json); the script and how it is kept fair: [benchmark](benchmark/README.md#popular-agents-one-model).</sub>
 
 ## Measured
 
-Median of ten launches on Apple M5 (macOS 26), 2026-12-21, llx 0.12.0, no model call. Linux isn't measured yet.
+Median of ten launches on Apple M5 (macOS 26), no model call: llx on 2026-12-25, the others on 2026-12-21. Linux isn't measured yet.
 
 | Agent | Ready to type | Memory at rest | On disk |
 | :-- | --: | --: | --: |
-| **llx 0.12.0** | **9.5 ms** | **23 MB** | **3.8 MB** |
-| Codex CLI 0.179.0 | 68 ms · 7.2× | 74 MB¹ · 3.2× | 385 MB · 101× |
-| jcode 1.11.7 | 154 ms³ · 16× | 98 MB³ · 4.2× | 182 MB · 48× |
-| Claude Code 2.1.353 | 180 ms · 19× | 187 MB · 8.1× | 337 MB · 89× |
-| pi 1.10.0 | 193 ms · 20× | 185 MB · 8.0× | 125 MB² · 33× |
-| GitHub Copilot CLI 1.0.129 | 461 ms⁴ · 49× | 325 MB · 14× | 192 MB · 51× |
-| OpenCode 1.19.5 | 2,159 ms · 227× | 873 MB · 38× | 361 MB · 95× |
+| **llx 0.15.0** | **8.2 ms** | **14 MB** | **4.6 MB** |
+| Codex CLI 0.179.0 | 68 ms · 8.3× | 74 MB¹ · 5.4× | 385 MB · 84× |
+| jcode 1.11.7 | 154 ms³ · 19× | 98 MB³ · 7.1× | 182 MB · 40× |
+| Claude Code 2.1.353 | 180 ms · 22× | 187 MB · 14× | 337 MB · 73× |
+| pi 1.10.0 | 193 ms · 24× | 185 MB · 13× | 125 MB² · 27× |
+| GitHub Copilot CLI 1.0.129 | 461 ms⁴ · 56× | 325 MB · 24× | 192 MB · 42× |
+| OpenCode 1.19.5 | 2,159 ms · 263× | 873 MB · 63× | 361 MB · 79× |
 
 <sub>¹ Plus its `app-server` daemon, which was already running and is not counted. ² Plus Node.js. ³ In four processes, its background server started again at each launch; 48 ms with the server already up. ⁴ Measured 2026-12-19. Raw runs and script (`uv run --with pyte benchmark/weight/footprint.py`): [benchmark/weight](benchmark/weight/README.md).</sub>
 

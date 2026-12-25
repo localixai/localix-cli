@@ -96,7 +96,9 @@ each, counts the tokens by the host's own word, and keeps the key: no agent is g
 has a clean home of its own with the settings it comes with (`lib/setups.ts`), so nobody's sign-in,
 instructions or plugins take part, and does the MCP job once, uncounted, before the runs that count.
 Every run is written to `compare/<date>.json` as it ends. `--keep` takes an earlier file's rows for the
-agents that are not run now.
+agents that are not run now. A host is not as fast at every hour, so the build of llx that ran beside
+those agents is run again beside the new one, and what it took at both hours is kept too
+(`compare/<date>-before-split-<hour>.json`, in UTC) and told under the table.
 
 The server of the MCP job says that its tools only read, as they do, which some agents wait for
 before they call any together. It counts its calls: an answer found with fewer than the 74 it takes

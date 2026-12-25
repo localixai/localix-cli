@@ -58,24 +58,26 @@ const JOBS: Record<string, string> = {
 };
 
 /** The runs as the README shows them: a row an agent, the quickest over all first, the median time of
- *  each job and what one of each costs, beside the first row's. A job not solved every time says so. */
+ *  each job and what one of each costs, beside the first row's, the best of each column in bold. A job
+ *  not solved every time says so. */
 export function table(rows: Row[], agents: { rival: Rival; version: string }[], tasks: string[]): string {
   const of = (rival: Rival, task: string) => rows.filter((r) => r.agent === rival && r.task === task);
   const mid = (rival: Rival, task: string, key: "wall_s" | "cost_usd") => median(of(rival, task).map((r) => r[key]));
   const all = (rival: Rival, key: "wall_s" | "cost_usd") => tasks.reduce((sum, t) => sum + mid(rival, t, key), 0);
   const listed = agents.filter((a) => tasks.every((t) => of(a.rival, t).length)).sort((a, b) => all(a.rival, "wall_s") - all(b.rival, "wall_s"));
-  const best = listed[0]?.rival;
-  const cell = (rival: Rival, value: number, first: number, shown: string) =>
-    rival === best ? `**${shown}**` : `${shown} · ${(value / first).toFixed(1)}×`;
+  const first = listed[0]?.rival;
+  const cell = (rival: Rival, of: (rival: Rival) => number, shown: string) =>
+    (listed.every((a) => of(rival) <= of(a.rival)) ? `**${shown}**` : shown) + (rival === first ? "" : ` · ${(of(rival) / of(first)).toFixed(1)}×`);
   return [
     `| Agent | ${tasks.map((t) => JOBS[t]).join(" | ")} | Price of the three |`, `| :-- |${" --: |".repeat(tasks.length + 1)}`,
     ...listed.map(({ rival, version }) => {
-      const name = `${NAMES[rival]} ${version}`.trim(), cents = all(rival, "cost_usd") * 100;
+      const name = `${NAMES[rival]} ${version}`.trim();
       const times = tasks.map((t) => {
         const s = mid(rival, t, "wall_s"), solved = of(rival, t).filter((r) => r.solved).length, runs = of(rival, t).length;
-        return cell(rival, s, mid(best, t, "wall_s"), `${s < 10 ? s.toFixed(1) : Math.round(s)} s`) + (solved < runs ? ` (${solved} of ${runs})` : "");
+        return cell(rival, (a) => mid(a, t, "wall_s"), `${s < 10 ? s.toFixed(1) : Math.round(s)} s`) + (solved < runs ? ` (${solved} of ${runs})` : "");
       });
-      return `| ${rival === best ? `**${name}**` : name} | ${times.join(" | ")} | ${cell(rival, cents, all(best, "cost_usd") * 100, `${cents.toFixed(1)}¢`)} |`;
+      const price = cell(rival, (a) => all(a, "cost_usd"), `${(all(rival, "cost_usd") * 100).toFixed(1)}¢`);
+      return `| ${rival === first ? `**${name}**` : name} | ${times.join(" | ")} | ${price} |`;
     }),
   ].join("\n");
 }

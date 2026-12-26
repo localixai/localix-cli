@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  One Rust binary of 5 to 6 MB, and no background daemon. Ready to type in 7.1 ms, with 14 MB of memory at rest.<br>
+  One Rust binary of 5 to 7 MB, and no background daemon. Ready to type in 7.1 ms, with 14 MB of memory at rest.<br>
   It runs any model you pick, in your terminal, in Zed or VS Code over ACP, or in CI to review pull and merge requests.
 </p>
 
@@ -101,7 +101,7 @@ Run `/login` for a ChatGPT sign-in, OpenRouter, or a compatible provider from th
 llx is a model in a loop over five tools: `bash`, `apply_patch`, `ask`, `agents` and `jobs`, and a sixth, `mcp`, where it has MCP servers to call. It reads, searches and runs your checks through the shell, and changes files with patches.
 
 - **Independent pieces at the same time.** A model writes one word after another. When a job is several modules, failing test files or pages, llx has copies of the conversation do them all at once, each held to its own test, then checks the whole ([split](docs/tools.md#split)).
-- **Fast and small.** One Rust binary, about 3 MB compressed, with no runtime to install. Each agent it starts is a thread of the same process and adds about 1 MB ([measured](#what-each-more-agent-costs)).
+- **Fast and small.** One Rust binary, under 4 MB compressed, with no runtime to install. Each agent it starts is a thread of the same process and adds about 1 MB ([measured](#what-each-more-agent-costs)).
 - **Built from the ground up.** The core pieces run on Rust libraries built specifically for agents: [flowdown](https://github.com/localixai/flowdown) streams Markdown and terminal widgets with zero parser dependencies, [flowschema](https://github.com/localixai/flowschema) validates JSON Schema without allocating, and [flowapi](https://github.com/localixai/flowapi) generates typed ACP and MCP schemas. CI fails if the release binary for macOS or Linux grows past its limit.
 - **It sees what its tools give.** A screenshot an MCP server takes, a chart in the project, a PDF: the model sees the picture itself, in the size it reads best, a page's long screenshot in parts and many pictures on one sheet ([pictures](docs/tools.md#pictures-and-pdfs)).
 - **Sandboxed by default.** Commands run in the OS sandbox with no network. On macOS they write only inside the project (never `.git`); on Linux commands only read while file changes go through patches; on Windows, which has no sandbox for them, each command asks first. Anything outside asks first ([modes and trust](docs/modes.md)).
@@ -112,7 +112,7 @@ llx is a model in a loop over five tools: `bash`, `apply_patch`, `ask`, `agents`
 
 `llx exec` runs one task and prints the answer (or JSON matching `--schema`), returning exit codes your pipeline can branch on (0 done, 1 no data, 2 out of turns/time/budget, 3 error). It works through `bash` with `gh`, `git` and your project's tools, with no built-in prompt, so the same task runs anywhere there is a shell.
 
-- **Where it runs:** GitHub Action `localixai/localix-cli@v0`, image `ghcr.io/localixai/localix-cli` (Linux x86_64 and arm64), or the install script (about 3 MB compressed).
+- **Where it runs:** GitHub Action `localixai/localix-cli@v0`, image `ghcr.io/localixai/localix-cli` (Linux x86_64 and arm64), or the install script (under 4 MB compressed).
 - **What it does:** PR/MR review with inline comments, `@llx` replies, issue triage, failed-run explanations, release notes ([examples](examples/README.md)).
 - **Key isolation:** your key is stripped from every command's environment, and the posting job holds no model key ([two-job pattern](docs/ci.md#the-two-job-pattern)).
 

@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  单个 Rust 二进制文件，5 到 6 MB，没有后台守护进程。启动 7.1 毫秒即可输入，空闲时占用 14 MB 内存。<br>
+  单个 Rust 二进制文件，5 到 7 MB，没有后台守护进程。启动 7.1 毫秒即可输入，空闲时占用 14 MB 内存。<br>
   模型由你选择：DeepSeek、OpenRouter、ChatGPT 账号登录，或本机的 Ollama、LM Studio。
 </p>
 

@@ -18,7 +18,7 @@
   - One you attach yourself is fitted to the model too, a long page in parts.
   - An editor shows the pictures with the call. A host that refuses a request with them is asked
     again without, and a broken picture is never sent.
-  - The decoders add 0.8 MB to the binary.
+  - The decoders add 0.8 MB to the binary: 5.4 MB on a Mac, 7.1 MB on Linux.
 - **Fixed, around MCP servers:** a call may take five minutes, where it was cut off after 30 s, too
   soon for a server that makes a picture; a picture beside structured data is no longer dropped; a
   tool that failed with a large picture no longer ends the task; a server's secret is no longer cut

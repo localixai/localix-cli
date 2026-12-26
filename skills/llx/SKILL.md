@@ -6,7 +6,7 @@ allowed-tools: Bash(llx --help) Bash(llx exec --help) Bash(llx doctor) Bash(llx 
 
 # llx
 
-`llx` is a helper CLI in one binary of 5 to 6 MB that lets you hand self-contained reading tasks and
+`llx` is a helper CLI in one binary of 5 to 7 MB that lets you hand self-contained reading tasks and
 fast choices to another model from the `models.dev` catalog or a local server (Ollama, LM Studio,
 `llama-server`). Its commands run in the OS sandbox (read-only on Linux, project-only on macOS).
 

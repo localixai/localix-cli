@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.17.0
+
 - **The model sees the pictures and PDFs its tools give.** A screenshot from an MCP server reached a
   program as base64 and the model not at all. Now a picture or a PDF is shown to a model that takes
   it, wherever it stands: in what a program prints, in why it failed, in what a command prints

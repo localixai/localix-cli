@@ -1,17 +1,19 @@
 //! A request as the Responses API takes it: the conversation as input items, the tools, the
 //! level, and the prompt cache's key.
 
-use contracts::catalog::{Effort, Selection};
+use std::borrow::Cow;
+
+use contracts::catalog::{Effort, ModelEntry, Pdf, Selection};
 use contracts::chat::{Calling, Message, Request};
 use serde_json::{Value, json};
 
-use super::offer::Offer;
+use super::offer::{Offer, picture};
 
 /// The request body for `request`, its tools offered as `offer` says, the prompt cache keyed by
 /// `name` ([`super::route::name`]).
 pub(super) fn body(selection: &Selection, request: Request, offer: &Offer, name: &str) -> Value {
     let input: Vec<Value> = (request.conversation.iter())
-        .flat_map(|message| items(message, &selection.model().id, offer))
+        .flat_map(|message| items(message, selection.model(), offer))
         .collect();
     let mut body = json!({
         "model": selection.model().id,
@@ -49,7 +51,7 @@ pub(super) fn body(selection: &Selection, request: Request, offer: &Offer, name:
 
 /// A message as the Responses API's input items, for `model`: a reasoning another model sealed
 /// (before `/model` switched) is left out, as that model alone can open it.
-pub(super) fn items(message: &Message, model: &str, offer: &Offer) -> Vec<Value> {
+pub(super) fn items(message: &Message, model: &ModelEntry, offer: &Offer) -> Vec<Value> {
     let text = |role: &str, kind: &str, text: &str| {
         json!({"type": "message", "role": role,
             "content": [{"type": kind, "text": text}]})
@@ -64,7 +66,7 @@ pub(super) fn items(message: &Message, model: &str, offer: &Offer) -> Vec<Value>
         } => {
             // Only what this provider kept: another's (chat completions' fields) has no "item".
             let kept: Vec<Value> = (carried.iter())
-                .filter(|kept| kept["model"] == model)
+                .filter(|kept| kept["model"] == model.id.as_str())
                 .filter_map(|kept| kept.get("item").cloned())
                 .collect();
             // The text goes back as the messages it came in, with their phase, when they were kept.
@@ -75,23 +77,24 @@ pub(super) fn items(message: &Message, model: &str, offer: &Offer) -> Vec<Value>
                 .chain(calls.iter().map(|call| offer.call_item(call)))
                 .collect()
         }
-        // A picture goes in as the person's message, after the call that took it.
+        // The person's own picture: one a call gave is in its answer.
         Message::Image { caption, image } => vec![json!({"type": "message", "role": "user",
-            "content": [{"type": "input_text", "text": caption},
-                {"type": "input_image",
-                 "image_url": format!("data:{};base64,{}", image.media_type, image.data)}]})],
+            "content": [{"type": "input_text", "text": caption}, picture(image)]})],
         // The wire has no failure flag for a tool result: the text says it.
         Message::ToolResult {
             id,
             content,
+            seen,
             failed,
         } => {
-            // Borrowed when it did not fail: every request sends every result again.
-            let output: &str = match failed {
-                true => &format!("Error: {content}"),
-                false => content,
+            let (seen, unseen) = model.sees(seen, Pdf::Taken);
+            // Borrowed when there is nothing to add: every request sends every result again.
+            let output: Cow<'_, str> = match (failed, unseen.as_str()) {
+                (true, _) => format!("Error: {content}{unseen}").into(),
+                (false, "") => content.into(),
+                (false, _) => format!("{content}{unseen}").into(),
             };
-            vec![offer.output_item(id, output)]
+            vec![offer.output_item(id, &output, &seen)]
         }
     }
 }

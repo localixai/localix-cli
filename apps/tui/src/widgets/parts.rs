@@ -124,22 +124,13 @@ fn kind_of<'d>(part: &Part<'d>) -> &'d str {
 
 /// Whether `next` keeps to `before` with no blank row between.
 fn tight(before: &str, next: &str) -> bool {
-    const FIELDS: [&str; 8] = [
-        "input",
-        "textarea",
-        "slider",
-        "radio-group",
-        "checkbox",
-        "switch",
-        "progress",
-        "chart",
-    ];
+    const FIELDS: &str = "input textarea slider radio-group checkbox switch progress chart";
     const CHOICES: [&str; 3] = ["checkbox", "radio", "switch"];
     const HEADS: [&str; 4] = ["title", "caption", "paragraph", "heading"];
     next == "caption"
         || next == "progress"
         || (before == "caption" && next == "title")
-        || (HEADS.contains(&before) && FIELDS.contains(&next))
+        || (HEADS.contains(&before) && FIELDS.split(' ').any(|field| field == next))
         || (CHOICES.contains(&before) && CHOICES.contains(&next))
         || (before == "radio-group" && next == "input")
 }

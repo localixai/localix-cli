@@ -109,7 +109,7 @@ impl Provider {
 
     /// Where it stands among the popular providers, listed first; `None` when it is not one.
     pub(crate) fn popular(&self) -> Option<usize> {
-        models::POPULAR.iter().position(|id| *id == self.0)
+        models::popular().position(|id| id == self.0)
     }
 
     /// The provider `id` names, when the catalog lists it (and no other is looked at), else
@@ -175,6 +175,7 @@ impl Provider {
             context: 0,
             output: 0,
             marks: models::takes_marks(id),
+            sight: None,
         })
     }
 

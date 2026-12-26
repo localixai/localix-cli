@@ -5,6 +5,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use contracts::catalog::{ModelEntry, Sight};
 use contracts::chat::{Chat, ToolCall};
 use contracts::gate::Gate;
 use contracts::history::History;
@@ -38,10 +39,10 @@ pub(crate) struct Kit<'a> {
     /// The context with no earlier session: a fresh agent knows nothing of the parent's history.
     pub context: agent::context::Context<'a>,
     pub max_turns: usize,
-    /// The model's context window, set at each task (the model can change between them).
-    pub window: &'a AtomicU64,
-    /// The model the requests go to, set at each task as the window is.
-    pub model: &'a Mutex<String>,
+    /// The model the requests go to, set at each task (it can change between them).
+    pub model: &'a Mutex<ModelEntry>,
+    /// What it sees, asked at each command.
+    pub sight: &'a (dyn Fn() -> Option<Sight> + Sync),
     /// How each agent's conversation is prepared for the model.
     pub strategy: &'a dyn agent::history::Strategy,
     pub output: &'a Output,
@@ -83,6 +84,7 @@ impl<'a> Tools<'a> {
                 gate,
                 hidden: kit.hidden,
                 stop,
+                sight: kit.sight,
                 // An agent keeps no jobs: its commands run to their end (B9).
                 background: None,
             },

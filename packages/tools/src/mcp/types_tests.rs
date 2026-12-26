@@ -120,10 +120,12 @@ fn a_type_too_long_to_show_loses_its_depths_first() {
     assert_eq!(deep.text(99), "{a: {b: {c: {d: number[]}}}, id: number}");
     assert_eq!(deep.text(30), "{a: {b: object}, id: number}");
     assert_eq!(deep.text(23), "{a: object, id: number}");
-    // Then what comes last, what may be missing first of all.
+    // Then the kinds: a name left out would be one no program gives. Then what comes last, what may
+    // be missing first of all.
     let wide = json!({"type": "object", "required": ["zone"], "properties": {
         "about": {"type": "string"}, "by": {"type": "string"}, "zone": {"type": "string"}}});
-    assert_eq!(Type::of_schema(&wide).text(20), "{zone: string, about…");
+    assert_eq!(Type::of_schema(&wide).text(20), "{zone, about?, by?}");
+    assert_eq!(Type::of_schema(&wide).text(10), "{zone, abo…");
     // A word as long as a sentence is no word to choose.
     let words = json!({"enum": ["run this first ".repeat(9)]});
     assert_eq!(taken(&words), "string");
@@ -142,4 +144,21 @@ fn a_schema_in_parts_is_read_by_them_unless_it_has_fields_of_its_own() {
             "properties": {"city": {"type": "string"}}}}});
     let expected = "{at?: {city: string}, id?: string, name?: string}";
     assert_eq!(Type::of_schema(&root).text(usize::MAX), expected);
+}
+
+#[test]
+fn a_picture_and_a_pdf_are_known_by_their_bytes() {
+    let base64 =
+        |file: &[u8]| base64::Engine::encode(&base64::engine::general_purpose::STANDARD, file);
+    let shot = base64(&crate::testing::picture(image::ImageFormat::Jpeg, 30, 20));
+    let answer = json!({"content": [
+        {"type": "image", "data": shot, "mimeType": "image/png"},
+        {"type": "text", "text": "a page"}],
+        "scan": format!("data:application/pdf;base64,{}", base64(&crate::testing::PDF.repeat(2))),
+        "id": base64(&[7; 90])});
+    assert_eq!(
+        learnt(&[answer]),
+        "{content: {type: string, data?: Picture, mimeType?: string, text?: string}[], \
+         id: string, scan: Pdf}"
+    );
 }

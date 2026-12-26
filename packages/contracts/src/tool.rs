@@ -1,7 +1,7 @@
 //! The agent's tool protocol: a tool says what it is for and what arguments it takes, and turns a
 //! call into text for the model. A tool knows nothing of the agent or the model that calls it.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// How a tool is offered to the model.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,6 +30,17 @@ pub enum Input {
 const TEXT_ARGUMENT: &str = "input";
 
 impl Input {
+    /// Arguments as a file beside a tool's code has them, a JSON Schema object, with the properties
+    /// of `more`, another's, over its own.
+    pub fn stated(schema: &str, more: Option<&str>) -> Self {
+        let mut schema: Value = serde_json::from_str(schema).unwrap_or_default();
+        let more: Option<Map<_, _>> = more.and_then(|more| serde_json::from_str(more).ok());
+        if let Some(properties) = schema["properties"].as_object_mut() {
+            properties.extend(more.unwrap_or_default());
+        }
+        Self::Json(schema)
+    }
+
     /// The JSON Schema of the function that stands for this input.
     pub fn schema(&self) -> Value {
         match self {
@@ -95,13 +106,27 @@ pub fn sent_back(tools: &[ToolSpec], name: &str, arguments: &Value) -> Value {
     }
 }
 
-/// What a call did: what the model reads, and what only the person sees.
+/// What a call did: what the model reads and sees, and what only the person does.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ToolOutput {
     /// What happened: kept for the rest of the conversation.
     pub report: String,
     /// What only the person reads (an edit's diff): never sent to the model, and not kept.
     pub shown: String,
+    /// What the report speaks of that a model sees and does not read, in the report's order (B13).
+    pub seen: Vec<Seen>,
+}
+
+impl ToolOutput {
+    /// `report` for the model, and `shown` for the person in its place.
+    pub fn showing(report: String, shown: impl Into<String>) -> Self {
+        let shown = shown.into();
+        Self {
+            report,
+            shown,
+            ..Self::default()
+        }
+    }
 }
 
 /// A report alone: most calls show the person nothing more.
@@ -124,6 +149,32 @@ pub struct Salvaged {
     pub cut: String,
 }
 
+/// Something of a call's that the model sees: what the words beside it call it, and itself.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seen {
+    pub name: String,
+    pub media: Media,
+}
+
+/// What a model takes beside text.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Media {
+    Picture(Image),
+    /// A PDF, in base64.
+    Pdf(String),
+}
+
+impl Media {
+    /// Its file's bytes, in base64.
+    #[must_use]
+    pub fn data(&self) -> &str {
+        match self {
+            Self::Picture(image) => &image.data,
+            Self::Pdf(data) => data,
+        }
+    }
+}
+
 /// An encoded picture, as a model reads it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Image {
@@ -142,14 +193,30 @@ pub enum ToolError {
     /// The call failed, but another call can do better (wrong arguments, a refused patch): the
     /// model reads why.
     Failed(String),
+    /// As [`ToolError::Failed`], and the model sees why too: a screen as it was then (B13).
+    Pictured(String, Vec<Seen>),
     /// Nothing will work now (what the tool depends on is unreachable): the run ends.
     Fatal(String),
+}
+
+impl ToolError {
+    /// It, with `change` made to what the model reads of why.
+    #[must_use]
+    pub fn told(self, change: impl FnOnce(&str) -> String) -> Self {
+        match self {
+            Self::Failed(why) => Self::Failed(change(&why)),
+            Self::Pictured(why, seen) => Self::Pictured(change(&why), seen),
+            Self::Fatal(why) => Self::Fatal(why),
+        }
+    }
 }
 
 impl std::fmt::Display for ToolError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Failed(message) | Self::Fatal(message) => f.write_str(message),
+            Self::Failed(message) | Self::Pictured(message, _) | Self::Fatal(message) => {
+                f.write_str(message)
+            }
         }
     }
 }

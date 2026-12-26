@@ -31,7 +31,7 @@ pub(crate) fn result(who: &str, call: &ToolCall, outcome: &Result<ToolOutput, To
             call.name,
             output.report.len()
         ),
-        Err(ToolError::Failed(why)) => {
+        Err(ToolError::Failed(why) | ToolError::Pictured(why, _)) => {
             warn!(target: TARGET, "{who} failed {} {}: {why}", call.id, call.name);
         }
         Err(ToolError::Fatal(why)) => {

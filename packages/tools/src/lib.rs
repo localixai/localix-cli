@@ -4,13 +4,14 @@
 //! first.
 //! - [`workspace`]: the directory the tools work in: where paths resolve, where files may
 //!   change.
-//! - [`fs`]: `apply_patch`, and the reader of the pictures a person attaches.
+//! - [`fs`]: files changed, with `apply_patch`.
 //! - [`shell`]: `bash`: a command run in the workspace, its exit code and its output; the model
 //!   reads, searches and runs the checks with it. The app starts its own commands the same way (a
 //!   monitor's, a short query).
 //! - [`mcp`]: the session's MCP servers (an editor's, a plugin's), reached through an action of
 //!   `bash`.
 //! - [`private`]: a folder that is the person's alone, for what the tools and the app keep.
+//! - [`seen`]: what a model sees of what the others give it: pictures and PDFs, known by their bytes.
 //! - [`ask`]: questions to the person (`contracts::person::Person`), who answers in the app.
 
 use contracts::tool::ToolError;
@@ -19,6 +20,7 @@ pub mod ask;
 pub mod fs;
 pub mod mcp;
 pub mod private;
+pub mod seen;
 pub mod shell;
 pub mod workspace;
 

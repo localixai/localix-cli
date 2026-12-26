@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use contracts::catalog::{Pdf, Sight};
 use contracts::gate::{Effect, Gate, Needs, Subject, Verdict};
 
 /// A directory for one test, removed when the test ends: tests run in parallel, so each gets its
@@ -126,3 +127,28 @@ impl Gate for Recorder {
         self.answer.clone()
     }
 }
+
+/// A model that sees pictures and PDFs, as the tools are told of it.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "as the app says it: some models see nothing"
+)]
+pub(crate) fn sharp() -> Option<Sight> {
+    let (side, area) = (2048, 2048 * 2048);
+    let pdf = Pdf::Taken;
+    Some(Sight { side, area, pdf })
+}
+
+/// The file, of `format`, of a picture `width` by `height`, each part of it another colour.
+pub(crate) fn picture(format: image::ImageFormat, width: u32, height: u32) -> Vec<u8> {
+    let shade = |at: u32, of: u32| u8::try_from(at * 255 / of.max(1)).unwrap();
+    let pixels = image::RgbImage::from_fn(width, height, |x, y| {
+        image::Rgb([shade(x, width), shade(y, height), 90])
+    });
+    let mut file = std::io::Cursor::new(vec![]);
+    pixels.write_to(&mut file, format).unwrap();
+    file.into_inner()
+}
+
+/// A PDF, as far as anything here reads one.
+pub(crate) const PDF: &[u8] = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<<>>\nendobj\n%%EOF\n";

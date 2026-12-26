@@ -2,7 +2,7 @@
 //! wire form (`protocol`), in one place, so the interface never sees a contract, a tool or the
 //! session store.
 
-use contracts::tool::{ToolError, ToolOutput};
+use contracts::tool::{Media, Seen, ToolError, ToolOutput};
 
 /// How a call ended, as the interface shows it: a refusal of the person's is not a failure.
 pub(crate) fn outcome(outcome: &Result<ToolOutput, ToolError>) -> protocol::Outcome {
@@ -10,17 +10,30 @@ pub(crate) fn outcome(outcome: &Result<ToolOutput, ToolError>) -> protocol::Outc
         Ok(output) => protocol::Outcome::Done {
             report: output.report.clone(),
             shown: output.shown.clone(),
+            pictures: pictures(&output.seen),
         },
-        Err(ToolError::Failed(why)) => protocol::Outcome::Failed {
-            declined: why.contains(crate::gate::DECLINED),
-            why: why.clone(),
-        },
-        // The run ends on it, which the task's end says; the call itself failed.
-        Err(ToolError::Fatal(why)) => protocol::Outcome::Failed {
-            declined: false,
-            why: why.clone(),
+        // One the run ends on failed as any other, which the task's end says more of.
+        Err(error) => protocol::Outcome::Failed {
+            declined: matches!(error, ToolError::Failed(why) if why.contains(crate::gate::DECLINED)),
+            why: error.to_string(),
+            pictures: match error {
+                ToolError::Pictured(_, seen) => pictures(seen),
+                ToolError::Failed(_) | ToolError::Fatal(_) => vec![],
+            },
         },
     }
+}
+
+/// The pictures among what a call gave the model to see.
+fn pictures(seen: &[Seen]) -> Vec<protocol::Picture> {
+    let picture = |it: &Seen| match &it.media {
+        Media::Picture(image) => Some(protocol::Picture {
+            media_type: image.media_type.clone(),
+            data: image.data.clone(),
+        }),
+        Media::Pdf(_) => None,
+    };
+    seen.iter().filter_map(picture).collect()
 }
 
 /// A task of a session, as the transcript shows it again.

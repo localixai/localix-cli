@@ -3,8 +3,8 @@
 //! answer is waited for ([`waiting`]), the pieces of an OAuth sign-in ([`oauth`], [`loopback`] and
 //! its pages), private credential files ([`store`]), a reply asked for and judged ([`asking`]),
 //! server-sent events ([`sse`]), a streamed reply's text as it arrives ([`reading`]), a call's
-//! arguments put right ([`arguments`]) or cut off by the output limit ([`cut`]), the model's
-//! window ([`window`]), when a request is asked again ([`retry`]), a host's failure ([`failure`])
+//! arguments put right ([`arguments`]) or cut off by the output limit ([`cut`]), how its level is
+//! sent ([`switch`]), the size of a picture a model surely sees ([`sight`]), its window ([`window`]), when a request is asked again ([`retry`]), a host's failure ([`failure`])
 //! and the prompt cache's key ([`cache`]). It implements no port and knows no provider.
 
 // S5: this crate calls no operating system, so the compiler holds it to no `unsafe`.
@@ -24,8 +24,10 @@ pub mod oauth;
 mod page;
 pub mod reading;
 pub mod retry;
+pub mod sight;
 pub mod sse;
 pub mod store;
+pub mod switch;
 #[cfg(test)]
 mod testing;
 pub mod waiting;

@@ -4,9 +4,9 @@
 
 use std::collections::HashSet;
 
-use contracts::catalog::{Effort, Selection};
+use contracts::catalog::{Effort, ModelEntry, Pdf, Selection};
 use contracts::chat::{Calling, Message, Request, ToolCall};
-use contracts::tool::{Image, ToolSpec, sent_back};
+use contracts::tool::{Image, Media, Seen, ToolSpec, sent_back};
 use serde_json::{Value, json};
 
 /// The most a reply may write, in tokens, or the model's own limit when it is smaller: room for
@@ -40,7 +40,7 @@ pub(crate) fn body(
         0 => MAX_OUTPUT,
         own => own.min(MAX_OUTPUT),
     };
-    let (system, mut messages) = conversation(request, model, forgotten);
+    let (system, mut messages) = conversation(request, selection.model(), forgotten);
     marked(&mut messages);
     let mut body = json!({"model": model, "stream": true});
     if let Some(system) = system {
@@ -115,7 +115,7 @@ fn think(body: &mut Value, thinking: Thinking, effort: Effort, limit: u64) {
 /// them are one user turn, as the API wants a call's results right after it.
 fn conversation(
     request: &Request,
-    model: &str,
+    model: &ModelEntry,
     forgotten: &HashSet<String>,
 ) -> (Option<String>, Vec<Value>) {
     let mut system = None;
@@ -131,12 +131,20 @@ fn conversation(
             Message::ToolResult {
                 id,
                 content,
+                seen,
                 failed,
             } => {
-                let content = if content.is_empty() {
-                    "(no output)"
-                } else {
-                    content
+                let (seen, unseen) = model.sees(seen, Pdf::Taken);
+                let (content, failed) = match (seen.is_empty(), content.as_str()) {
+                    (true, "") => (json!("(no output)"), *failed),
+                    (true, _) => (json!(format!("{content}{unseen}")), *failed),
+                    // An error's answer may hold words alone: it says that it is one.
+                    (false, _) => {
+                        let head = if *failed { "Error: " } else { "" };
+                        let words = text_block(&format!("{head}{content}{unseen}"));
+                        let seen = seen.into_iter().flat_map(shown);
+                        (std::iter::once(words).chain(seen).collect(), false)
+                    }
                 };
                 let result = json!({"type": "tool_result", "tool_use_id": id,
                     "content": content, "is_error": failed});
@@ -152,7 +160,7 @@ fn conversation(
                     text.as_deref(),
                     calls,
                     carried,
-                    model,
+                    &model.id,
                     forgotten,
                     request.tools,
                 ),
@@ -243,6 +251,19 @@ fn ephemeral() -> Value {
 fn text_block(text: &str) -> Value {
     let text = if text.is_empty() { "(empty)" } else { text };
     json!({"type": "text", "text": text})
+}
+
+/// What a call gave to see, under its name.
+fn shown(seen: &Seen) -> Vec<Value> {
+    let name = format!("{}:", seen.name);
+    match &seen.media {
+        Media::Picture(image) => picture(&name, image),
+        Media::Pdf(data) => vec![
+            text_block(&name),
+            json!({"type": "document", "source": {"type": "base64",
+                "media_type": "application/pdf", "data": data}}),
+        ],
+    }
 }
 
 fn picture(caption: &str, image: &Image) -> Vec<Value> {

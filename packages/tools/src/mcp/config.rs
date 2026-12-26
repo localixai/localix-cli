@@ -153,17 +153,8 @@ struct Http {
 
 /// Headers llx sets itself on every message (MCP's transport, HTTP's framing): a server's
 /// configuration never replaces them.
-const OWN: [&str; 9] = [
-    "accept",
-    "content-type",
-    "content-length",
-    "transfer-encoding",
-    "connection",
-    "host",
-    "mcp-protocol-version",
-    "mcp-session-id",
-    "last-event-id",
-];
+const OWN: &str = "accept content-type content-length transfer-encoding connection host \
+    mcp-protocol-version mcp-session-id last-event-id";
 
 /// V1 describes stdio with no type; v2 requires one. Both take stdio and HTTP; neither the old
 /// HTTP+SSE transport.
@@ -338,7 +329,10 @@ fn http(value: Value, explicit: bool) -> Result<Server, &'static str> {
 /// character but a tab. `None` when one that would be sent is not so.
 fn sent(headers: impl IntoIterator<Item = Variable>) -> Option<Vec<Variable>> {
     let headers: Vec<Variable> = (headers.into_iter())
-        .filter(|header| !OWN.contains(&header.name.to_ascii_lowercase().as_str()))
+        .filter(|header| {
+            !OWN.split(' ')
+                .any(|own| header.name.eq_ignore_ascii_case(own))
+        })
         .collect();
     let mut seen = BTreeSet::new();
     let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);

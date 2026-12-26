@@ -10,12 +10,12 @@ use std::path::PathBuf;
 use super::root;
 use crate::common::home::{Home, output, text};
 
-/// The copy's catalog in `home`: the providers its `src/lib.rs` lists first, and a file of
+/// The copy's catalog in `home`: the providers its `popular.txt` lists first, and a file of
 /// `data/` that a run which copies would remove.
 fn catalog_beside(home: &Home) -> PathBuf {
     let scripts = home.path().join("scripts");
     let models = home.path().join("packages/providers/models");
-    for dir in [&scripts, &models.join("src"), &models.join("data")] {
+    for dir in [&scripts, &models.join("data")] {
         std::fs::create_dir_all(dir).unwrap();
     }
     std::fs::copy(
@@ -23,11 +23,7 @@ fn catalog_beside(home: &Home) -> PathBuf {
         scripts.join("models_sync.py"),
     )
     .unwrap();
-    std::fs::write(
-        models.join("src/lib.rs"),
-        "pub const POPULAR: [&str; 1] = [\"demo\"];\n",
-    )
-    .unwrap();
+    std::fs::write(models.join("popular.txt"), "demo\n").unwrap();
     let kept = models.join("data/kept.toml");
     std::fs::write(&kept, "# built in\n").unwrap();
     kept

@@ -10,6 +10,8 @@ mod context;
 mod mcp;
 #[path = "acp/mcp_http.rs"]
 mod mcp_http;
+#[path = "acp/pictures.rs"]
+mod pictures;
 #[path = "acp/providers.rs"]
 mod providers;
 #[path = "acp/session_options.rs"]
@@ -670,7 +672,7 @@ fn cancelling_one_request_withdraws_its_key_group_but_keeps_other_held_prompts()
 
 #[test]
 fn prompt_content_is_preserved_on_the_wire_and_converted_for_the_model() {
-    const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yWn0AAAAASUVORK5CYII=";
+    const PNG: &str = pictures::RED;
     const GIF: &str = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
     let home = Home::new();
     let model = Model::start(vec![Reply::done("I saw it.")]);
@@ -719,13 +721,12 @@ fn prompt_content_is_preserved_on_the_wire_and_converted_for_the_model() {
         .flatten()
         .filter_map(|part| part["image_url"]["url"].as_str())
         .collect();
-    assert_eq!(
-        images,
-        [
-            format!("data:image/png;base64,{PNG}"),
-            format!("data:image/gif;base64,{GIF}")
-        ]
-    );
+    // One of a kind not every host takes goes as one they do (B13).
+    let [png, gif] = images[..] else {
+        panic!("two pictures: {images:?}");
+    };
+    assert_eq!(png, format!("data:image/png;base64,{PNG}"));
+    assert!(gif.starts_with("data:image/jpeg;base64,"), "{gif}");
 }
 
 #[test]

@@ -5,19 +5,20 @@
 //! OpenAI's own API a prompt cache's key per conversation and its own name for the output limit.
 //! Prompt-cache marks go to OpenRouter and to a plain host, for the models that take them.
 
-use contracts::catalog::Selection;
+use contracts::catalog::{Pdf, Selection};
 use contracts::chat::{Calling, Chat, ChatError, Completion, Ending, Message, Request};
-use contracts::tool::{Image, ToolSpec, sent_back};
+use contracts::tool::{Image, Media, Seen, ToolSpec, sent_back};
 use serde_json::{Value, json};
 
 use provider_kit::failure::ApiError;
 use provider_kit::reading::{Piece, Reading};
+use provider_kit::switch::Switch;
 use provider_kit::waiting::Wait;
 use provider_kit::window::room;
 
 use crate::calls::{arrived, read_call};
 use crate::client::{OpenRouter, Wire};
-use crate::level::{self, Switch};
+use crate::level;
 
 /// A model `selection` names, over the chat completions `client` reaches.
 pub struct ChatModel {
@@ -64,6 +65,7 @@ impl Chat for ChatModel {
                 match error {
                     ApiError::Invalid(message) => ChatError::Invalid(message),
                     ApiError::Http(..) if error.too_long() => ChatError::TooLong(said),
+                    ApiError::Http(..) if error.of_content() => ChatError::Refused(said),
                     ApiError::Auth(_) | ApiError::Http(..) | ApiError::Network(_) => {
                         ChatError::Unavailable(said)
                     }
@@ -143,9 +145,7 @@ fn readable(message: &Value) -> Option<String> {
 /// The request's body: OpenRouter's own fields, OpenAI's, or the plain ones any host takes.
 fn body(host: Wire, selection: &Selection, request: &Request, switch: Switch) -> Value {
     let model = &selection.model().id;
-    let messages: Vec<Value> = (request.conversation.iter())
-        .map(|message| wire(message, model, request.tools))
-        .collect();
+    let messages = messages(host, selection, request);
     let limit = level::output(selection);
     // OpenAI's reasoning models refuse `max_tokens`; every chat model of its takes this one.
     let cap = match host {
@@ -213,6 +213,52 @@ fn name(request: &Request) -> String {
     provider_kit::cache::key(request.rules())
 }
 
+/// The conversation in the wire format. A tool's message carries words alone on most hosts, so what
+/// calls gave to see comes after all of their turn's answers, said to be theirs (C5).
+fn messages(host: Wire, selection: &Selection, request: &Request) -> Vec<Value> {
+    let model = selection.model();
+    let pdf = match host {
+        Wire::OpenRouter | Wire::OpenAi => Pdf::Taken,
+        Wire::Plain | Wire::Local => Pdf::Refused,
+    };
+    let (mut all, mut parts) = (vec![], vec![]);
+    for message in request.conversation {
+        if !matches!(message, Message::ToolResult { .. }) {
+            all.extend(given(&mut parts));
+        }
+        let mut out = wire(message, &model.id, request.tools);
+        let (seen, unseen) = model.sees(message.seen(), pdf);
+        if let (Value::String(content), false) = (&mut out["content"], unseen.is_empty()) {
+            content.push_str(&unseen);
+        }
+        all.push(out);
+        parts.extend(seen.into_iter().flat_map(shown));
+    }
+    all.extend(given(&mut parts));
+    all
+}
+
+/// The message that holds the `parts` calls gave to see, taken out; none when there are none.
+fn given(parts: &mut Vec<Value>) -> Option<Value> {
+    if parts.is_empty() {
+        return None;
+    }
+    let head = json!({"type": "text", "text": "What the calls above gave, not the person:"});
+    let parts: Vec<Value> = std::iter::once(head).chain(parts.drain(..)).collect();
+    Some(json!({"role": "user", "content": parts}))
+}
+
+/// What a call gave to see, under its name.
+fn shown(seen: &Seen) -> [Value; 2] {
+    let name = json!({"type": "text", "text": format!("{}:", seen.name)});
+    let it = match &seen.media {
+        Media::Picture(image) => picture_part(image),
+        Media::Pdf(data) => json!({"type": "file", "file": {"filename": "document.pdf",
+            "file_data": format!("data:application/pdf;base64,{data}")}}),
+    };
+    [name, it]
+}
+
 /// A message in the chat-completions wire format, for `model`: the reasoning another model wrote
 /// stays out.
 fn wire(message: &Message, model: &str, tools: &[ToolSpec]) -> Value {
@@ -244,6 +290,7 @@ fn wire(message: &Message, model: &str, tools: &[ToolSpec]) -> Value {
             id,
             content,
             failed,
+            ..
         } => {
             // Borrowed when it did not fail: every request sends every result again.
             let content: &str = match failed {
@@ -256,14 +303,15 @@ fn wire(message: &Message, model: &str, tools: &[ToolSpec]) -> Value {
     }
 }
 
-/// A picture as a user message with a text part and an image part: a tool message carries text
-/// only, so it follows the call's result instead.
+/// The person's own picture: a message of theirs with its name and itself.
 fn picture(caption: &str, image: &Image) -> Value {
+    let name = json!({"type": "text", "text": caption});
+    json!({"role": "user", "content": [name, picture_part(image)]})
+}
+
+fn picture_part(image: &Image) -> Value {
     let url = format!("data:{};base64,{}", image.media_type, image.data);
-    json!({"role": "user", "content": [
-        {"type": "text", "text": caption},
-        {"type": "image_url", "image_url": {"url": url}},
-    ]})
+    json!({"type": "image_url", "image_url": {"url": url}})
 }
 
 fn function(spec: &ToolSpec) -> Value {

@@ -105,6 +105,7 @@ impl Chat for ChatModel {
             match error {
                 ApiError::Invalid(message) => ChatError::Invalid(message),
                 ApiError::Http(..) if error.too_long() => ChatError::TooLong(said),
+                ApiError::Http(..) if error.of_content() => ChatError::Refused(said),
                 ApiError::Auth(_) | ApiError::Http(..) | ApiError::Network(_) => {
                     ChatError::Unavailable(said)
                 }

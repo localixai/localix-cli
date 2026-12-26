@@ -131,3 +131,20 @@ fn a_switch_or_a_small_number_is_no_secret() {
         assert!(!plain(value), "{value}");
     }
 }
+
+#[test]
+fn a_picture_is_not_broken_by_a_secret_its_base64_happens_to_hold() {
+    let file = crate::testing::picture(image::ImageFormat::Png, 60, 40);
+    let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, file);
+    // As short as a region's name, it stands somewhere in most pictures.
+    let secret = data.get(200..203).unwrap().to_owned();
+    let mut value = json!({"content": [
+        {"type": "image", "data": data, "mimeType": "image/png"},
+        {"type": "text", "text": format!("in {secret}")}],
+        "structuredContent": {"shot": format!("data:image/png;base64,{data}")}});
+    redact_result(&mut value, &secrets(&[&secret]));
+    assert_eq!(value["content"][0]["data"], data);
+    assert_eq!(value["content"][1]["text"], format!("in {MARK}"));
+    let shot = value["structuredContent"]["shot"].as_str().unwrap();
+    assert!(shot.ends_with(&data), "{shot}");
+}

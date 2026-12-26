@@ -1,5 +1,5 @@
 use contracts::chat::{Message, ToolCall};
-use contracts::tool::ToolOutput;
+use contracts::tool::{Seen, ToolOutput};
 use serde_json::{Value, json};
 
 use super::*;
@@ -670,4 +670,33 @@ mod dialogue {
         );
         println!("{TURNS} turns: {breaks} cache breaks, peak {peak} of {ceiling} tokens");
     }
+}
+
+#[test]
+fn an_old_output_lets_its_pictures_go_with_its_words() {
+    let picture = || {
+        let media = Media::Picture(Image {
+            media_type: "image/png".into(),
+            data: "AAAA".into(),
+            width: 1500,
+            height: 1500,
+        });
+        let name = "Picture 1".into();
+        vec![Seen { name, media }]
+    };
+    let mut conversation = Conversation::new("rules");
+    // Words of a few characters, each with 3,000 tokens to see.
+    for n in 0..8 {
+        conversation.result(&format!("c{n}"), "a sheet");
+        conversation.see(picture());
+    }
+    let pipeline = Pipeline {
+        tail: 4_000,
+        ..Pipeline::default()
+    };
+    let report = pipeline.prepare(&mut conversation, at(20_000), 1.0);
+    // All but the last messages, which are left alone.
+    assert_eq!(report, [("outputs", 4)]);
+    assert!(conversation.tokens() < 13_000, "{}", conversation.tokens());
+    assert_eq!(elided(&conversation), [[true; 4], [false; 4]].concat());
 }

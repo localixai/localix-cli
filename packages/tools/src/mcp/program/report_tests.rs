@@ -2,9 +2,7 @@ use super::*;
 
 /// The model's report and the person's of a program that printed `printed` and `ended` so.
 fn came(made: Made, ended: End, printed: &str) -> Result<ToolOutput, String> {
-    let mut output = Output::new(std::env::temp_dir());
-    output.push(printed.as_bytes());
-    let came = made.report(ended, output);
+    let came = made.report(ended, printed.trim_end().to_owned(), vec![]);
     came.map_err(|why| why.to_string())
 }
 

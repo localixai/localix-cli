@@ -24,6 +24,7 @@ impl Window {
             text,
             lines: self.lines,
             cut: self.cut.is_some() || self.shortened,
+            seen: vec![],
         }
     }
 

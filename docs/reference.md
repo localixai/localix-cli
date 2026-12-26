@@ -148,8 +148,9 @@ Children are not saved with the parent's history, so a resumed session does not 
 
 The agent can create, list, resume and close ACP sessions. Prompts accept text, resource links,
 embedded resources and inline images. Resource links are passed as references, not fetched
-automatically. Use a vision model for images. Either version can cancel a running prompt and replay
-the same saved history.
+automatically. Use a vision model for images: a PNG, JPEG, GIF or WebP, known by its bytes. What the
+model [sees in a call's answer](tools.md#pictures-and-pdfs) comes with the call, each picture an
+`image` content block. Either version can cancel a running prompt and replay the same saved history.
 
 - **v1:** The prompt response returns the final `stopReason`, after the message and tool updates.
   `session/load` replays history; `session/resume` opens it without replay.

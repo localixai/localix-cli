@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::Path;
 
 use contracts::tool::Image;
-use tools::fs::picture::{self, MAX_BYTES};
+use tools::seen::{self, MAX_BYTES};
 
 /// A picture attached to a message, and the name it is shown with.
 #[derive(Debug, Clone, PartialEq)]
@@ -42,7 +42,7 @@ pub(crate) fn read(path: &Path) -> Result<Attachment, String> {
             }
         });
     }
-    let image = picture::image(&bytes)
+    let image = seen::picture(&bytes)
         .ok_or_else(|| format!("{shown} is not a PNG, JPEG, GIF or WebP picture"))?;
     let name = path.file_name().map_or_else(
         || shown.to_string(),

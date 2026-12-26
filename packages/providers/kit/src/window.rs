@@ -3,8 +3,9 @@
 
 use serde_json::Value;
 
-/// A picture in a prompt, in the bytes of text it is counted as.
-const PICTURE: usize = 6_000;
+/// A picture or a document in a prompt, in the bytes of text it is counted as: what the largest
+/// comes to, 5,000 tokens.
+const PICTURE: usize = 15_000;
 /// Longer than any text of a request that is not one: a picture's base64 where its field names it.
 const ENCODED: usize = 1 << 10;
 
@@ -24,7 +25,7 @@ pub fn room(window: u64, body: &Value) -> u64 {
 /// The bytes of text in `value`, a picture counted as [`PICTURE`].
 fn weight(value: &Value) -> usize {
     match value {
-        Value::String(text) if text.starts_with("data:image/") => PICTURE,
+        Value::String(text) if text.starts_with("data:") => PICTURE,
         Value::String(text) => text.len(),
         Value::Array(items) => items.iter().map(weight).sum(),
         Value::Object(fields) => {
@@ -43,29 +44,17 @@ fn weight(value: &Value) -> usize {
 }
 
 /// How hosts word it, in lower case.
-const TOO_LONG: [&str; 14] = [
-    "context length",
-    "context_length",
-    "context window",
-    "context limit",
-    "context size",
-    "prompt is too long",
-    "prompt too long",
-    "input is too long",
-    "maximum prompt length",
-    "maximum number of tokens allowed",
-    "input token count",
-    "model token limit",
-    "reduce the length of the messages",
-    "exceeds the maximum length",
-];
+const TOO_LONG: &str = "context length|context_length|context window|context limit|\
+    context size|prompt is too long|prompt too long|input is too long|maximum prompt length|\
+    maximum number of tokens allowed|input token count|model token limit|\
+    reduce the length of the messages|exceeds the maximum length";
 
 /// Whether a refusal with `status` that says `message` is of a conversation longer than the model
 /// takes: a shorter one may be asked again. A rate limit (429) that counts tokens is not, but where
 /// the one request is larger than a minute's: OpenAI words that one so.
 pub(crate) fn too_long(status: u16, message: &str) -> bool {
     let message = message.to_ascii_lowercase();
-    let said = || TOO_LONG.iter().any(|words| message.contains(words));
+    let said = || TOO_LONG.split('|').any(|words| message.contains(words));
     match status {
         413 => true,
         400 | 422 => said(),

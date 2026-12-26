@@ -163,9 +163,23 @@ pub enum Outcome {
         report: String,
         /// What only the person reads under the call (an edit's diff); empty for none.
         shown: String,
+        pictures: Vec<Picture>,
     },
     /// The model is told why; `declined` when the person refused the call.
-    Failed { why: String, declined: bool },
+    Failed {
+        why: String,
+        declined: bool,
+        pictures: Vec<Picture>,
+    },
+}
+
+/// A picture the model was given to see, for an interface that draws one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    /// `image/png`, `image/jpeg`.
+    pub media_type: String,
+    /// Its file, in base64.
+    pub data: String,
 }
 
 /// A task of a session as the transcript shows it again.

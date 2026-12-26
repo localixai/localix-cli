@@ -10,8 +10,9 @@
 
 mod lines;
 mod provider;
+mod sight;
 pub mod source;
-pub mod switch;
+mod switch;
 mod types;
 
 use std::collections::BTreeMap;
@@ -30,26 +31,9 @@ use provider::Provider;
 use types::{Model, Reasoning};
 
 /// The providers listed first, in this order; the rest follow by id.
-pub const POPULAR: [&str; 18] = [
-    "openai",
-    "anthropic",
-    "google",
-    "openrouter",
-    "xai",
-    "deepseek",
-    "mistral",
-    "groq",
-    "moonshotai",
-    "zai",
-    "alibaba",
-    "togetherai",
-    "fireworks-ai",
-    "cerebras",
-    "nvidia",
-    "ollama-cloud",
-    "perplexity",
-    "deepinfra",
-];
+pub fn popular() -> impl Iterator<Item = &'static str> {
+    include_str!("../popular.txt").lines()
+}
 
 /// The protocol llx speaks to any host.
 pub const CHAT_COMPLETIONS: &str = "chat-completions";
@@ -136,13 +120,8 @@ impl Catalog {
     /// Every provider's id once, the popular first.
     fn ranked(&self) -> Vec<&str> {
         let mut ids: Vec<&str> = self.every().collect();
-        let rank = |id: &str| {
-            POPULAR
-                .iter()
-                .position(|p| *p == id)
-                .unwrap_or(POPULAR.len())
-        };
-        ids.sort_unstable_by_key(|id| (rank(id), *id));
+        let rank = |id: &str| popular().position(|first| first == id);
+        ids.sort_unstable_by_key(|id| (rank(id).unwrap_or(usize::MAX), *id));
         ids.dedup();
         ids
     }
@@ -230,29 +209,28 @@ impl Catalog {
     /// under any provider: by the whole id (a router's `vendor/model`), else by its vendor's
     /// own provider, else, with no vendor named, by the bare id. The entry keeps the host's id.
     pub fn known(&self, id: &str) -> Option<ModelEntry> {
-        let (model, marked) = self.find(id)?;
+        let (provider, model) = self.find(id)?;
         let mut entry = entry(id, model);
         // A vendor's model under its bare id is marked as under the router's.
-        entry.marks = entry.marks || marked;
+        entry.marks = entry.marks || takes_marks(&format!("{provider}/"));
         Some(entry)
     }
 
     /// The model [`Catalog::known`] finds for `id`, itself: what a host that says no cost is
     /// priced by.
     pub fn anywhere(&self, id: &str) -> Option<&Model> {
-        self.find(id).map(|(model, _)| model)
+        self.find(id).map(|(_, model)| model)
     }
 
-    /// The model a host's `id` names, as [`Catalog::known`] says, and whether its provider's
-    /// models take cache marks.
-    fn find(&self, id: &str) -> Option<(&Model, bool)> {
+    /// The model a host's `id` names, as [`Catalog::known`] says, and its provider.
+    fn find(&self, id: &str) -> Option<(&str, &Model)> {
         let has = |provider: &str, id: &str| self.model(provider, id).filter(|m| m.usable());
         let anywhere = self.every().find_map(|p| Some((p, has(p, id)?)));
-        let (provider, model) = anywhere.or_else(|| match id.split_once('/') {
-            Some((vendor, bare)) => Some((vendor, has(vendor, bare)?)),
-            None => None,
-        })?;
-        Some((model, takes_marks(&format!("{provider}/"))))
+        anywhere.or_else(|| {
+            let (vendor, bare) = id.split_once('/')?;
+            let vendor = self.every().find(|provider| *provider == vendor)?;
+            Some((vendor, has(vendor, bare)?))
+        })
     }
 
     /// Whether the file at `path` is a document [`Catalog::cut_down`] wrote, whole.
@@ -295,6 +273,7 @@ fn entry(id: &str, model: &Model) -> ModelEntry {
         context: limit.and_then(|l| l.input.or(l.context)).unwrap_or(0),
         output: limit.and_then(|l| l.output).unwrap_or(0),
         marks: takes_marks(id),
+        sight: sight::of(id, model),
     }
 }
 

@@ -47,8 +47,8 @@ impl Stage for Outputs {
             Pass::Ceiling => HashSet::new(),
         };
         elide(conversation, frame, |message| {
-            matches!(message, Message::ToolResult { id, content, .. }
-                if worth(content) && !kept.contains(id))
+            matches!(message, Message::ToolResult { id, content, seen, .. }
+                if (worth(content) || !seen.is_empty()) && !kept.contains(id))
         })
     }
 }
@@ -67,6 +67,7 @@ fn kept(messages: &[Message], keep: &Lasting) -> HashSet<String> {
                 id,
                 content,
                 failed: false,
+                ..
             } => {
                 if let Some(call) = calls.get(id.as_str()).filter(|call| keep(call, content)) {
                     newest.insert((&call.name, call.arguments.to_string()), id.clone());

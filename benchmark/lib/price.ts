@@ -15,12 +15,12 @@ const CATALOG = path.join(import.meta.dir, "../../packages/providers/models/data
 
 type Cost = { text: { input: Priced; output: Priced } };
 
-/** The model's price in the catalog llx fetched from models.dev (`<config>/models.json`), which
+/** The model's price in the catalog llx fetched from models.dev (`<config>/catalog.json`), which
  * llx itself reads first: the built-in files are a cut of it, and miss most of OpenRouter's. */
 function fetched(provider: string, model: string): Cost | undefined {
   const config = process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), ".config");
   try {
-    const catalog = JSON.parse(fs.readFileSync(path.join(config, "llx", "models.json"), "utf8"));
+    const catalog = JSON.parse(fs.readFileSync(path.join(config, "llx", "catalog.json"), "utf8"));
     return catalog[provider]?.models?.[model]?.cost;
   } catch {
     return undefined;

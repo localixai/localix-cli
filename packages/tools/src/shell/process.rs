@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use contracts::catalog::Sight;
+
 use super::os;
 use super::output::Output;
 use super::running::Running;
@@ -40,6 +42,8 @@ pub(super) struct Job<'a> {
     /// What the command may do: anything, change the workspace alone, or read alone (the last
     /// two in the sandbox).
     pub scope: Scope,
+    /// What the model that reads its output sees of the files in it.
+    pub sight: Option<Sight>,
     /// Where it may write in the workspace's scope, and what a confined command may not even
     /// read: the app's own files ([`Workspace::denied`]).
     pub workspace: &'a Workspace,
@@ -67,6 +71,8 @@ pub(super) struct Finished {
     pub elapsed: Duration,
     /// stdout and stderr as one stream, as the model reads it (`output::Output`).
     pub output: String,
+    /// What of it a model sees, each a word in the output.
+    pub seen: Vec<contracts::tool::Seen>,
     /// Lines printed in all, when something of them was left out.
     pub cut_lines: Option<usize>,
     /// The output was still open when it was taken: a background process holds it.
@@ -97,7 +103,8 @@ pub(super) fn start(job: &Job) -> io::Result<Running> {
     // The command holds the pipe's writing ends now: ours go, so its end is the output's end.
     drop(shell);
     let started = Instant::now();
-    let output = Arc::new(Mutex::new(Output::new(std::env::temp_dir())));
+    let output = Output::seeing(std::env::temp_dir(), job.sight);
+    let output = Arc::new(Mutex::new(output));
     let shared = Arc::clone(&output);
     let reader_ended = pump(reader, "llx-pipe", move |bytes| {
         crate::lock(&shared).push(bytes)

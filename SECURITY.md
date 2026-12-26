@@ -135,8 +135,8 @@ the list says it removes; the rest stays until you delete it.
   its answer, and its steps in a few words each, not the conversation. These files have the
   permissions your system gives a new file, which often lets other users of the machine read them.
 - **An editor's conversations**, `<id>.acp` beside the session: what `llx acp` showed the editor,
-  your messages, the model's and each call with its output, so the editor can load the
-  conversation again.
+  your messages, the model's and each call with its output and the pictures the model saw in it, so
+  the editor can load the conversation again.
 - **Pictures** you paste or drop into the prompt, copied to `~/.llx/pasted`, with the same
   permissions.
 - **What MCP servers' tools are like**, `~/.config/llx/mcp/<server>-<id>.json`: each tool as its

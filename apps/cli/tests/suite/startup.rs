@@ -53,7 +53,7 @@ fn refreshed(catalog: &str) -> Home {
     let home = Home::new();
     let dir = home.path().join("config").join("llx");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("models.json"), catalog).unwrap();
+    std::fs::write(dir.join("catalog.json"), catalog).unwrap();
     home
 }
 

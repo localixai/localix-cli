@@ -26,13 +26,11 @@ pub(super) fn run(
 ) -> Result<ToolOutput, ToolError> {
     // Whole or nothing: a failure always leaves the files as they were, and says so, so the model
     // sends the whole patch again rather than the part it thinks is left.
-    carry_out(workspace, gate, patch).map_err(|error| match error {
-        ToolError::Failed(why) => ToolError::Failed(format!(
-            "{}. No file was changed.",
-            why.trim_end().trim_end_matches('.')
-        )),
-        fatal @ ToolError::Fatal(_) => fatal,
-    })
+    let unchanged = |why: &str| {
+        let why = why.trim_end().trim_end_matches('.');
+        format!("{why}. No file was changed.")
+    };
+    carry_out(workspace, gate, patch).map_err(|error| error.told(unchanged))
 }
 
 fn carry_out(workspace: &Workspace, gate: &dyn Gate, patch: &str) -> Result<ToolOutput, ToolError> {
@@ -44,8 +42,8 @@ fn carry_out(workspace: &Workspace, gate: &dyn Gate, patch: &str) -> Result<Tool
     for hunk in hunks {
         match plan(workspace, &mut files, &mut steps, hunk) {
             Ok(()) => {}
-            Err(ToolError::Failed(why)) => missed.push(why.trim_end().to_string()),
             Err(fatal @ ToolError::Fatal(_)) => return Err(fatal),
+            Err(why) => missed.push(why.to_string().trim_end().to_owned()),
         }
     }
     if !missed.is_empty() {
@@ -95,13 +93,11 @@ fn carry_out(workspace: &Workspace, gate: &dyn Gate, patch: &str) -> Result<Tool
         .filter(|step| !step.diff.is_empty())
         .map(|step| format!("Diff of {}:\n{}", step.subject, step.diff))
         .collect();
-    Ok(ToolOutput {
-        report: format!(
-            "Success. Updated the following files:\n{}",
-            marks.join("\n")
-        ),
-        shown: shown.join("\n\n"),
-    })
+    let report = format!(
+        "Success. Updated the following files:\n{}",
+        marks.join("\n")
+    );
+    Ok(ToolOutput::showing(report, shown.join("\n\n")))
 }
 
 /// What `hunk` makes of the files, noted in `files`, and the steps it takes.

@@ -42,21 +42,32 @@ pub(super) fn began(call: &Call, label: &Label, on: &WorksOn, cwd: &Path) -> Val
 /// titled so; a failed one may never have run, and keeps the title it has.
 pub(super) fn ended(call: &Call, label: &Label, outcome: Outcome, cancelled: bool) -> Value {
     let done = matches!(outcome, Outcome::Done { .. }).then(|| title(&label.done, &label.subject));
-    let (status, text, raw) = match outcome {
-        Outcome::Done { report, shown } => {
+    let (status, text, raw, pictures) = match outcome {
+        Outcome::Done {
+            report,
+            shown,
+            pictures,
+        } => {
             let code = (call.name == "bash").then(|| tools::shell::exit_code(&report));
             let raw = code.flatten().map(|code| json!({"exitCode":code}));
             let text = if shown.is_empty() { report } else { shown };
-            ("completed", text, raw)
+            ("completed", text, raw, pictures)
         }
-        Outcome::Failed { why, .. } => {
+        Outcome::Failed { why, pictures, .. } => {
             let status = if cancelled { "cancelled" } else { "failed" };
             let raw = json!({"message":why});
-            (status, why, Some(raw))
+            (status, why, Some(raw), pictures)
         }
     };
+    // The person sees what the model does (B13).
+    let pictures = (pictures.into_iter())
+        .map(|it| json!({"type":"image","data":it.data,"mimeType":it.media_type}));
+    let content: Vec<Value> = std::iter::once(prompt::text(&text))
+        .chain(pictures)
+        .map(|content| json!({"type":"content","content":content}))
+        .collect();
     let mut update = json!({"sessionUpdate":"tool_call_update","toolCallId":call.id,
-        "status":status,"content":[{"type":"content","content":prompt::text(&text)}]});
+        "status":status,"content":content});
     if let Some(raw) = raw {
         update["rawOutput"] = raw;
     }

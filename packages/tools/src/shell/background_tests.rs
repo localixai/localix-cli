@@ -54,6 +54,7 @@ fn bash(dir: &Scratch, jobs: &Jobs, arguments: Value) -> Result<String, ToolErro
         gate: &Recorder::default(),
         hidden: &Vec::new,
         stop: &|| false,
+        sight: &crate::testing::sharp,
         background: Some(jobs),
     };
     tool.call(&arguments).map(|output| output.report)
@@ -222,6 +223,7 @@ fn an_agent_with_no_jobs_cannot_start_one() {
         gate: &Recorder::default(),
         hidden: &Vec::new,
         stop: &|| false,
+        sight: &crate::testing::sharp,
         background: None,
     };
     let failed = tool.call(&json!({"command": "echo x", "run_in_background": true}));

@@ -27,13 +27,8 @@ pub(super) fn text(event: &Value) -> Option<Said<'_>> {
 /// when some of it was written, and so billed, before that failure or before it just broke off.
 /// `None`: it is read as it stands, a lasting failure said.
 pub(super) fn broken(body: &str, host: &str) -> Option<Attempt<Completion, ChatError>> {
-    const LASTING: [&str; 5] = [
-        "context_length_exceeded",
-        "insufficient_quota",
-        "usage_not_included",
-        "invalid_prompt",
-        "usage_limit_reached",
-    ];
+    const LASTING: &str = "context_length_exceeded insufficient_quota usage_not_included \
+        invalid_prompt usage_limit_reached";
     let mut written = false;
     for event in sse::events(body) {
         match event["type"].as_str().unwrap_or("") {
@@ -42,7 +37,7 @@ pub(super) fn broken(body: &str, host: &str) -> Option<Attempt<Completion, ChatE
                 let code = error["code"].as_str().unwrap_or("");
                 let message = error["message"].as_str().unwrap_or("no message");
                 let failed = ChatError::Unavailable(format!("{host} failed: {message}"));
-                return match (LASTING.contains(&code), written) {
+                return match (LASTING.split(' ').any(|lasting| lasting == code), written) {
                     (true, _) => None,
                     (false, false) => Some(Attempt::Again(failed)),
                     (false, true) => Some(Attempt::Unanswered(failed)),

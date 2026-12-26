@@ -10,13 +10,15 @@ use std::mem::discriminant;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::seen::{Kind, visible};
+
 /// How deep a value or a schema is read: past it a program finds out for itself.
 const DEEP: usize = 8;
 /// The most fields an object is said to have: with more, its keys are data.
 const FIELDS: usize = 40;
 /// The longest name a field has, and the most digits in one: a longer key, or an id, is data.
 const NAME: usize = 40;
-const DIGITS: usize = 4;
+pub(super) const DIGITS: usize = 4;
 /// The most a value may be one of, kinds or words, before it is said to be anything of its kind.
 const KINDS: usize = 4;
 const WORDS: usize = 12;
@@ -31,6 +33,9 @@ pub(super) enum Type {
     Boolean,
     Number,
     String,
+    /// A file's bytes in base64, known by them, which a program prints to have the model see it.
+    Picture,
+    Pdf,
     /// One of a schema's words; never learnt of an answer, whose words are its own.
     Words(Vec<String>),
     List(Box<Type>),
@@ -99,6 +104,8 @@ impl Type {
             | Self::Boolean
             | Self::Number
             | Self::String
+            | Self::Picture
+            | Self::Pdf
             | Self::Words(_)
             | Self::List(_)
             | Self::Fields(_)
@@ -112,8 +119,8 @@ impl Type {
         discriminant(self) == discriminant(other) || (object(self) && object(other))
     }
 
-    /// As TypeScript writes it, in `limit` characters: what is deepest is left out first, then what
-    /// comes last, an object's fields that may be missing among it.
+    /// As TypeScript writes it, in `limit` characters: what is deepest is left out first, then the
+    /// kinds of an object's fields, then what comes last, the fields that may be missing among it.
     pub(super) fn text(&self, limit: usize) -> String {
         let mut text = String::new();
         for deep in (1..=DEEP).rev() {
@@ -123,8 +130,14 @@ impl Type {
                 return text;
             }
         }
-        cut(&mut text, limit);
-        text.push('…');
+        if let Self::Fields(fields) = self {
+            text.clear();
+            named(&mut text, fields, "", &|_, _| {});
+        }
+        if text.len() > limit {
+            cut(&mut text, limit);
+            text.push('…');
+        }
         text
     }
 
@@ -135,6 +148,8 @@ impl Type {
             Self::Boolean => out.push_str("boolean"),
             Self::Number => out.push_str("number"),
             Self::String => out.push_str("string"),
+            Self::Picture => out.push_str("Picture"),
+            Self::Pdf => out.push_str("Pdf"),
             Self::Words(words) if words.len() > WORDS => out.push_str("string"),
             Self::Words(words) if words.iter().any(|word| word.len() > NAME) => {
                 out.push_str("string");
@@ -150,20 +165,9 @@ impl Type {
             }
             Self::Fields(fields) if fields.is_empty() => out.push_str("{}"),
             Self::Fields(_) | Self::Keyed(_) if deep == 0 => out.push_str("object"),
-            Self::Fields(fields) => {
-                out.push('{');
-                let always = fields.iter().filter(|(_, field)| !field.optional);
-                let maybe = fields.iter().filter(|(_, field)| field.optional);
-                each(out, always.chain(maybe), ", ", |out, (name, field)| {
-                    match identifier(name) {
-                        true => out.push_str(name),
-                        false => out.push_str(&Value::from(name.as_str()).to_string()),
-                    }
-                    out.push_str(if field.optional { "?: " } else { ": " });
-                    field.of.write(out, deep - 1);
-                });
-                out.push('}');
-            }
+            Self::Fields(fields) => named(out, fields, ": ", &|out, field| {
+                field.of.write(out, deep - 1);
+            }),
             Self::Keyed(of) => {
                 out.push_str("Record<string, ");
                 of.write(out, deep - 1);
@@ -172,6 +176,29 @@ impl Type {
             Self::Either(kinds) => each(out, kinds, " | ", |out, kind| kind.write(out, deep)),
         }
     }
+}
+
+/// An object of `fields`, those it always has first, and after the name of each `then` what `write`
+/// says of it.
+fn named(
+    out: &mut String,
+    fields: &BTreeMap<String, Field>,
+    then: &str,
+    write: &dyn Fn(&mut String, &Field),
+) {
+    out.push('{');
+    let always = fields.iter().filter(|(_, field)| !field.optional);
+    let maybe = fields.iter().filter(|(_, field)| field.optional);
+    each(out, always.chain(maybe), ", ", |out, (name, field)| {
+        match identifier(name) {
+            true => out.push_str(name),
+            false => out.push_str(&Value::from(name.as_str()).to_string()),
+        }
+        out.push_str(if field.optional { "?" } else { "" });
+        out.push_str(then);
+        write(out, field);
+    });
+    out.push('}');
 }
 
 /// Each of `items` written by `write`, `between` them.
@@ -209,7 +236,11 @@ fn seen(value: &Value, deep: usize) -> Type {
         Value::Null => Type::Null,
         Value::Bool(_) => Type::Boolean,
         Value::Number(_) => Type::Number,
-        Value::String(_) => Type::String,
+        Value::String(text) => match visible(text) {
+            Some(Kind::Pdf) => Type::Pdf,
+            Some(Kind::Picture(_) | Kind::Other(_)) => Type::Picture,
+            None => Type::String,
+        },
         Value::Array(_) | Value::Object(_) if deep == 0 => Type::Unknown,
         Value::Array(items) => Type::List(any(&mut items.iter())),
         Value::Object(map) if by_data(map) => Type::Keyed(any(&mut map.values())),

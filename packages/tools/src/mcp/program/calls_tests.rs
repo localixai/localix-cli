@@ -8,7 +8,6 @@ use crate::mcp::fakes::{Shop, Watching};
 use crate::mcp::parse;
 use crate::mcp::pool::Pool;
 use crate::mcp::program::report::End;
-use crate::shell::Output;
 
 fn call(tool: &str, arguments: Value) -> What {
     What::Call {
@@ -73,7 +72,7 @@ fn a_call_is_shown_to_the_hooks_as_it_is_sent_and_what_they_add_is_the_models() 
         // What they add is told once the program ended, and only what was answered is done:
         // `cancel` did nothing.
         let made = program.made.into_inner().unwrap();
-        let output = made.report(End::default(), Output::new(std::env::temp_dir()));
+        let output = made.report(End::default(), String::new(), vec![]);
         let output = output.unwrap();
         assert_eq!(output.report.matches("It was paid.").count(), 4);
         assert!(
@@ -203,7 +202,8 @@ fn a_call_with_no_answer_may_have_been_done() {
                 why: Some("it threw 1".into()),
                 left: None,
             },
-            Output::new(std::env::temp_dir()),
+            String::new(),
+            vec![],
         );
         let report = report.unwrap_err().to_string();
         let expected = "may have been done or not: shop.lose({\"id\":\"o2\"})";

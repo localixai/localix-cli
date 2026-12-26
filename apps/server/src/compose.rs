@@ -18,7 +18,6 @@ pub(crate) use offer::Calls;
 pub(crate) use rig::Rig;
 pub(crate) use setup::{Seat, Shared};
 
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use contracts::gate::Gate;
@@ -130,8 +129,8 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
     // The lane's queue: what reaches its run from outside its calls.
     let idle_ui = output.ui().filter(|ui| ui.opens_idle_work());
     let lane_queue = Arc::new(crate::arrivals::queue(idle_ui.cloned()));
-    let window = AtomicU64::new(shared.choice.selection.model().context);
-    let model = Mutex::new(shared.choice.model().to_string());
+    let model = Mutex::new(shared.choice.selection.model().clone());
+    let sight = || lock(&model).sight;
     // Each participant keeps its own conversation; one pipeline prepares them all, keeping the
     // instruction files read as long as it can and letting old turns' reasoning go first, as its
     // provider says it may.
@@ -158,8 +157,8 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         stopped: base.stopped,
         context: fresh.get(),
         max_turns: options.max_turns.unwrap_or(usize::MAX),
-        window: &window,
         model: &model,
+        sight: &sight,
         strategy: &strategy,
         output,
         history,

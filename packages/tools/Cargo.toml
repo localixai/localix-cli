@@ -9,10 +9,12 @@ license.workspace = true
 
 # The tool protocol only (rule L3): a tool knows nothing of the loop or the model.
 [dependencies]
-# Images go to the model as base64.
+# What a model sees goes to it as base64, and comes so from a server.
 base64.workspace = true
 contracts.workspace = true
 dunce.workspace = true
+# The one place a picture is decoded (seen.rs).
+image.workspace = true
 # The engine a program of the model's runs in, a process of its own (mcp/engine.rs).
 rquickjs.workspace = true
 serde.workspace = true

@@ -120,7 +120,9 @@ impl Observer for Recorder {
     fn result(&self, call: &ToolCall, outcome: &Result<ToolOutput, ToolError>) {
         let line = match outcome {
             Ok(output) => format!("ok {}: {}", call.name, output.report),
-            Err(ToolError::Failed(why)) => format!("failed {}: {why}", call.name),
+            Err(ToolError::Failed(why) | ToolError::Pictured(why, _)) => {
+                format!("failed {}: {why}", call.name)
+            }
             Err(ToolError::Fatal(why)) => format!("fatal {}: {why}", call.name),
         };
         self.0.lock().unwrap().push(line);

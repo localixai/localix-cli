@@ -112,6 +112,11 @@ const SHELL: &str = if cfg!(windows) {
     ""
 };
 
+/// How a model looks at a picture (B13), said where it reads what it works with: said among the words on
+/// `bash` alone, half of those tried wrote a program to read the text off one.
+const LOOK: &str = "Pictures and PDFs: `cat` shows you one, or several at once, as large as you can \
+    see it, a long page in parts: look yourself, with no OCR, no cropping and no conversion\n";
+
 /// The `<environment>` block. The shell is said here on Windows alone ([`SHELL`]): the `bash`
 /// tool's own description names it.
 fn describe(environment: &Environment) -> String {
@@ -129,6 +134,7 @@ fn describe(environment: &Environment) -> String {
         true => "Search: `rg`\n",
         false => "Search: `grep` (`rg` is not installed)\n",
     });
+    runtimes.push_str(LOOK);
     format!(
         "<environment>\nWorking directory: {} (the workspace root)\n\
          System: {} {}{SHELL}\n{runtimes}Date: {} (UTC)\nMode: {}\n</environment>",

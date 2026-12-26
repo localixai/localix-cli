@@ -1,0 +1,5 @@
+- `spawn` with `task` (a short `name`, and `context`): start an agent; returns at once.
+- `send` with `agent` and `message`: tell an agent more. One that is working reads it at its next step; one that is done goes on with it.
+- `wait`, with `agents` (all working ones when left out) and `timeout_ms`: wait until one of them answers, and get the answers that came.
+- `list`: the agents of this session, and what each is doing.
+- `close` with `agent`: stop an agent and end it.

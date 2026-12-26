@@ -79,7 +79,7 @@ long-context price band; the reason llx's default request ceiling is 272k);
 ## llx's port: `packages/providers/models`
 
 - **Data:** `data/` holds models.dev's own files, verbatim and with their source comments, for the
-  providers llx lists first and the lab files they name: `data/providers/<id>/provider.toml`,
+  providers llx lists first (`popular.txt`) and the lab files they name: `data/providers/<id>/provider.toml`,
   `data/providers/<id>/models/...`, `data/models/<lab>/...`. `scripts/models_sync.py <clone>`
   copies them from a models.dev clone (`git clone -b dev`), keeping per provider the newest models
   llx can work with, the app's default where still usable, and every decision model it serves
@@ -91,7 +91,7 @@ long-context price band; the reason llx's default request ceiling is 272k);
 - **Run:** `types.rs` types that shape (unknown fields ignored), and `provider.rs` reads a
   provider as an index of raw JSON, each model decoded the first time it is asked for (one that
   does not parse is left out, never the catalog). `source.rs` fetches the v2 API at most once an
-  hour with its ETag, keeps it cut down in `<config>/models.json` (the ETag in `models.etag`), a
+  hour with its ETag, keeps it cut down in `<config>/catalog.json` (the ETag in `catalog.etag`), a
   provider at a time (one that does not read is left out, never the rest), and lays it over the
   built-in data: a running process reads it again within a
   minute of a refresh writing a newer one. Nothing waits on the network; `LLX_MODELS_REFRESH=0`
@@ -114,6 +114,11 @@ long-context price band; the reason llx's default request ceiling is 272k);
   `apply_patch` is offered over the Responses API) is the API's `capabilities.tools.freeform`,
   else the model's own `capabilities.tools.freeform`. models.dev's v2 API does not publish it, so
   a fetched catalog asks the built-in files.
+- **What it sees:** a model takes pictures when an `image` kind is among its `modalities.input`, and
+  a PDF when `application/pdf` is. models.dev does not say how large a picture a model sees, so
+  `sight.rs` does, by family, each line with where it is from (the lab's documentation, or a chart
+  of digits 27 families were asked to read on 2026-12-25); a family it does not list gets the size
+  at which all of them read.
 - **Prompt-cache marks:** whether a model caches only at marked breakpoints (`takes_marks`) is read
   from its id's vendor (`anthropic/`, `google/gemini`, `qwen/`): the catalog's `cache.explicit`
   covers other mechanisms too, so it cannot say this.

@@ -6,9 +6,12 @@ use std::borrow::Cow;
 use std::fmt::{self, Write as _};
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use contracts::gate::{Effect, Needs, Subject};
 
 use super::{BashTool, DEFAULT_TIMEOUT_MS, NAME, summary};
+use crate::seen::Kind;
 use crate::shell::process::{Ending, Quiet, scoped};
 use crate::shell::{Unanswered, query, sandbox};
 
@@ -96,11 +99,17 @@ impl BashTool<'_> {
         let unread = |how: String| Undone::Failed(format!("the command exited {code}, but {how}"));
         said.within_bounds()
             .map_err(|how| unread(format!("it {how}")))?;
-        // Never made to look like text: a program that wrote it back would spoil a file.
-        let out = String::from_utf8(said.out).map_err(|_bytes| {
-            unread(
-                "what it printed is not UTF-8: have it converted (`iconv`) or in `base64`".into(),
-            )
+        // A file a model sees comes as its base64, as a server's does. Nothing else is made to look
+        // like text: a program that wrote it back would spoil a file.
+        let out = String::from_utf8(said.out).or_else(|other| {
+            let bytes = other.into_bytes();
+            match Kind::of(&bytes) {
+                Some(Kind::Picture(_) | Kind::Pdf) => Ok(STANDARD.encode(bytes)),
+                Some(Kind::Other(_)) | None => Err(unread(
+                    "what it printed is not UTF-8: have it converted (`iconv`) or in `base64`"
+                        .into(),
+                )),
+            }
         })?;
         let mut err = String::from_utf8_lossy(&said.err).into_owned();
         if let Some(limits) = sandbox::limits(scope).filter(|_| sandbox::refused(code, &err)) {

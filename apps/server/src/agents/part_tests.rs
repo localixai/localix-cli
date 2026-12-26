@@ -54,6 +54,7 @@ impl Shell {
             gate: &Open,
             hidden: &Vec::new,
             stop: &|| false,
+            sight: &|| None,
             background: None,
         };
         let limit = if limit < LONGEST_MS {

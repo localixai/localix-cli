@@ -39,6 +39,9 @@ pub struct Model {
 pub struct Modalities {
     #[serde(default)]
     pub output: Vec<String>,
+    /// What it takes: `text`, `image`, `image/png`, `application/pdf`…
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub input: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -128,6 +131,15 @@ pub struct ApiTools {
 }
 
 impl Model {
+    /// Whether it takes files of `kind` beside text: any `image`, or an `application/pdf`.
+    pub(crate) fn takes(&self, kind: &str) -> bool {
+        let input = self
+            .modalities
+            .iter()
+            .flat_map(|modalities| &modalities.input);
+        input.into_iter().any(|taken| taken.starts_with(kind))
+    }
+
     /// A decision model (typed answers, no text), as `llx decide` uses.
     pub(crate) fn decides(&self) -> bool {
         self.kind.as_deref() == Some("decision") && self.status.as_deref() != Some("deprecated")

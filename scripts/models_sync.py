@@ -7,7 +7,7 @@
 It needs Python 3.11 or later (tomllib), or `pip install tomli` before that. The files are
 models.dev's own, copied verbatim with their source comments, a `:` in a name written `%3A`, since
 Windows takes no such file: for each provider llx lists first
-(POPULAR, read from packages/providers/models/src/lib.rs), its `provider.toml`, its newest
+(packages/providers/models/popular.txt), its `provider.toml`, its newest
 `PER_PROVIDER` models llx can work with (type chat, tools supported, text out, not deprecated,
 not `v2_only`: read as build.rs resolves it from its base model), every decision model it serves
 that is not deprecated (`llx decide` takes one), any usable app default, and the lab files those
@@ -24,12 +24,8 @@ DATA = CRATE / "data"
 
 
 def popular():
-    """The providers lib.rs lists first: one list, so a provider added there is built in."""
-    source = (CRATE / "src/lib.rs").read_text()
-    found = re.search(r"pub const POPULAR: \[&str; \d+\] = \[(.*?)\];", source, re.S)
-    if not found:
-        sys.exit("POPULAR not found in packages/providers/models/src/lib.rs")
-    return re.findall(r'"([^"]+)"', found.group(1))
+    """The providers llx lists first: one list, so a provider added there is built in."""
+    return (CRATE / "popular.txt").read_text().split()
 
 
 def defaults():

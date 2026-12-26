@@ -142,6 +142,11 @@ fn what_is_printed_reads_as_it_was_meant() {
             "console.log({a: '\u{1f600}'.slice(0, 1)})",
             "{\"a\":\"\u{fffd}\"}",
         ),
+        // A call printed before it is answered, which would read as an empty object.
+        (
+            "print([Promise.resolve(1)])",
+            "[\"[a promise: `await` it for what it gives]\"]",
+        ),
         // A server is no data, and to print it calls nothing of its.
         (
             "print(String(shop), String(shop.get), shop, [shop])",

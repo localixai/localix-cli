@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::Scope;
 
 use contracts::hooks::Hooks;
-use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
+use contracts::tool::{Tool, ToolError, ToolOutput, ToolSpec};
 use serde_json::Value;
 
 use super::asked::{self, Action, Context};
@@ -44,13 +44,13 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
         }
         let (id, name) = self.add(name, context, None)?;
         self.start(&id, task)?;
-        Ok(ToolOutput {
-            report: format!(
+        Ok(ToolOutput::showing(
+            format!(
                 "Started `{name}` (session {id}): it works in the background. Its answer comes to \
                  you by itself once it is done; go on with other work, or `wait` when you need it."
             ),
-            shown: WORKS.into(),
-        })
+            WORKS,
+        ))
     }
 
     /// One agent more, with nothing to do yet: its session's id and its name. Only the main agent's
@@ -172,24 +172,24 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
         }
         if child.working {
             child.letters.post(message);
-            return Ok(ToolOutput {
-                report: format!(
+            return Ok(ToolOutput::showing(
+                format!(
                     "Sent to `{name}`: it reads it at its next step. Its answer comes to you as \
                      before."
                 ),
-                shown: "Read at its next step".into(),
-            });
+                "Read at its next step",
+            ));
         }
         let id = child.session.id.clone();
         drop(state);
         self.start(&id, message)?;
-        Ok(ToolOutput {
-            report: format!(
+        Ok(ToolOutput::showing(
+            format!(
                 "`{name}` goes on with it in the background; its answer comes to you once it is \
                  done."
             ),
-            shown: WORKS.into(),
-        })
+            WORKS,
+        ))
     }
 
     fn list(&self) -> ToolOutput {
@@ -246,7 +246,7 @@ impl Tool for AgentsTool<'_, '_> {
         ToolSpec {
             name: spec::NAME.into(),
             description: spec::description(self.kit.splits),
-            input: Input::Json(spec::parameters(self.kit.splits)),
+            input: spec::arguments(self.kit.splits),
         }
     }
 

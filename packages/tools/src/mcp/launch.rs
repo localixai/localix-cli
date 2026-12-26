@@ -16,11 +16,13 @@ use super::{STARTUP, Servers};
 use crate::shell::{self, Scope};
 use crate::workspace::written;
 
-/// What a use does: list the server's tools, or call one with its arguments.
+/// What a use does: list the server's tools, call one with its arguments, or read what a link of its
+/// leads to.
 #[derive(Clone, Copy)]
 pub(super) enum Use<'u> {
     List,
     Call(&'u str, &'u Map<String, Value>),
+    Read(&'u str),
 }
 
 impl Servers<'_> {
@@ -121,6 +123,7 @@ impl Servers<'_> {
                 format!("call MCP tool {tool} via"),
                 format!(": {}", given(entry, arguments)),
             ),
+            Some(Use::Read(uri)) => (format!("read {uri} via"), String::new()),
         };
         let vars = (env.iter())
             .map(|var| var.name.as_str())
@@ -174,6 +177,10 @@ impl Servers<'_> {
                     server.name,
                     given(entry, arguments)
                 ),
+            ),
+            Use::Read(uri) => (
+                format!("{address} resources/read {uri}"),
+                format!("read {uri} of the MCP server {} at {place}", server.name),
             ),
         };
         let effect = Effect {

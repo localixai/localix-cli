@@ -1,4 +1,5 @@
 use contracts::chat::ToolCall;
+use contracts::tool::Media;
 use serde_json::json;
 
 use super::*;
@@ -51,6 +52,7 @@ fn a_conversation_taken_over_answers_the_calls_it_left_open_and_is_measured() {
         Message::ToolResult {
             id: "a".into(),
             content: "done".into(),
+            seen: vec![],
             failed: false,
         },
     ];
@@ -62,6 +64,7 @@ fn a_conversation_taken_over_answers_the_calls_it_left_open_and_is_measured() {
         [Message::ToolResult {
             id: "b".into(),
             content: "yours now".into(),
+            seen: vec![],
             failed: false,
         }]
     );
@@ -165,4 +168,89 @@ fn the_token_estimate_follows_every_change_of_the_messages() {
     assert_eq!(c.tokens(), fresh(&c));
     c.truncate(2);
     assert_eq!(c.tokens(), fresh(&c));
+}
+
+/// A picture named `name`, its data `bytes` long.
+fn picture(name: &str, bytes: usize) -> Seen {
+    let media = Media::Picture(Image {
+        media_type: "image/jpeg".into(),
+        data: "A".repeat(bytes),
+        width: 1500,
+        height: 1000,
+    });
+    Seen {
+        name: name.into(),
+        media,
+    }
+}
+
+#[test]
+fn what_a_call_showed_goes_with_its_answer_and_counts_as_large_as_it_is() {
+    let mut conversation = Conversation::new("rules");
+    conversation.result("1", "a sheet");
+    let read = conversation.tokens();
+    conversation.see(vec![picture("Picture 1", 10)]);
+    let Some(Message::ToolResult { content, seen, .. }) = conversation.messages().last() else {
+        panic!("the last message is the call's answer");
+    };
+    assert_eq!((content.as_str(), seen.len()), ("a sheet", 1));
+    // A pixel in 750, as the hosts count one, whatever its file weighs.
+    assert_eq!(conversation.tokens() - read, 2_000);
+}
+
+#[test]
+fn why_a_call_failed_is_held_to_what_a_result_is() {
+    let mut conversation = Conversation::new("rules");
+    conversation.failure("1", &"x".repeat(MAX_RESULT * 2));
+    let [kept] = &tool_results(conversation.messages())[..] else {
+        panic!("one answer");
+    };
+    assert!(kept.contains("characters cut"), "{} long", kept.len());
+}
+
+/// `turns` turns, each a call that showed a picture of `bytes`; which of them still do.
+fn looked(turns: usize, bytes: usize) -> (Conversation, usize, Vec<bool>) {
+    let mut conversation = Conversation::new("rules");
+    for turn in 0..turns {
+        conversation.result(&turn.to_string(), "[picture 1, 1500x1000: below]");
+        conversation.see(vec![picture("Picture 1", bytes)]);
+    }
+    let went = conversation.lighten(10, 1_000);
+    let still = (conversation.messages().iter())
+        .filter_map(|message| match message {
+            Message::ToolResult { seen, content, .. } => {
+                // Its words stay, and say that it is gone.
+                assert_eq!(content.contains(UNSEEN), seen.is_empty(), "{content}");
+                Some(!seen.is_empty())
+            }
+            Message::System(_)
+            | Message::User(_)
+            | Message::Assistant { .. }
+            | Message::Image { .. } => None,
+        })
+        .collect();
+    (conversation, went, still)
+}
+
+#[test]
+fn too_many_pictures_or_too_heavy_ones_let_the_older_go_down_to_half() {
+    let (_, went, still) = looked(10, 100);
+    assert_eq!((went, still), (0, vec![true; 10]), "all there is room for");
+    let (conversation, went, still) = looked(11, 10);
+    assert_eq!(went, 6, "down to half of ten");
+    assert_eq!(still, [[false; 6].as_slice(), &[true; 5]].concat());
+    let fresh: u64 = conversation.messages().iter().map(fit::tokens).sum();
+    assert_eq!(conversation.tokens(), fresh);
+    // Six of 200 weigh more than there is room for; two of them do not come to half.
+    let (_, went, still) = looked(6, 200);
+    assert_eq!(
+        (went, still),
+        (4, vec![false, false, false, false, true, true])
+    );
+}
+
+#[test]
+fn what_the_last_call_showed_stays_however_heavy() {
+    let (_, went, still) = looked(3, 5_000);
+    assert_eq!((went, still), (2, vec![false, false, true]));
 }

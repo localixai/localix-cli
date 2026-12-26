@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::config::{Server, Transport, shown};
-use super::types::{Type, identifier};
+use super::types::{DIGITS, Type, identifier};
 
 /// The most characters a tool's own words, and its types, take beside the others.
 const WORDS: usize = 160;
@@ -214,7 +214,10 @@ pub(super) fn file(server: &Server, alias: &str) -> String {
     folder.hash(&mut hash);
     match &server.transport {
         Transport::Stdio { command, args, .. } => (command, args).hash(&mut hash),
-        Transport::Http { address, .. } => shown(address).hash(&mut hash),
+        // An id in it, or a port, is new each time: digits that no name has so many of.
+        Transport::Http { address, .. } => (shown(address).split('/'))
+            .filter(|part| part.bytes().filter(u8::is_ascii_digit).count() <= DIGITS)
+            .for_each(|part| part.hash(&mut hash)),
     }
     format!("{alias}-{:016x}.json", hash.finish())
 }

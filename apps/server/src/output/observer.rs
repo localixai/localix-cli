@@ -233,7 +233,7 @@ impl Output {
             "" => String::new(),
             agent => format!(" ({agent})"),
         };
-        format!("✻ The context neared the model's limit{whose}; elided to save it: {said}\n")
+        format!("✻ Let go of, to keep the context{whose} to what the model takes: {said}\n")
     }
 
     /// What `agent`'s model is given before its goal, for the ATIF trajectory.

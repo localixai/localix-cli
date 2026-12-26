@@ -11,27 +11,14 @@ const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 /// What a confined command may do; everything else is refused. `SCRATCH` is its own directory.
 /// No `network*`, `mach-lookup` beyond the user database, `appleevent-send` or launchd: nothing
 /// that would ask another process to act for it.
-const PROFILE: &str = r#"(version 1)
-(deny default)
-(allow process-exec process-fork)
-(allow signal (target same-sandbox))
-(allow process-info* (target same-sandbox))
-(allow file-read*)
-(allow file-write-data (require-all (path "/dev/null") (vnode-type CHARACTER-DEVICE)))
-(allow file-ioctl (path "/dev/null"))
-(allow file-write* (subpath (param "SCRATCH")))
-(allow sysctl-read)
-(allow ipc-posix-sem)
-(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))
-"#;
+const PROFILE: &str = include_str!("read-only.sb");
 
 /// What a workspace command may write besides: `ROOT` but its `.git` (`GIT`, where it really is,
 /// a link followed) and a nested repository's (any path with a `.git` name in it, in any case, as
 /// a macOS volume takes `.GIT` as `.git`, one made anew too), as a hook written there would run
 /// unconfined at the person's next commit there. The regex names no path, so no path is ever read
 /// as its syntax; a `.git` above `ROOT` matches too, and leaves a workspace inside one unwritten.
-const WORKSPACE: &str = r#"(allow file-write* (require-all (subpath (param "ROOT")) (require-not (subpath (param "GIT"))) (require-not (regex #"/[.][Gg][Ii][Tt](/|$)"))))
-"#;
+const WORKSPACE: &str = include_str!("workspace.sb");
 
 pub(super) fn available() -> bool {
     Path::new(SANDBOX_EXEC).is_file()

@@ -141,13 +141,13 @@ impl AgentsTool<'_, '_> {
             let said = self.checked(then, LONGEST_MS);
             let _ = write!(report, " Then `{then}`:\n{said}");
         }
-        Ok(ToolOutput {
+        Ok(ToolOutput::showing(
             report,
-            shown: match work.begun.len() {
+            match work.begun.len() {
                 1 => "1 part has ended".into(),
                 n => format!("{n} parts have ended"),
             },
-        })
+        ))
     }
 
     /// Give each of the work's parts an agent as there is a place for one, and wait until all end.
@@ -290,10 +290,7 @@ fn steered(mut report: String, work: &Work, then: Option<&str>) -> ToolOutput {
     if let Some(then) = then {
         let _ = write!(report, " `{then}` was not run.");
     }
-    ToolOutput {
-        report,
-        shown: "Ended early to read your message".into(),
-    }
+    ToolOutput::showing(report, "Ended early to read your message")
 }
 
 /// The agents of the parts `begun`.

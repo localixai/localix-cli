@@ -18,13 +18,7 @@ const DIFF_ROWS: usize = 400;
 const GIT_WAIT: Duration = Duration::from_secs(10);
 
 /// What `/init` asks.
-pub(crate) const INIT: &str = "Write an AGENTS.md at the root of this repository for coding agents \
-working in it: what the project is, how it is laid out (the main directories and what lives \
-where), how to build, test, lint and run it (the exact commands, checked by running them where \
-that is quick and harmless), the conventions the code follows (style, naming, tests, commits), \
-and anything a newcomer would get wrong. Read before you write: the README, the manifests, the \
-CI configuration, a few representative files. Keep it short and concrete, every line something \
-an agent will act on. If an AGENTS.md or CLAUDE.md exists, improve it instead of replacing it.";
+pub(crate) const INIT: &str = include_str!("extras/init.md").trim_ascii_end();
 
 /// `/diff`: what changed since the last commit, and the files git does not track yet.
 pub(crate) fn diff(workspace: &Workspace) -> String {

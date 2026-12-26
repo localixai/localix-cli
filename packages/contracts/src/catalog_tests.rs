@@ -5,6 +5,7 @@ fn entry(efforts: &[Effort], default: Effort) -> ModelEntry {
         context: 0,
         output: 0,
         marks: false,
+        sight: None,
         id: "m".into(),
         name: "M".into(),
         efforts: efforts.to_vec(),
@@ -58,4 +59,53 @@ fn levels_read_by_name_and_none_is_off() {
     for effort in Effort::ALL {
         assert_eq!(Effort::named(effort.name()), Some(effort));
     }
+}
+
+#[test]
+fn a_model_is_given_what_it_takes_and_told_of_the_rest() {
+    let seen = [
+        Seen {
+            name: "Picture 1".into(),
+            media: Media::Picture(crate::tool::Image {
+                media_type: "image/png".into(),
+                data: "AAAA".into(),
+                width: 1,
+                height: 1,
+            }),
+        },
+        Seen {
+            name: "PDF 2".into(),
+            media: Media::Pdf("AAAA".into()),
+        },
+    ];
+    let sight = |pdf| {
+        let (side, area) = (1_000, 1_000_000);
+        Some(Sight { side, area, pdf })
+    };
+    let given = |sight, wire| {
+        let model = ModelEntry {
+            sight,
+            ..entry(&[], Effort::Off)
+        };
+        let (taken, rest) = model.sees(&seen, wire);
+        let names: Vec<_> = taken.iter().map(|it| it.name.clone()).collect();
+        (names.join(" and "), rest)
+    };
+    let all = ("Picture 1 and PDF 2".to_owned(), String::new());
+    assert_eq!(given(sight(Pdf::Taken), Pdf::Taken), all);
+    for (sight, wire) in [
+        (sight(Pdf::Refused), Pdf::Taken),
+        (sight(Pdf::Taken), Pdf::Refused),
+    ] {
+        let (taken, rest) = given(sight, wire);
+        assert_eq!(taken, "Picture 1");
+        assert!(
+            rest.contains("PDF 2") && !rest.contains("Picture"),
+            "{rest}"
+        );
+    }
+    // One that only reads is told of each.
+    let (taken, rest) = given(None, Pdf::Taken);
+    assert_eq!(taken, "");
+    assert!(rest.contains("Picture 1, PDF 2"), "{rest}");
 }

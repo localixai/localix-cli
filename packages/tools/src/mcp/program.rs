@@ -6,6 +6,7 @@ mod ahead;
 mod calls;
 mod data;
 mod report;
+mod told;
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
@@ -23,11 +24,12 @@ use serde_json::{Value, json};
 pub(super) use self::ahead::Ahead;
 use self::ahead::{Noted, Slot};
 use self::report::{End, Made};
+pub(super) use self::told::Places;
+use self::told::Told;
 use super::Failure;
 use super::peer::CHECK_STOP;
 use super::process::Pipe;
 use super::tool::Mcp;
-use crate::shell::Output;
 
 /// The calls made at once, the rest waiting their turn.
 const AT_ONCE: usize = 32;
@@ -61,6 +63,10 @@ enum What {
         server: String,
         tool: String,
         arguments: Value,
+    },
+    Read {
+        server: String,
+        uri: String,
     },
     Sh {
         command: String,
@@ -172,7 +178,7 @@ impl<'a> Program<'a> {
             .map_err(|why| ToolError::Failed(why.to_string()))?;
         let servers: Vec<&str> = entries.iter().map(|entry| entry.alias.as_str()).collect();
         let first = json!({"servers": servers, "program": source});
-        let mut printed = Output::new(std::env::temp_dir());
+        let mut told = Told::new(self.mcp);
         // One that is gone since the program before is found so as it is followed.
         let _ = engine.pipe.hand(format!("{first}\n").into_bytes());
         let ended = std::thread::scope(|scope| {
@@ -186,7 +192,7 @@ impl<'a> Program<'a> {
                     .spawn_scoped(scope, || self.work(&engine.pipe))
                     .is_ok()
             };
-            let ended = self.follow(&engine.said, &mut printed, &work);
+            let ended = self.follow(&engine.said, &mut told, &work);
             closing.engine.take_if(|_| ended.is_ok());
             ended
         });
@@ -206,7 +212,8 @@ impl<'a> Program<'a> {
         let made = self.made.into_inner();
         let mut made = made.unwrap_or_else(std::sync::PoisonError::into_inner);
         made.spare(spare);
-        made.report(ended, printed)
+        let (why, printed, seen) = told.end(ended.why.as_deref());
+        made.report(End { why, ..ended }, printed, seen)
     }
 
     /// An engine started, with nothing in it yet.
@@ -223,7 +230,7 @@ impl<'a> Program<'a> {
     fn follow(
         &self,
         said: &Receiver<Vec<u8>>,
-        printed: &mut Output,
+        told: &mut Told<'_>,
         work: &dyn Fn() -> bool,
     ) -> Result<End, Stop> {
         let given = |why: String| Err(Stop::Given(why));
@@ -245,7 +252,7 @@ impl<'a> Program<'a> {
                 Err(RecvTimeoutError::Disconnected) => return Err(Stop::Gone),
             };
             match serde_json::from_slice(&line) {
-                Ok(Said::Print(text)) => printed.push(format!("{text}\n").as_bytes()),
+                Ok(Said::Print(text)) => told.print(&text),
                 Ok(Said::End(end)) => return Ok(end),
                 Ok(Said::Ask(_)) if calls == CALLS => {
                     return given(format!(

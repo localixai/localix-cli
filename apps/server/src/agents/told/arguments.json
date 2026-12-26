@@ -1,0 +1,32 @@
+{
+  "type": "object",
+  "required": ["action"],
+  "additionalProperties": false,
+  "properties": {
+    "action": {"type": "string", "enum": ["spawn", "send", "wait", "list", "close"]},
+    "task": {
+      "type": "string",
+      "description": "spawn: what the agent is to do. A fork knows this conversation; a fresh agent knows nothing else, so give it everything."
+    },
+    "context": {
+      "type": "string",
+      "enum": ["fork", "fresh"],
+      "description": "spawn: `fork` (the default): it starts with this conversation; `fresh`: with nothing but its task."
+    },
+    "name": {
+      "type": "string",
+      "description": "spawn: a short name for the agent, one or two words (`tests`, `api-scout`)."
+    },
+    "agent": {"type": "string", "description": "send, close: the agent's name, or its session id."},
+    "message": {"type": "string", "description": "send: what to tell the agent next."},
+    "agents": {
+      "type": "array",
+      "description": "wait: the agents to wait for; every working one when left out.",
+      "items": {"type": "string"}
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "description": "wait: how long to wait at most, in milliseconds (30000 by default, at most 600000)."
+    }
+  }
+}

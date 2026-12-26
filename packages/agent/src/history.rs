@@ -20,7 +20,7 @@
 //!   read, as the rules of a directory are.
 
 use contracts::chat::{Message, ToolCall};
-use contracts::tool::ToolSpec;
+use contracts::tool::{Image, Media, ToolSpec};
 use serde_json::Value;
 
 use crate::conversation::Conversation;
@@ -46,8 +46,14 @@ const LOW: u64 = 40;
 const MIN_BYTES: usize = 400;
 /// What every pointer says, so an elision is told apart.
 pub(crate) const MARKER: &str = "elided to save context";
-/// What a picture counts for, in tokens.
-const IMAGE: u64 = 1_500;
+/// The most pictures and documents of its calls a conversation holds, and the most their data takes:
+/// each request sends them all again, and a host refuses one with more than it takes.
+const MOST_SEEN: usize = 48;
+const HEAVIEST: usize = 8 << 20;
+/// The pixels of a picture to a token, as the hosts count one, and what a document counts for: no one
+/// says before it is read, and one counted for too much would have the rest elided.
+const PIXELS: u64 = 750;
+const PDF: u64 = 3_000;
 
 /// The arithmetic of one request.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -188,6 +194,10 @@ impl Strategy for Pipeline {
             pass: Pass::Gate,
         };
         let mut report = Report::new();
+        match conversation.lighten(MOST_SEEN, HEAVIEST) {
+            0 => {}
+            went => report.push(("pictures", went)),
+        }
         let size = frame.size(conversation);
         // At the gate, and a pass's headroom past where the last one left it.
         let due = size * 100 >= ceiling * HIGH
@@ -314,10 +324,21 @@ pub(crate) fn tokens(message: &Message) -> u64 {
             let kept: usize = carried.iter().map(|kept| kept.to_string().len()).sum();
             text.as_deref().map_or(0, str::len) + arguments + kept
         }
-        Message::ToolResult { content, .. } => content.len(),
-        Message::Image { .. } => return IMAGE,
+        Message::ToolResult { content, seen, .. } => {
+            let seen = seen.iter().map(|it| match &it.media {
+                Media::Picture(image) => pixels(image),
+                Media::Pdf(_) => PDF,
+            });
+            return content.len() as u64 / 4 + 1 + seen.sum::<u64>();
+        }
+        Message::Image { image, .. } => return pixels(image),
     };
     bytes as u64 / 4 + 1
+}
+
+/// What a picture counts for, in tokens.
+fn pixels(image: &Image) -> u64 {
+    u64::from(image.width) * u64::from(image.height) / PIXELS
 }
 
 /// The tool specs' tokens, estimated as a message's are.

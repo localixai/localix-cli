@@ -41,6 +41,8 @@ use crate::workspace::Workspace;
 
 const STARTUP: Duration = Duration::from_secs(6);
 const REQUEST: Duration = Duration::from_secs(30);
+/// What a call of a tool is given: one that makes a picture, or asks a model, takes minutes.
+const CALL: Duration = Duration::from_secs(300);
 
 /// A session's servers as its calls reach them.
 #[derive(Clone, Copy)]
@@ -104,7 +106,7 @@ impl Servers<'_> {
                 name: tool.to_owned(),
                 arguments: arguments.clone(),
             };
-            let result = peer.request(ask, Instant::now() + REQUEST, self.stopped)?;
+            let result = peer.request(ask, Instant::now() + CALL, self.stopped)?;
             // Read before the server's secrets are taken out, which may touch its keys.
             let invalid = Failure::Broken("invalid MCP tool result");
             spec::is_error(&result).ok_or(invalid)?;
@@ -114,6 +116,19 @@ impl Servers<'_> {
             Some(true) => Err(Undone::Failed(result.to_string())),
             Some(false) | None => Ok(result),
         }
+    }
+
+    /// What `entry`'s server has at `uri`, where a link it gave leads.
+    fn read(&self, entry: &Entry, uri: &str) -> Result<Value, Undone> {
+        if uri.contains(char::is_control) {
+            return Err(Undone::Failed("invalid MCP link".into()));
+        }
+        self.used(entry, Use::Read(uri), redact_result, |peer| {
+            let ask = Ask::ReadResource {
+                uri: uri.to_owned(),
+            };
+            peer.request(ask, Instant::now() + CALL, self.stopped)
+        })
     }
 
     /// One use of `entry`'s server: what `ask` gets of its connection, made when there is none, with

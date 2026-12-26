@@ -2,6 +2,8 @@
 //! built from a [`Selection`], which can only hold a level its model offers: there is no way to
 //! construct one with another, so an unsupported level never reaches a request.
 
+use crate::tool::{Media, Seen};
+
 /// How much a model reasons before it answers, lowest first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Effort {
@@ -79,9 +81,48 @@ pub struct ModelEntry {
     /// Whether it caches a prompt only where the request marks a breakpoint; the rest cache a
     /// repeated start on their own, and a mark would only reshape their content.
     pub marks: bool,
+    /// What it sees; `None` for a model that only reads, or of which nothing says.
+    pub sight: Option<Sight>,
+}
+
+/// What a model sees beside the text it reads (B13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sight {
+    /// The longest side of a picture, and the most pixels in all: a larger one its host makes
+    /// smaller before the model has it, or bills for what the model does not need.
+    pub side: u32,
+    pub area: u32,
+    pub pdf: Pdf,
+}
+
+/// Whether a model takes a PDF as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pdf {
+    Taken,
+    Refused,
 }
 
 impl ModelEntry {
+    /// Of what a call gave to see, what it takes over a wire that takes a PDF or not, and what to say
+    /// of the rest (B13).
+    pub fn sees<'s>(&self, seen: &'s [Seen], wire: Pdf) -> (Vec<&'s Seen>, String) {
+        let takes = |it: &&Seen| match (&it.media, self.sight) {
+            (_, None) => false,
+            (Media::Picture(_), Some(_)) => true,
+            (Media::Pdf(_), Some(sight)) => sight.pdf == Pdf::Taken && wire == Pdf::Taken,
+        };
+        let (taken, rest): (Vec<_>, Vec<_>) = seen.iter().partition(takes);
+        let names: Vec<_> = rest.iter().map(|it| it.name.as_str()).collect();
+        let note = match names.is_empty() {
+            true => String::new(),
+            false => format!(
+                "\n(Not shown, as this model takes none such: {})",
+                names.join(", ")
+            ),
+        };
+        (taken, note)
+    }
+
     /// The levels it offers: [`Effort::Off`] alone when it lists none.
     pub fn offered(&self) -> &[Effort] {
         match self.efforts.is_empty() {

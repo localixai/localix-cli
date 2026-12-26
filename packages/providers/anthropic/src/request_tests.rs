@@ -56,11 +56,13 @@ fn conversation() -> Vec<Message> {
         Message::ToolResult {
             id: "c1".into(),
             content: "a.rs".into(),
+            seen: vec![],
             failed: false,
         },
         Message::ToolResult {
             id: "c2".into(),
             content: "no such file".into(),
+            seen: vec![],
             failed: true,
         },
         Message::Image {
@@ -80,6 +82,7 @@ fn conversation() -> Vec<Message> {
         Message::ToolResult {
             id: "c3".into(),
             content: String::new(),
+            seen: vec![],
             failed: false,
         },
     ]
@@ -168,11 +171,13 @@ fn a_turn_goes_back_in_the_order_the_model_wrote_it_with_its_calls_as_they_are_n
         Message::ToolResult {
             id: "c1".into(),
             content: "x".into(),
+            seen: vec![],
             failed: false,
         },
         Message::ToolResult {
             id: "c2".into(),
             content: "y".into(),
+            seen: vec![],
             failed: false,
         },
     ];
@@ -283,4 +288,61 @@ fn each_tools_input_is_streamed_as_it_is_written_so_a_cut_call_keeps_what_it_wro
     for tool in offered["tools"].as_array().unwrap() {
         assert_eq!(tool["eager_input_streaming"], true, "{tool}");
     }
+}
+
+#[test]
+fn what_a_call_gave_to_see_is_in_its_answer_and_an_error_with_some_says_that_it_is_one() {
+    let picture = Media::Picture(Image {
+        media_type: "image/png".into(),
+        data: "AAAA".into(),
+        width: 1,
+        height: 1,
+    });
+    let named = |name: &str, media| Seen {
+        name: name.into(),
+        media,
+    };
+    let seen = vec![
+        named("Picture 1", picture),
+        named("PDF 2", Media::Pdf("JVBERi0=".into())),
+    ];
+    let answer = |sight| {
+        let entry = ModelEntry {
+            sight,
+            ..selection("claude-x", vec![], Effort::Off).model().clone()
+        };
+        let messages = [Message::ToolResult {
+            id: "c1".into(),
+            content: "it broke".into(),
+            seen: seen.clone(),
+            failed: true,
+        }];
+        let request = Request::of(&messages);
+        let body = body(&Selection::new(entry), None, &request, &HashSet::new());
+        body["messages"][0]["content"][0].clone()
+    };
+    let sight = contracts::catalog::Sight {
+        side: 2_000,
+        area: 3_700_000,
+        pdf: Pdf::Taken,
+    };
+    let answered = answer(Some(sight));
+    let parts = answered["content"].as_array().unwrap();
+    let kinds: Vec<_> = parts
+        .iter()
+        .map(|it| it["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["text", "text", "image", "text", "document"]);
+    assert_eq!(parts[0]["text"], "Error: it broke");
+    assert_eq!(parts[1]["text"], "Picture 1:");
+    assert_eq!(parts[4]["source"]["data"], "JVBERi0=");
+    // The API takes an error's answer with nothing but words in it.
+    assert_eq!(answered["is_error"], false);
+    let read = answer(None);
+    assert_eq!(read["is_error"], true);
+    let told = read["content"].as_str().unwrap();
+    assert!(
+        told.contains("Not shown") && told.contains("PDF 2"),
+        "{told}"
+    );
 }

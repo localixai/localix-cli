@@ -1,0 +1,1 @@
+Sandbox: where the context says commands run in a sandbox, one that must write outside the workspace, reach the network or open a socket (a server) sets `escalate`: the person is asked to let it run as it is.

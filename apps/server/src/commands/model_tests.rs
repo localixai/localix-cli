@@ -69,6 +69,7 @@ fn level(efforts: Vec<Effort>, at: Effort) -> Selection {
         context: 1000,
         output: 0,
         marks: false,
+        sight: None,
     };
     Selection::new(model).with_effort(at).unwrap()
 }

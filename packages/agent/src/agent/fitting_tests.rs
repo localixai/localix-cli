@@ -1,10 +1,11 @@
 use std::sync::Mutex;
 
 use contracts::chat::{Chat, ChatError, Completion, Request};
+use contracts::tool::{Media, Seen, ToolOutput};
 use serde_json::json;
 
 use crate::agent::{Agent, Status};
-use crate::fakes::{Echo, agent, calls, done, ok};
+use crate::fakes::{Echo, Scripted, agent, calls, done, ok};
 use crate::history::Pipeline;
 
 /// A host whose model takes `room` characters of results, less than its catalog says: it refuses
@@ -77,4 +78,87 @@ fn a_conversation_that_cannot_be_made_short_enough_ends_with_what_the_host_said(
     );
     let asked = chat.asked.into_inner().unwrap();
     assert!(asked.len() < 8, "given up on soon: {asked:?}");
+}
+
+/// A host that takes `most` things shown by calls in a request, and refuses one with more.
+struct Seeing {
+    most: usize,
+    script: Scripted,
+    /// How many each request held.
+    asked: Mutex<Vec<usize>>,
+}
+
+impl Chat for Seeing {
+    #[expect(
+        clippy::unwrap_in_result,
+        reason = "a test's fake: a poisoned lock fails the test"
+    )]
+    fn complete(&self, request: Request) -> Result<Completion, ChatError> {
+        let held = (request.conversation.iter())
+            .map(|message| message.seen().len())
+            .sum();
+        self.asked.lock().unwrap().push(held);
+        match held > self.most {
+            true => Err(ChatError::Refused("could not process image".into())),
+            false => self.script.complete(request),
+        }
+    }
+}
+
+/// A run of three calls, each showing two PDFs, on a host that takes `most`: how many each request
+/// held, and what the model was told by the end.
+fn shown(most: usize) -> (Vec<usize>, Vec<String>) {
+    let pdf = |at: usize| Seen {
+        name: format!("PDF {at}"),
+        media: Media::Pdf("JVBERi0=".into()),
+    };
+    let two = || {
+        let words = ok("two PDFs").unwrap();
+        Ok(ToolOutput {
+            seen: vec![pdf(1), pdf(2)],
+            ..words
+        })
+    };
+    let echo = Echo::new(vec![two(), two(), two()]);
+    let call = || calls("echo", json!({}));
+    let chat = Seeing {
+        most,
+        script: Scripted::new(vec![call(), call(), call(), done("Read.")]),
+        asked: Mutex::default(),
+    };
+    let run = Agent {
+        max_turns: 10,
+        ..agent(&chat, &[&echo])
+    }
+    .run(None, "Read them", &[]);
+    assert_eq!((run.status, run.answer.as_str()), (Status::Done, "Read."));
+    let told = crate::fakes::tool_results(run.conversation.messages());
+    (chat.asked.into_inner().unwrap(), told)
+}
+
+#[test]
+fn a_host_that_refuses_what_calls_showed_is_asked_again_with_less_of_it() {
+    // It takes four: the older go, and what the last call showed is still seen.
+    let (asked, told) = shown(4);
+    assert_eq!(asked, [0, 2, 4, 6, 2]);
+    assert!(
+        told[0].contains("let go") && !told[2].contains("let go"),
+        "{told:?}"
+    );
+    // It takes none: the model is told why it does not see what the words name.
+    let (asked, told) = shown(0);
+    assert_eq!(asked, [0, 2, 0, 2, 0, 2, 0]);
+    assert!(told.iter().all(|told| told.contains("refused")), "{told:?}");
+}
+
+#[test]
+fn a_refusal_with_nothing_to_let_go_of_ends_the_task() {
+    struct Never;
+    impl Chat for Never {
+        fn complete(&self, _: Request) -> Result<Completion, ChatError> {
+            Err(ChatError::Refused("no such model".into()))
+        }
+    }
+    let run = agent(&Never, &[]).run(None, "Read it", &[]);
+    assert!(matches!(run.status, Status::Error(_)), "{:?}", run.status);
 }

@@ -65,22 +65,10 @@ pub fn permit(gate: &dyn Gate, effect: Effect) -> Result<Scope, String> {
 /// Words a refusal by the sandbox leaves in a command's output, lowercased: the system's own
 /// (EPERM, EACCES, EROFS), the sandbox's names, a name lookup with no network, and a program that
 /// could not connect (curl says no more of a local port the sandbox kept from it).
-const REFUSALS: [&str; 14] = [
-    "operation not permitted",
-    "permission denied",
-    "read-only file system",
-    "sandbox",
-    "seccomp",
-    "landlock",
-    "failed to write",
-    "could not resolve host",
-    "temporary failure in name resolution",
-    "nodename nor servname",
-    "failed to connect",
-    "couldn't connect",
-    "could not connect",
-    "connection refused",
-];
+const REFUSALS: &str = "operation not permitted|permission denied|read-only file system|\
+    sandbox|seccomp|landlock|failed to write|could not resolve host|\
+    temporary failure in name resolution|nodename nor servname|failed to connect|\
+    couldn't connect|could not connect|connection refused";
 
 /// Whether a confined command that exited with `code` looks refused by its sandbox, a guess by its
 /// words: a code a shell gives a usage error or a missing program (2, 126, 127) is not.
@@ -89,7 +77,7 @@ pub(super) fn refused(code: i32, output: &str) -> bool {
         return false;
     }
     let output = output.to_lowercase();
-    REFUSALS.iter().any(|words| output.contains(words))
+    REFUSALS.split('|').any(|words| output.contains(words))
 }
 
 /// What a command run in `scope` could not do, for the model to judge whether its failure was the

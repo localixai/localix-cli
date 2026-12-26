@@ -1,10 +1,10 @@
 use std::sync::{Arc, Mutex};
 
-use contracts::catalog::{Effort, ModelEntry, Selection};
+use contracts::catalog::{Effort, ModelEntry, Pdf, Selection, Sight};
 use serde_json::{Value, json};
 
 use contracts::chat::{Calling, Ending, Message, TaskId, ToolCall};
-use contracts::tool::{Input, ToolSpec};
+use contracts::tool::{Image, Input, Media, Seen, ToolSpec};
 
 use super::offer::Offer;
 use super::request::items;
@@ -33,6 +33,7 @@ fn entry(id: &str) -> ModelEntry {
         context: 400_000,
         output: 0,
         marks: false,
+        sight: None,
     }
 }
 
@@ -147,6 +148,7 @@ fn conversation() -> Vec<Message> {
         Message::ToolResult {
             id: "c1".into(),
             content: "missing".into(),
+            seen: vec![],
             failed: true,
         },
     ]
@@ -578,7 +580,10 @@ fn a_refused_token_is_refreshed_once_then_the_refusal_is_said() {
 #[test]
 fn a_usage_limit_says_so() {
     let (model, _, _) = model(
-        vec![(429, r#"{"error": {"message": "try later"}}"#.into())],
+        vec![(
+            429,
+            r#"{"error": {"type": "usage_limit_reached", "message": "try later"}}"#.into(),
+        )],
         tokens(LATER),
     );
     let request = asking(&[], Calling::Nothing);
@@ -587,8 +592,20 @@ fn a_usage_limit_says_so() {
 }
 
 #[test]
+fn a_limit_of_a_moment_is_waited_out_not_taken_for_the_plans() {
+    // What the backend answers when several sessions ask at once: seconds later it takes them.
+    let momentary = || (429, r#"{"detail": "Rate limit exceeded"}"#.to_owned());
+    let (model, http, _) = model(
+        vec![momentary(), momentary(), (200, streamed(&[completed()]))],
+        tokens(LATER),
+    );
+    assert!(model.complete(asking(&[], Calling::Nothing)).is_ok());
+    assert_eq!(http.sent().len(), 3);
+}
+
+#[test]
 fn a_picture_goes_in_as_a_user_message_with_an_input_image() {
-    let image = contracts::tool::Image {
+    let image = Image {
         media_type: "image/jpeg".into(),
         data: "/9j/AA==".into(),
         width: 2,
@@ -599,7 +616,7 @@ fn a_picture_goes_in_as_a_user_message_with_an_input_image() {
             caption: "The screenshot".into(),
             image,
         },
-        "gpt-6-sol",
+        &entry("gpt-6-sol"),
         &Offer::new(&[], Texts::Functions, &[]),
     )[0];
     assert_eq!(item["role"], "user");
@@ -609,6 +626,59 @@ fn a_picture_goes_in_as_a_user_message_with_an_input_image() {
         item["content"][1]["image_url"],
         "data:image/jpeg;base64,/9j/AA=="
     );
+}
+
+#[test]
+fn what_a_call_gave_to_see_is_in_its_answer_each_under_its_name() {
+    let seen = vec![
+        Seen {
+            name: "Picture 1".into(),
+            media: Media::Picture(Image {
+                media_type: "image/jpeg".into(),
+                data: "/9j/AA==".into(),
+                width: 2,
+                height: 1,
+            }),
+        },
+        Seen {
+            name: "PDF 2".into(),
+            media: Media::Pdf("JVBERi0=".into()),
+        },
+    ];
+    let answer = |failed| Message::ToolResult {
+        id: "c1".into(),
+        content: "[picture 1: below]".into(),
+        seen: seen.clone(),
+        failed,
+    };
+    let offer = Offer::new(&[], Texts::Functions, &[]);
+    let model = ModelEntry {
+        sight: Some(Sight {
+            side: 2048,
+            area: 2048 * 2048,
+            pdf: Pdf::Taken,
+        }),
+        ..entry("gpt-6-sol")
+    };
+    let item = &items(&answer(true), &model, &offer)[0];
+    let parts = item["output"].as_array().unwrap();
+    let kinds: Vec<_> = parts
+        .iter()
+        .map(|it| it["type"].as_str().unwrap())
+        .collect();
+    let (text, image, file) = ("input_text", "input_image", "input_file");
+    assert_eq!(kinds, [text, text, image, text, file]);
+    assert_eq!(parts[0]["text"], "Error: [picture 1: below]");
+    assert_eq!(parts[1]["text"], "Picture 1:");
+    assert_eq!(parts[2]["image_url"], "data:image/jpeg;base64,/9j/AA==");
+    assert_eq!(
+        parts[4]["file_data"],
+        "data:application/pdf;base64,JVBERi0="
+    );
+    // A model that only reads is told so, in words.
+    let item = &items(&answer(false), &entry("gpt-6-sol"), &offer)[0];
+    let told = item["output"].as_str().unwrap();
+    assert!(told.starts_with("[picture 1: below]\n(Not shown"), "{told}");
 }
 
 #[test]
@@ -741,6 +811,7 @@ fn a_note_the_model_wrote_beside_its_calls_goes_back_in_its_phase() {
         Message::ToolResult {
             id: "c1".into(),
             content: "ok".into(),
+            seen: vec![],
             failed: false,
         },
     ];
@@ -778,6 +849,7 @@ fn the_models_reasoning_goes_back_with_the_next_request() {
         Message::ToolResult {
             id: "c2".into(),
             content: "text".into(),
+            seen: vec![],
             failed: false,
         },
     ];

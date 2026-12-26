@@ -12,6 +12,8 @@
   const left = new Set();
 
   const is = (kind, value) => Object.prototype.toString.call(value) === `[object ${kind}]`;
+  // A call printed before it is answered would read as an empty object.
+  const unwaited = "[a promise: `await` it for what it gives]";
   // What JSON has no word for, as a program would have it read: half a character, a map, an error.
   const wordy = (value) => typeof value === "bigint" || is("Error", value);
   const plain = (_, value) =>
@@ -19,6 +21,7 @@
     : wordy(value) ? String(value)
     : is("Map", value) ? Object.fromEntries(value)
     : is("Set", value) ? [...value]
+    : is("Promise", value) ? unwaited
     : value;
   const text = (value) => typeof value === "string" ? value
     : wordy(value) ? String(value) : JSON.stringify(value, plain) ?? String(value);
@@ -50,8 +53,17 @@
 
   const print = (...values) => { say({ print: values.map(text).join(" ") }); };
   const named = (name, value) => Object.assign(value, { toString: () => name });
+  // What a link leads to only the server that gave it can say, so the link itself is asked. One thing
+  // is there most often: its text, or its bytes in base64.
+  const inside = ({ contents: [one, ...more] }) => more.length ? [one, ...more] : one?.text ?? one?.blob;
+  const linked = (server) => (gave) => {
+    for (const block of is("Array", gave?.content) ? gave.content : [])
+      if (block?.type === "resource_link")
+        hide(block, "read", () => ask("read", { server, uri: String(block.uri) }, inside));
+    return gave;
+  };
   const tool = (server, name) => named(`${server}.${name}`, (args) =>
-    ask("call", { server, tool: name, arguments: args ?? {} }));
+    ask("call", { server, tool: name, arguments: args ?? {} }, linked(server)));
   // Every name is a tool but those the language itself asks an object for.
   const names = ["toString", "toJSON", Symbol.toPrimitive];
   const server = (name) => new Proxy({}, {

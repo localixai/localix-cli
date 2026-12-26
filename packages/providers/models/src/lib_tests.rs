@@ -280,11 +280,7 @@ fn the_built_in_files_resolve_as_models_dev_resolves_them() {
     let catalog = Catalog::built_in();
     // The popular providers present come first, in their order; the rest follow by id.
     let ids = catalog.ids();
-    let popular: Vec<&str> = POPULAR
-        .iter()
-        .copied()
-        .filter(|id| ids.contains(id))
-        .collect();
+    let popular: Vec<&str> = popular().filter(|id| ids.contains(id)).collect();
     assert!(!popular.is_empty());
     assert_eq!(ids[..popular.len()], popular[..]);
     assert!(ids[popular.len()..].windows(2).all(|w| w[0] < w[1]));
@@ -528,7 +524,7 @@ fn a_hosts_own_toggle_turns_thinking_off_where_it_names_no_off() {
     // Z.ai, Kimi K2.x and DeepSeek switch thinking with `thinking.type`, Qwen at DashScope with
     // `enable_thinking`: a toggle-only model is sent the toggle alone, a model with named levels
     // and no `none` its levels by name and off by the toggle; any other host its levels by name.
-    use crate::switch::{Switch, Toggle};
+    use provider_kit::switch::{Switch, Toggle};
     let catalog = Catalog::built_in();
     let switch = |provider: &str, id: &str| catalog.switch(provider, id);
     assert_eq!(switch("zai", "glm-4.6"), Switch::Toggled(Toggle::Thinking));

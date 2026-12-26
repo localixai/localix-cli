@@ -3,10 +3,8 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use contracts::tool::{ToolError, ToolOutput};
+use contracts::tool::{Seen, ToolError, ToolOutput};
 use serde::Deserialize;
-
-use crate::shell::{Output, Span};
 
 /// The most of them told one by one: calls with no answer, commands with something on their stderr.
 const SHOWN: usize = 5;
@@ -74,15 +72,14 @@ impl Made {
     }
 
     /// What the model reads of the program that `ended` so, having printed `printed`, and what the
-    /// person does.
-    pub(super) fn report(self, ended: End, mut printed: Output) -> Result<ToolOutput, ToolError> {
+    /// person does; `seen`, what both speak of that the model sees.
+    pub(super) fn report(
+        self,
+        ended: End,
+        printed: String,
+        seen: Vec<Seen>,
+    ) -> Result<ToolOutput, ToolError> {
         let End { why, left } = ended;
-        let span = if why.is_none() {
-            Span::Wide
-        } else {
-            Span::Narrow
-        };
-        let printed = printed.finish(span).text;
         let calls: Vec<String> = (self.done.iter())
             .map(|(what, times)| match times {
                 1 => what.clone(),
@@ -127,7 +124,8 @@ impl Made {
                 calls => format!("{said}\nCalls: {calls}"),
             };
             let report = joined(vec![said, variables]);
-            return Ok(ToolOutput { report, shown });
+            let output = ToolOutput::showing(report, shown);
+            return Ok(ToolOutput { seen, ..output });
         };
         parts.push(format!("The program failed: {why}"));
         if !calls.is_empty() {
@@ -140,7 +138,11 @@ impl Made {
         }
         parts.extend([aside, redacted.to_owned()]);
         parts.extend(self.added);
-        Err(ToolError::Failed(joined(parts)))
+        let why = joined(parts);
+        Err(match seen.is_empty() {
+            true => ToolError::Failed(why),
+            false => ToolError::Pictured(why, seen),
+        })
     }
 }
 

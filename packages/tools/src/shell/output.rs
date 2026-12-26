@@ -7,6 +7,11 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
+use contracts::catalog::Sight;
+use contracts::tool::Seen;
+
+use crate::seen::{Eye, Piece, Stream};
+
 mod render;
 mod shown;
 mod spill;
@@ -69,6 +74,8 @@ pub(crate) struct Captured {
     pub lines: usize,
     /// Something was left out: lines cut, or a line shortened.
     pub cut: bool,
+    /// The files among it a model sees, each a word in the text (B13).
+    pub seen: Vec<Seen>,
 }
 
 #[derive(Debug)]
@@ -78,6 +85,9 @@ pub(crate) struct Output {
     /// The spill was named while the command runs ([`Output::keep_whole`]): it holds each line as
     /// it comes, not once a buffer fills.
     followed: bool,
+    /// The files looked for among its bytes; none where they are a text, or are written on as they
+    /// come.
+    files: Option<(Stream, Eye)>,
 }
 
 impl Output {
@@ -87,10 +97,28 @@ impl Output {
             render: Render::default(),
             window: Window::new(root),
             followed: false,
+            files: None,
+        }
+    }
+
+    /// The output of a command whose files a model with `sight` is to see.
+    pub(super) fn seeing(root: PathBuf, sight: Option<Sight>) -> Self {
+        let files = Some((Stream::default(), Eye::new(sight)));
+        Self {
+            files,
+            ..Self::new(root)
         }
     }
 
     pub(crate) fn push(&mut self, bytes: &[u8]) {
+        let Some((mut stream, eye)) = self.files.take() else {
+            return self.print(bytes);
+        };
+        self.print(&stream.push(bytes));
+        self.files = Some((stream, eye));
+    }
+
+    fn print(&mut self, bytes: &[u8]) {
         let window = &mut self.window;
         self.render
             .push(bytes, &mut |line, ends| window.push(line, ends));
@@ -107,6 +135,9 @@ impl Output {
     /// The file every line printed from now on, and every one held, is written to as it comes;
     /// `None` when none could be made.
     pub(super) fn keep_whole(&mut self) -> Option<PathBuf> {
+        if let Some((mut stream, _)) = self.files.take() {
+            self.print(&stream.stop());
+        }
         self.window.open_spill();
         self.followed = true;
         let spill = self.window.spill.as_mut()?;
@@ -115,6 +146,26 @@ impl Output {
     }
 
     pub(crate) fn finish(&mut self, span: Span) -> Captured {
+        let mut seen = vec![];
+        if let Some((mut stream, mut eye)) = self.files.take() {
+            // A file ends no line: its word stands on one of its own.
+            let mut open = false;
+            for piece in stream.pieces() {
+                match piece {
+                    Piece::Text(text) => {
+                        let own = text.strip_prefix(b"\n").filter(|_| open);
+                        self.print(own.unwrap_or(&text));
+                        open = false;
+                    }
+                    Piece::File(kind, bytes) => {
+                        let word = eye.word(kind, &bytes, None);
+                        self.print(format!("{word}\n").as_bytes());
+                        open = true;
+                    }
+                }
+            }
+            seen = eye.seen();
+        }
         let window = &mut self.window;
         self.render
             .finish(&mut |line, ends| window.push(line, ends));
@@ -122,7 +173,10 @@ impl Output {
             Span::Wide => {}
             Span::Narrow => window.narrow(NARROW_HEAD, NARROW_TAIL),
         }
-        window.finish()
+        Captured {
+            seen,
+            ..window.finish()
+        }
     }
 }
 

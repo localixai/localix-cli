@@ -14,6 +14,7 @@ fn job<'a>(command: &'a str, dir: &'a Path, timeout: Duration) -> Job<'a> {
         timeout,
         hidden: &[],
         stop: &never,
+        sight: None,
         scope: Scope::Open,
         workspace: Box::leak(Box::new(Workspace::new(dir).unwrap())),
     }

@@ -7,6 +7,7 @@ fn done_shown(report: &str, shown: &str) -> Outcome {
     Outcome::Done {
         report: report.into(),
         shown: shown.into(),
+        pictures: vec![],
     }
 }
 
@@ -287,6 +288,7 @@ fn a_failed_call_shows_why() {
     let outcome = Outcome::Failed {
         why: "src/a.rs: the lines to change were not found".into(),
         declined: false,
+        pictures: vec![],
     };
     insta::assert_snapshot!(shown("apply_patch", said("Patching", "Patched", "src/a.rs"), State::Done(&outcome), 80), @r"
     • Patched src/a.rs
@@ -408,8 +410,7 @@ fn a_program_shows_what_it_printed_and_the_calls_it_made() {
     // One that failed says why first, a row a line.
     let failed = Outcome::Failed {
         why: "The program failed: TypeError: x\n    at <eval> (program:2:7)\n\nIt had printed:\nday 1".into(),
-        declined: false,
-    };
+        declined: false, pictures: vec![] };
     insta::assert_snapshot!(shown("mcp", label.clone(), State::Done(&failed), 80), @r"
     • Ran print(await weather.lookup({q: 1}))
       └ The program failed: TypeError: x

@@ -55,7 +55,7 @@ pub(crate) const SCHEMA: u32 = 7;
 fn told(outcome: &Result<ToolOutput, ToolError>) -> &str {
     match outcome {
         Ok(output) => &output.report,
-        Err(ToolError::Failed(why) | ToolError::Fatal(why)) => why,
+        Err(ToolError::Failed(why) | ToolError::Pictured(why, _) | ToolError::Fatal(why)) => why,
     }
 }
 

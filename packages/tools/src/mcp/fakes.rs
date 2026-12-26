@@ -290,6 +290,7 @@ impl Shop {
             gate: &gate,
             hidden: &Vec::new,
             stop: &never,
+            sight: &crate::testing::sharp,
             background: None,
         };
         let servers = Servers {

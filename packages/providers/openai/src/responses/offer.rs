@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use contracts::chat::{Message, ToolCall};
-use contracts::tool::{Input, ToolSpec, sent_back};
+use contracts::tool::{Image, Input, Media, Seen, ToolSpec, sent_back};
 use serde_json::{Value, json};
 
 /// How the model is offered a tool of free text.
@@ -86,13 +86,25 @@ impl<'a> Offer<'a> {
             "arguments": arguments.to_string()})
     }
 
-    /// The answer to call `id` as an input item.
-    pub(super) fn output_item(&self, id: &str, output: &str) -> Value {
+    /// The answer to call `id` as an input item: its words, then what it gave to `see`.
+    pub(super) fn output_item(&self, id: &str, output: &str, seen: &[&Seen]) -> Value {
         let kind = match self.custom.contains(id) {
             true => "custom_tool_call_output",
             false => "function_call_output",
         };
-        json!({"type": kind, "call_id": id, "output": output})
+        if seen.is_empty() {
+            return json!({"type": kind, "call_id": id, "output": output});
+        }
+        let mut parts = vec![json!({"type": "input_text", "text": output})];
+        for it in seen {
+            parts.push(json!({"type": "input_text", "text": format!("{}:", it.name)}));
+            parts.push(match &it.media {
+                Media::Picture(image) => picture(image),
+                Media::Pdf(data) => json!({"type": "input_file", "filename": "document.pdf",
+                    "file_data": format!("data:application/pdf;base64,{data}")}),
+            });
+        }
+        json!({"type": kind, "call_id": id, "output": parts})
     }
 
     /// A call the model made, as the agent takes it: a function call of a text tool has its text
@@ -103,6 +115,12 @@ impl<'a> Offer<'a> {
         }
         call
     }
+}
+
+/// A picture as a part of an input item.
+pub(super) fn picture(image: &Image) -> Value {
+    let url = format!("data:{};base64,{}", image.media_type, image.data);
+    json!({"type": "input_image", "image_url": url})
 }
 
 /// A `custom_tool_call` item as a call: its input is the text as the model wrote it.

@@ -79,6 +79,7 @@ pub(crate) fn selection(id: &str, efforts: Vec<Effort>, effort: Effort) -> Selec
         context: 1_000_000,
         output: 128_000,
         marks: true,
+        sight: None,
     };
     Selection::new(entry)
 }

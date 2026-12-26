@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use contracts::chat::Message;
-use contracts::tool::Image;
+use contracts::tool::{Image, Seen};
 use serde_json::Value;
 
 use crate::history as fit;
@@ -14,6 +14,11 @@ use crate::history as fit;
 /// own output under this (a command's streams), so the model is never told it saw a whole output
 /// whose middle was cut here.
 const MAX_RESULT: usize = 90_000;
+/// Said of a result whose pictures were let go: its words name them still.
+const UNSEEN: &str =
+    "\n(What this showed is let go, to save room: take it again if you still need it.)";
+/// And of one whose host refused them.
+const REFUSED: &str = "\n(The model's host refused what this showed, so you do not see it.)";
 /// What a call left without a result (a run that ended mid-turn) is answered with.
 const UNANSWERED: &str = "The call was not carried out: the run ended first.";
 
@@ -103,6 +108,7 @@ impl Conversation {
             conversation.push(Message::ToolResult {
                 id,
                 content: unanswered.to_string(),
+                seen: vec![],
                 failed: false,
             });
         }
@@ -182,6 +188,7 @@ impl Conversation {
         self.push(Message::ToolResult {
             id: id.to_string(),
             content: shortened(report),
+            seen: vec![],
             failed: false,
         });
     }
@@ -193,6 +200,60 @@ impl Conversation {
             content.push_str(more);
             self.resized(last);
         }
+    }
+
+    /// What the last call's result showed, beside its words.
+    pub(crate) fn see(&mut self, shown: Vec<Seen>) {
+        let last = self.messages.len().saturating_sub(1);
+        if let Some(Message::ToolResult { seen, .. }) = self.messages.get_mut(last) {
+            *seen = shown;
+            self.resized(last);
+        }
+    }
+
+    /// Let go of what the oldest results showed once there are more than `most` pictures and
+    /// documents, or their bytes come to more than `heaviest`, until half of either is left: how
+    /// many went. What the last result showed stays.
+    pub(crate) fn lighten(&mut self, most: usize, heaviest: usize) -> usize {
+        let size = |message: &Message| {
+            let bytes = message.seen().iter().map(|it| it.media.data().len());
+            (message.seen().len(), bytes.sum::<usize>())
+        };
+        let sizes: Vec<(usize, usize)> = self.messages.iter().map(size).collect();
+        let mut held = (sizes.iter()).fold((0, 0), |all, one| (all.0 + one.0, all.1 + one.1));
+        let all = held.0;
+        if held.0 <= most && held.1 <= heaviest {
+            return 0;
+        }
+        let last = sizes.iter().rposition(|(count, _)| *count > 0);
+        for (at, (count, bytes)) in sizes.into_iter().enumerate() {
+            if (held.0 <= most / 2 && held.1 <= heaviest / 2) || Some(at) == last {
+                break;
+            }
+            self.unsee(at, UNSEEN);
+            held = (held.0 - count, held.1 - bytes);
+        }
+        all - held.0
+    }
+
+    /// Let go of what every result showed, its host refusing it: how many went.
+    pub(crate) fn blind(&mut self) -> usize {
+        (0..self.messages.len())
+            .map(|at| self.unsee(at, REFUSED))
+            .sum()
+    }
+
+    /// Message `at` without what it showed, if it showed any, its words saying `why`: how many went.
+    fn unsee(&mut self, at: usize, why: &str) -> usize {
+        let Some(Message::ToolResult { seen, content, .. }) = self.messages.get_mut(at) else {
+            return 0;
+        };
+        let went = std::mem::take(seen).len();
+        if went > 0 {
+            content.push_str(why);
+            self.resized(at);
+        }
+        went
     }
 
     /// A picture the person attached to their message, named as they named it.
@@ -219,8 +280,9 @@ impl Conversation {
     /// how many were replaced.
     pub(crate) fn elide(&mut self, at: usize) -> usize {
         let elided = match self.messages.get_mut(at) {
-            Some(Message::ToolResult { content, .. }) => {
+            Some(Message::ToolResult { content, seen, .. }) => {
                 *content = fit::pointer(content.chars().count());
+                seen.clear();
                 1
             }
             Some(Message::Assistant { calls, .. }) => {
@@ -252,7 +314,8 @@ impl Conversation {
     pub(crate) fn failure(&mut self, id: &str, why: &str) {
         self.push(Message::ToolResult {
             id: id.to_string(),
-            content: why.to_string(),
+            content: shortened(why),
+            seen: vec![],
             failed: true,
         });
     }

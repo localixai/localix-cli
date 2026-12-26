@@ -6,22 +6,26 @@ use serde_json::{Map, Value};
 const EXACT: u64 = 1 << 53;
 
 /// The data of a `CallToolResult`: what it holds as such, else its text, read where it is JSON, or
-/// null for none. A result with anything else in it (a picture, a link) is whole.
+/// null for none. A result with anything else in it (a picture, a link) is whole, but for the fields
+/// that say nothing.
 pub(super) fn data(mut result: Value) -> Value {
+    let texts = texts(&result);
+    if let (None, Some(fields)) = (&texts, result.as_object_mut()) {
+        fields.retain(|name, field| name != "isError" && !field.is_null());
+        exact(&mut result);
+        return result;
+    }
     let given = result.get_mut("structuredContent").map(Value::take);
-    let mut data = match given.filter(|given| !given.is_null()) {
-        Some(given) => given,
-        None => match texts(&result) {
-            None => result,
-            Some(texts) if texts.is_empty() => Value::Null,
-            Some(texts) => {
-                let text = texts.join("\n");
-                match serde_json::from_str(&text) {
-                    Ok(data @ (Value::Object(_) | Value::Array(_))) => data,
-                    Ok(_) | Err(_) => Value::String(text),
-                }
+    let mut data = match (given.filter(|given| !given.is_null()), texts) {
+        (Some(given), _) => given,
+        (None, Some(texts)) if !texts.is_empty() => {
+            let text = texts.join("\n");
+            match serde_json::from_str(&text) {
+                Ok(data @ (Value::Object(_) | Value::Array(_))) => data,
+                Ok(_) | Err(_) => Value::String(text),
             }
-        },
+        }
+        (None, _) => Value::Null,
     };
     exact(&mut data);
     data
@@ -39,6 +43,9 @@ pub(super) fn fault(mut result: Value) -> String {
 
 /// The texts `result` holds, when it holds nothing else.
 fn texts(result: &Value) -> Option<Vec<String>> {
+    if result["content"].is_null() {
+        return Some(vec![]);
+    }
     let text = |item: &Value| match item["type"] == "text" {
         true => item["text"].as_str().map(str::to_owned),
         false => None,

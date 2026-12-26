@@ -13,6 +13,7 @@ fn a_call_the_run_ends_on_failed_and_was_not_refused() {
     let failed = protocol::Outcome::Failed {
         why: "the shell is gone".into(),
         declined: false,
+        pictures: vec![],
     };
     assert_eq!(gone, failed);
 }

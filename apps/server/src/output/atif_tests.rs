@@ -51,6 +51,7 @@ fn writes_atif_v1_6_with_reasoning_tools_and_metrics() {
         "",
         &bash,
         &Ok(ToolOutput {
+            seen: vec![],
             report: "test failed".into(),
             shown: String::new(),
         }),

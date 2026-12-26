@@ -6,7 +6,7 @@
 
 use contracts::person::{Answer, Choice, Person, Question, Reply};
 use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 const NAME: &str = "ask";
 const MAX_QUESTIONS: usize = 3;
@@ -14,15 +14,7 @@ const MAX_OPTIONS: usize = 4;
 /// Characters of a header: a chip's.
 const HEADER: usize = 12;
 
-const DESCRIPTION: &str = "Ask the person you work for one to three short questions, and wait \
-for the answers. Use it only when the answer changes what you do and nothing you can read or run \
-tells you: a preference, a tradeoff between real options, a requirement that is unclear, a value \
-only they know. Look first, then ask; do not ask what you can find out, and do not ask the same \
-thing twice. Offer 2 to 4 options when the choices are clear, the recommended one first with \
-\" (Recommended)\" after its label; set `multiple` when several can be picked together (which \
-features, which files). When options are best compared by how they look (a layout, an API's \
-shape, a configuration), give each a `preview`. Never use it to collect secrets or credentials, \
-or to ask for permission to run a command or change a file: approvals are handled separately.";
+const DESCRIPTION: &str = include_str!("ask/told.md").trim_ascii_end();
 
 const SKIPPED: &str = "The person skipped the question. Go on with your best assumption and \
 state it in your answer; do not ask the same thing again unless it truly blocks the work.";
@@ -37,7 +29,7 @@ impl Tool for AskTool<'_> {
         ToolSpec {
             name: NAME.into(),
             description: DESCRIPTION.into(),
-            input: Input::Json(parameters()),
+            input: Input::stated(include_str!("ask/arguments.json"), None),
         }
     }
 
@@ -54,60 +46,6 @@ impl Tool for AskTool<'_> {
             Reply::Stopped => Err(ToolError::Failed(STOPPED.into())),
         }
     }
-}
-
-fn parameters() -> Value {
-    let option = json!({
-        "type": "object",
-        "required": ["label"],
-        "additionalProperties": false,
-        "properties": {
-            "label": {"type": "string", "description": "1 to 5 words."},
-            "description": {"type": "string",
-                "description": "One short sentence: what choosing it means."},
-            "preview": {"type": "string",
-                "description": "Optional: a mockup or snippet of a few lines, under 60 columns, \
-                    shown beside the options as written."},
-        },
-    });
-    let question = json!({
-        "type": "object",
-        "required": ["id", "question"],
-        "additionalProperties": false,
-        "properties": {
-            "id": {"type": "string",
-                "description": "A short snake_case key the answer comes back under."},
-            "header": {"type": "string",
-                "description": "A word or two, at most 12 characters, shown as the question's \
-                    tab (`Scope`, `Approach`)."},
-            "question": {"type": "string",
-                "description": "One sentence the person can answer without reading the code."},
-            "options": {
-                "type": "array",
-                "maxItems": MAX_OPTIONS,
-                "description": "2 to 4 choices, the recommended one first: mutually exclusive \
-                    unless `multiple`. Leave out for an open question; the person can always type \
-                    their own answer.",
-                "items": option,
-            },
-            "multiple": {"type": "boolean",
-                "description": "true when the person may pick several options together."},
-        },
-    });
-    json!({
-        "type": "object",
-        "required": ["questions"],
-        "additionalProperties": false,
-        "properties": {
-            "questions": {
-                "type": "array",
-                "minItems": 1,
-                "maxItems": MAX_QUESTIONS,
-                "description": "One question is best; at most three, asked in order.",
-                "items": question,
-            },
-        },
-    })
 }
 
 /// The questions `arguments` ask, or why they cannot be asked.

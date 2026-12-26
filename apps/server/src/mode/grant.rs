@@ -11,22 +11,16 @@ use crate::rules::bare_command;
 /// enough to be allowed with any names after them. What an install brings in and a test runs is
 /// code: that is what was allowed. An option is not, as one may name another program to run (`go
 /// vet -vettool`, `cargo --config`, `npm --script-shell`): [`bare_command`] takes none.
-const SUBCOMMANDS: [(&[&str], &[&str]); 6] = [
+const SUBCOMMANDS: [(&str, &str); 6] = [
     (
-        &["cargo"],
-        &[
-            "add", "bench", "build", "check", "clippy", "doc", "fetch", "fmt", "install", "test",
-            "update",
-        ],
+        "cargo",
+        "add bench build check clippy doc fetch fmt install test update",
     ),
-    (
-        &["npm", "pnpm", "yarn", "bun"],
-        &["add", "ci", "install", "test"],
-    ),
-    (&["go"], &["build", "get", "test", "vet"]),
-    (&["pip", "pip3"], &["install"]),
-    (&["uv"], &["add", "sync"]),
-    (&["brew"], &["install"]),
+    ("npm pnpm yarn bun", "add ci install test"),
+    ("go", "build get test vet"),
+    ("pip pip3", "install"),
+    ("uv", "add sync"),
+    ("brew", "install"),
 ];
 
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -100,8 +94,9 @@ fn subcommand(line: &str, shown: &str) -> Option<What> {
     let line = line.trim_end_matches(['\n', '\r']);
     let mut words = line.split(' ');
     let (program, word) = (words.next()?, words.next()?);
+    let among = |words: &str, word: &str| words.split(' ').any(|one| one == word);
     let known = (SUBCOMMANDS.iter())
-        .any(|(programs, subs)| programs.contains(&program) && subs.contains(&word));
+        .any(|(programs, words)| among(programs, program) && among(words, word));
     let after = shown.strip_prefix(line)?;
     (known && bare_command(line)).then(|| What::Subcommand {
         words: format!("{program} {word}"),

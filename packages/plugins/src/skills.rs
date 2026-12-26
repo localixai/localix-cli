@@ -20,14 +20,7 @@ pub struct Skill {
 }
 
 /// The frontmatter fields Agent Skills defines; any other makes the skill invalid.
-const FIELDS: [&str; 6] = [
-    "name",
-    "description",
-    "license",
-    "compatibility",
-    "metadata",
-    "allowed-tools",
-];
+const FIELDS: &str = "name description license compatibility metadata allowed-tools";
 
 /// The skills of the plugin at `root`, in their folders' order; what is skipped said to
 /// `report` with where it is.
@@ -89,7 +82,7 @@ fn one(root: &Path, name: &str, file: &Path) -> Result<Skill, String> {
     let fields = front::parse(&text)?;
     if let Some((unknown, _)) = fields
         .iter()
-        .find(|(key, _)| !FIELDS.contains(&key.as_str()))
+        .find(|(key, _)| !FIELDS.split(' ').any(|field| field == key))
     {
         return Err(format!(
             "its frontmatter has a field Agent Skills does not define: {unknown}"

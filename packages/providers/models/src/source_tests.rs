@@ -16,7 +16,7 @@ fn answer(status: u16, tag: Option<&str>, body: &str) -> Reply {
 fn kept(name: &str, text: &str) -> (PathBuf, PathBuf) {
     let dir = std::env::temp_dir().join(format!("llx-source-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let (cache, etag) = (dir.join("models.json"), dir.join("models.etag"));
+    let (cache, etag) = (dir.join(KEPT.0), dir.join(KEPT.1));
     store::save(&cache, text).unwrap();
     store::save(&etag, "\"v1\"").unwrap();
     age(&cache, Duration::from_secs(48 * 3600));
@@ -164,4 +164,25 @@ fn a_failed_refresh_changes_nothing() {
     let settled = settle(&cache, &etag, |_| Ok(answer(500, None, "")));
     assert_eq!(settled, Err("models.dev answered 500".into()));
     assert_eq!(modified(&cache), before);
+}
+
+#[test]
+fn the_copy_an_older_llx_kept_goes_once_there_is_a_new_one() {
+    // It does not say what a model takes: read, it would have llx blind to pictures.
+    let (cache, etag) = kept("older", "{\n}");
+    let older = [
+        cache.with_file_name("models.json"),
+        cache.with_file_name("models.etag"),
+    ];
+    older
+        .iter()
+        .for_each(|file| store::save(file, "{}").unwrap());
+    let unchanged = settle(&cache, &etag, |_| Ok(answer(304, None, "")));
+    assert_eq!(unchanged, Ok(false));
+    assert!(older.iter().all(|file| file.exists()));
+    age(&cache, Duration::from_secs(2 * 3600));
+    let settled = settle(&cache, &etag, |_| Ok(answer(200, Some("\"v2\""), "{}")));
+    assert_eq!(settled, Ok(true));
+    assert!(!older.iter().any(|file| file.exists()));
+    assert_eq!(store::read(&etag).as_deref(), Some("\"v2\""));
 }

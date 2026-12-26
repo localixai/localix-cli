@@ -4,7 +4,7 @@ use contracts::chat::ToolCall;
 use super::*;
 use contracts::tool::Input;
 
-use crate::level::Switch;
+use provider_kit::switch::Switch;
 
 /// The completion a streamed `body` makes.
 fn put_together(body: &str) -> Value {
@@ -33,6 +33,7 @@ fn a_conversation_goes_out_in_the_wire_format_with_cache_marks() {
             Message::ToolResult {
                 id: "c1".into(),
                 content: "a.rs".into(),
+                seen: vec![],
                 failed: false,
             },
         ]
@@ -100,6 +101,80 @@ fn a_picture_goes_out_as_a_user_message_with_an_image_part_and_the_mark() {
 }
 
 #[test]
+fn what_calls_gave_to_see_comes_after_all_of_their_turns_answers_said_to_be_theirs() {
+    let call = |id: &str| ToolCall {
+        id: id.into(),
+        name: "bash".into(),
+        arguments: json!({"command": "cat a.png"}),
+    };
+    let answer = |id: &str, seen| Message::ToolResult {
+        id: id.into(),
+        content: format!("of {id}"),
+        seen,
+        failed: false,
+    };
+    let named = |name: &str, media| Seen {
+        name: name.into(),
+        media,
+    };
+    let picture = named(
+        "Picture 1",
+        Media::Picture(Image {
+            media_type: "image/png".into(),
+            data: "AAAA".into(),
+            width: 1,
+            height: 1,
+        }),
+    );
+    let pdf = named("PDF 2", Media::Pdf("JVBERi0=".into()));
+    let conversation = [
+        Message::System("rules".into()),
+        Message::User("look".into()),
+        Message::Assistant {
+            text: None,
+            calls: vec![call("a"), call("b")],
+            carried: vec![],
+        },
+        answer("a", vec![picture, pdf]),
+        answer("b", vec![]),
+        Message::User("and then".into()),
+    ];
+    let entry = contracts::catalog::ModelEntry {
+        sight: Some(contracts::catalog::Sight {
+            side: 1_000,
+            area: 1_000_000,
+            pdf: Pdf::Taken,
+        }),
+        ..selection(vec![], Effort::Off).model().clone()
+    };
+    let selection = Selection::new(entry);
+    let sent = |host| messages(host, &selection, &Request::of(&conversation));
+    let all = sent(Wire::OpenRouter);
+    let roles: Vec<_> = all.iter().map(|it| it["role"].as_str().unwrap()).collect();
+    let (tool, user) = ("tool", "user");
+    assert_eq!(roles, ["system", user, "assistant", tool, tool, user, user]);
+    let parts = all[5]["content"].as_array().unwrap();
+    assert!(
+        parts[0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("not the person")
+    );
+    assert_eq!(parts[1]["text"], "Picture 1:");
+    assert_eq!(parts[2]["image_url"]["url"], "data:image/png;base64,AAAA");
+    let file = &parts[4]["file"]["file_data"];
+    assert_eq!(file, "data:application/pdf;base64,JVBERi0=");
+    // Any other host's chat completions take no PDF: the call's own answer says so.
+    let all = sent(Wire::Plain);
+    assert_eq!(all[5]["content"].as_array().unwrap().len(), 3);
+    let told = all[3]["content"].as_str().unwrap();
+    assert!(
+        told.starts_with("of a\n(Not shown") && told.contains("PDF 2"),
+        "{told}"
+    );
+}
+
+#[test]
 fn off_turns_thinking_off_and_a_level_is_asked_by_name() {
     assert_eq!(level::reasoning(Effort::Off), json!({"enabled": false}));
     assert_eq!(level::reasoning(Effort::XHigh), json!({"effort": "xhigh"}));
@@ -118,12 +193,13 @@ fn selection_of(id: &str, efforts: Vec<Effort>, effort: Effort) -> Selection {
         context: 100_000,
         output: 0,
         marks: id.starts_with("marked/"),
+        sight: None,
     };
     Selection::new(model).with_effort(effort).unwrap()
 }
 
 fn request_body(wire: Wire, selection: &Selection, calling: Calling) -> Value {
-    body_with(wire, selection, calling, crate::level::Switch::Named)
+    body_with(wire, selection, calling, Switch::Named)
 }
 
 fn selection_with_output(efforts: Vec<Effort>, effort: Effort, output: u64) -> Selection {
@@ -135,16 +211,12 @@ fn selection_with_output(efforts: Vec<Effort>, effort: Effort, output: u64) -> S
         context: 100_000,
         output,
         marks: false,
+        sight: None,
     };
     Selection::new(model).with_effort(effort).unwrap()
 }
 
-fn body_with(
-    wire: Wire,
-    selection: &Selection,
-    calling: Calling,
-    switch: crate::level::Switch,
-) -> Value {
+fn body_with(wire: Wire, selection: &Selection, calling: Calling, switch: Switch) -> Value {
     let conversation = [
         Message::System("rules".into()),
         Message::User("context".into()),
@@ -212,7 +284,7 @@ fn openrouter_is_sent_its_reasoning_object_the_usage_report_and_cache_marks() {
 
 #[test]
 fn a_host_with_a_toggle_of_its_own_is_sent_it_for_off() {
-    use crate::level::{Switch, Toggle};
+    use provider_kit::switch::Toggle;
     let levels = || vec![Effort::Off, Effort::Medium];
     let sent = |switch, effort| {
         body_with(
@@ -671,6 +743,7 @@ fn a_local_host_is_asked_to_stream_with_its_usage_and_no_other_hosts_field() {
         context: 16_384,
         output: 4_096,
         marks: false,
+        sight: None,
     };
     let sent = request_body(Wire::Local, &Selection::new(model), Calling::Any);
     // Streamed: a reply the limit cuts keeps its last call's text (B7), and the usage comes only
@@ -718,6 +791,7 @@ fn a_host_whose_settings_say_its_output_keeps_the_levels_bound() {
         context: 123_457,
         output,
         marks: false,
+        sight: None,
     };
     let at = |output| {
         Selection::new(model(output))
@@ -803,6 +877,7 @@ fn a_replys_limit_fits_in_what_the_prompt_leaves_of_the_window() {
         context: 131_072,
         output: 131_072,
         marks: false,
+        sight: None,
     };
     let limit = |chars: usize| {
         let conversation = [Message::User("x".repeat(chars))];

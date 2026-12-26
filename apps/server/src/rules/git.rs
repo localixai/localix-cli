@@ -8,16 +8,8 @@
 mod remote;
 
 /// Global options (before the subcommand) that take the next word as their value.
-const VALUED: [&str; 8] = [
-    "-C",
-    "-c",
-    "--git-dir",
-    "--work-tree",
-    "--namespace",
-    "--super-prefix",
-    "--config-env",
-    "--attr-source",
-];
+const VALUED: &str = "-C -c --git-dir --work-tree --namespace --super-prefix --config-env \
+    --attr-source";
 
 /// Long options, of any subcommand, that hand git a program to run: the remote's `git-*-pack`
 /// (`push`, `fetch`, `pull`, `ls-remote`, `archive`, `send-pack`), a tool (`difftool`) or a pager
@@ -26,20 +18,8 @@ const VALUED: [&str; 8] = [
 /// directory, `read-tree`'s index, the one `interpret-trailers` edits in place, and any that
 /// `apply --unsafe-paths` finds outside the repository. Git takes any unambiguous start of a long
 /// option, so `--rece` is `--receive-pack`: the start of a name counts.
-const LONG: [&str; 12] = [
-    "receive-pack",
-    "upload-pack",
-    "exec",
-    "extcmd",
-    "open-files-in-pager",
-    "config",
-    "template",
-    "output",
-    "output-directory",
-    "index-output",
-    "in-place",
-    "unsafe-paths",
-];
+const LONG: &str = "receive-pack upload-pack exec extcmd open-files-in-pager config template \
+    output output-directory index-output in-place unsafe-paths";
 
 /// Short options that do the same, where a letter means that: `clone -u` (upload-pack) and `-c`
 /// (config), `rebase -x` and `difftool -x` (a command), `grep -O` (a pager), `archive -o` and
@@ -72,17 +52,8 @@ const OWN: &str = "add am annotate apply archive bisect blame branch bundle cat-
     verify-pack verify-tag version worktree write-tree";
 
 /// The options of `git config` that choose where it looks or how it prints, none with a value.
-const PLAIN: [&str; 9] = [
-    "--global",
-    "--system",
-    "--local",
-    "--worktree",
-    "--show-origin",
-    "--show-scope",
-    "--name-only",
-    "--null",
-    "-z",
-];
+const PLAIN: &str = "--global --system --local --worktree --show-origin --show-scope \
+    --name-only --null -z";
 
 /// `words`, a command that starts with `git`, cut after git's global options: these, and the
 /// subcommand with its own words.
@@ -90,7 +61,7 @@ fn cut(words: &[String]) -> (&[String], &[String]) {
     let args = words.get(1..).unwrap_or_default();
     let mut at = 0;
     while let Some(word) = args.get(at) {
-        if VALUED.contains(&word.as_str()) {
+        if VALUED.split(' ').any(|valued| valued == word) {
             at += 2;
         } else if word.starts_with('-') {
             at += 1;
@@ -139,7 +110,9 @@ pub(super) fn runs_another(words: &[String]) -> bool {
 /// is a program for git to run (`alias.x`, `core.pager`, `core.hooksPath`).
 fn configures(command: &[String]) -> bool {
     let words = command.iter().skip(1).map(String::as_str);
-    let words: Vec<&str> = words.filter(|word| !PLAIN.contains(word)).collect();
+    let words: Vec<&str> = words
+        .filter(|word| !PLAIN.split(' ').any(|it| it == *word))
+        .collect();
     let who = |key: &str| matches!(key, "user.name" | "user.email");
     match words.as_slice() {
         [] => false,
@@ -185,7 +158,7 @@ fn runs_what_follows(sub: &str, command: &[String]) -> bool {
 fn program(sub: &str, word: &str) -> bool {
     if let Some(long) = word.strip_prefix("--") {
         let name = long.split('=').next().unwrap_or_default();
-        return !name.is_empty() && LONG.iter().any(|option| option.starts_with(name));
+        return !name.is_empty() && LONG.split(' ').any(|option| option.starts_with(name));
     }
     let Some(short) = word.strip_prefix('-') else {
         return false;

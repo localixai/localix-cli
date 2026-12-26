@@ -79,6 +79,7 @@ fn a_command_in_the_background_is_listed_and_stopped_as_a_job() {
                 gate: &Open,
                 hidden: &Vec::new,
                 stop: &|| false,
+                sight: &|| None,
                 background: Some(&shells),
             };
             let tool = JobsTool { jobs, scope };
@@ -166,6 +167,7 @@ fn a_command_the_person_stops_stays_listed_as_failed_with_its_output_until_let_g
                 gate: &Open,
                 hidden: &Vec::new,
                 stop: &|| false,
+                sight: &|| None,
                 background: Some(&shells),
             };
             let started = (bash.call(&json!({"command": "echo one; sleep 30",

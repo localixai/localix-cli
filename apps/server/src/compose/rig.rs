@@ -2,10 +2,10 @@
 //! what `assemble` and `equip` made, and the work run with it.
 
 use std::sync::Mutex;
-use std::sync::atomic::AtomicU64;
 
 use agent::agent::Agent;
 use agent::conversation::Conversation;
+use contracts::catalog::ModelEntry;
 use contracts::history::Session;
 use contracts::hooks::Hooks;
 use contracts::shape::Shape;
@@ -43,10 +43,8 @@ pub(crate) struct Rig<'a> {
     pub agents: &'a Registry,
     /// The monitors and schedules running in the background.
     pub jobs: &'a Jobs<'a>,
-    /// The model's context window, for the agents (set at each task).
-    pub window: &'a AtomicU64,
-    /// The model the requests go to, for the agents (set at each task).
-    pub model: &'a Mutex<String>,
+    /// The model the requests go to, for the agents and the tools (set at each task).
+    pub model: &'a Mutex<ModelEntry>,
     /// Each task of the conversation, oldest first, and where the conversation stood before it:
     /// what `/rewind` goes back to.
     pub checkpoints: Vec<crate::checkpoints::Task>,
@@ -171,7 +169,6 @@ pub(super) fn drive(
                     interrupt: base.interrupt,
                     agents: lane.registry,
                     jobs: lane.jobs,
-                    window: lane.kit.window,
                     model: lane.kit.model,
                     checkpoints: vec![],
                     spent: contracts::chat::Spend::default(),

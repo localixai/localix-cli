@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use crate::tool::{Image, ToolSpec};
+use crate::tool::{Image, Seen, ToolSpec};
 
 /// One message of a conversation.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,10 +21,12 @@ pub enum Message {
         /// another model's, so after a switch of model the agent lets them go.
         carried: Vec<Value>,
     },
-    /// What a tool call returned, for the call with `id`; `failed` when it did nothing useful.
+    /// What a tool call returned, for the call with `id`: what the model reads of it, and what it
+    /// sees; `failed` when it did nothing useful.
     ToolResult {
         id: String,
         content: String,
+        seen: Vec<Seen>,
         failed: bool,
     },
     /// A picture the person attached to their message. `caption`, sent beside it, says what it
@@ -47,6 +49,15 @@ impl Message {
             | Self::Image { .. }
             | Self::ToolResult { .. } => None,
         }
+    }
+
+    /// What it gave to see beside its words, if it is a call's result.
+    #[must_use]
+    pub fn seen(&self) -> &[Seen] {
+        if let Self::ToolResult { seen, .. } = self {
+            return seen;
+        }
+        &[]
     }
 }
 
@@ -168,6 +179,8 @@ impl Spend {
 pub enum ChatError {
     /// The model could not be reached or refused the call (network, key, quota).
     Unavailable(String),
+    /// The host refused the request for what is in it: as it is, it would be refused again.
+    Refused(String),
     /// It answered, but not with something usable.
     Invalid(String),
     /// The conversation is longer than the model takes: a shorter one may be asked again.
@@ -180,6 +193,7 @@ impl std::fmt::Display for ChatError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Unavailable(message)
+            | Self::Refused(message)
             | Self::Invalid(message)
             | Self::TooLong(message)
             | Self::Stopped { why: message, .. } => f.write_str(message),

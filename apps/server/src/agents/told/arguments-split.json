@@ -1,0 +1,39 @@
+{
+  "action": {"type": "string", "enum": ["split", "spawn", "send", "wait", "list", "close"]},
+  "task": {
+    "type": "string",
+    "description": "split: what every part is to do. spawn: what the agent is to do; a fork knows this conversation, a fresh agent knows nothing else, so give it everything."
+  },
+  "parts": {
+    "type": "array",
+    "description": "split: one part for each piece, two or more: a piece joined to another waits for it.",
+    "items": {
+      "type": "object",
+      "required": ["name", "files", "check"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "A short name, one or two words (`cart`, `parser`)."
+        },
+        "files": {
+          "type": "array",
+          "description": "What it has to see whole: the files it changes, and where it writes them anew, their own test. For a fault, what its check prints is enough. No guide they all need: read that yourself before you split.",
+          "items": {"type": "string"}
+        },
+        "check": {
+          "type": "string",
+          "description": "The project's own quick command that fails now and passes once this part alone is done: its test file's, say. Never the whole suite's, nor a script of yours: \"\" where the project has none. It is run for the part after each of its changes; once it passes, the part is done."
+        },
+        "task": {
+          "type": "string",
+          "description": "What to do there, where the `task` of all does not say it."
+        }
+      }
+    }
+  },
+  "then": {
+    "type": "string",
+    "description": "split: the shell command that checks the whole, run once every part is done: what it prints comes back with what they did."
+  }
+}

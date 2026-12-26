@@ -143,17 +143,25 @@ impl ChatModel {
         let keyed = matches!(self.access, Access::Key(_));
         let worth = match (keyed, status) {
             (true, 401) => Attempt::Done(Err(ApiError::Auth(message))),
-            (false, 429) => Attempt::Done(Err(ApiError::Http(status, message))),
+            // The plan's own limit lasts for hours; any other of the backend's is of a moment, as
+            // when several sessions ask it at once.
+            (false, 429) if spent(&reply.body) => {
+                Attempt::Done(Err(ApiError::Http(status, message)))
+            }
             _ => refused(status, message, after(reply.header("retry-after"))),
         };
         worth.map_err(|error| {
             if error.too_long() {
                 return ChatError::TooLong(format!("{} {error}", self.host()));
             }
-            ChatError::Unavailable(match keyed {
+            let said = match keyed {
                 true => format!("{} {error}", self.host()),
                 false => refusal(status, &reply.body),
-            })
+            };
+            match error.of_content() {
+                true => ChatError::Refused(said),
+                false => ChatError::Unavailable(said),
+            }
         })
     }
 }
@@ -292,11 +300,17 @@ fn rejected(body: &str) -> String {
         .map_or_else(|| body.chars().take(300).collect(), str::to_string)
 }
 
+/// Whether a refusal is of the plan: what it holds is used up, or never held it.
+fn spent(body: &str) -> bool {
+    let kinds = ["usage_limit_reached", "usage_not_included"];
+    kinds.iter().any(|kind| body.contains(kind))
+}
+
 /// Why the backend refused, in words: its own message where it sent one.
 fn refusal(status: u16, body: &str) -> String {
     let message = rejected(body);
     match status {
-        429 => format!("the ChatGPT plan's usage limit is reached: {message}"),
+        429 if spent(body) => format!("the ChatGPT plan's usage limit is reached: {message}"),
         401 | 403 => format!("ChatGPT refused the sign-in ({status}): {message}; /login again"),
         _ => format!("ChatGPT answered {status}: {message}"),
     }

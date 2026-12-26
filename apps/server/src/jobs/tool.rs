@@ -6,7 +6,7 @@ use std::thread::Scope;
 use std::time::{Duration, Instant};
 
 use contracts::gate::{Effect, Needs, Subject, Verdict};
-use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
+use contracts::tool::{Tool, ToolError, ToolOutput, ToolSpec};
 use serde_json::Value;
 
 use super::spec::{self, Action, When};
@@ -113,14 +113,14 @@ impl<'scope, 'env> JobsTool<'scope, 'env> {
             every.as_secs(),
             timeout.as_secs().div_ceil(60)
         );
-        Ok(ToolOutput {
-            report: format!(
+        Ok(ToolOutput::showing(
+            format!(
                 "Monitor `{name}` ({id}) started: `{command}` {often}. You are told once, when it \
                  exits 0 or its time is up: if there is nothing else to do, respond without a tool \
                  call and wait. Do not check it yourself with `sleep`, `bash` or `list`."
             ),
-            shown: format!("Checked {often}"),
-        })
+            format!("Checked {often}"),
+        ))
     }
 
     fn schedule(
@@ -192,13 +192,13 @@ impl<'scope, 'env> JobsTool<'scope, 'env> {
         self.jobs.bell.ring();
         self.jobs.show();
         let next = cron::clock(next);
-        Ok(ToolOutput {
-            report: format!(
+        Ok(ToolOutput::showing(
+            format!(
                 "Scheduled `{name}` ({id}), {said}: next at {next}. It comes to you as a task of \
                  its own, between tasks."
             ),
-            shown: format!("Next at {next}"),
-        })
+            format!("Next at {next}"),
+        ))
     }
 
     fn list(&self) -> ToolOutput {
@@ -207,11 +207,7 @@ impl<'scope, 'env> JobsTool<'scope, 'env> {
             return ToolOutput::from("Nothing runs in the background.".to_string());
         }
         let rows: Vec<String> = state.jobs.iter().map(super::line).collect();
-        ToolOutput {
-            report: rows.join("\n"),
-            // The person has them under the prompt.
-            shown: crate::output::count(rows.len(), "job"),
-        }
+        ToolOutput::showing(rows.join("\n"), crate::output::count(rows.len(), "job"))
     }
 
     fn stop(&self, wanted: &str) -> Result<ToolOutput, ToolError> {
@@ -238,7 +234,7 @@ impl Tool for JobsTool<'_, '_> {
         ToolSpec {
             name: spec::NAME.into(),
             description: spec::description(self.jobs.kit.session),
-            input: Input::Json(spec::parameters(self.jobs.kit.session)),
+            input: spec::arguments(self.jobs.kit.session),
         }
     }
 

@@ -26,7 +26,14 @@ fn a_results_data_is_what_a_program_can_use() {
             json!("one\ntwo"),
         ),
         (json!({"content": []}), Value::Null),
-        (picture.clone(), picture),
+        (json!({"structuredContent": {"n": 1}}), json!({"n": 1})),
+        (picture.clone(), picture.clone()),
+        // What comes beside a picture comes with it: neither is let go for the other.
+        (
+            json!({"content": picture["content"], "structuredContent": {"n": 1},
+                "isError": false, "_meta": null}),
+            json!({"content": picture["content"], "structuredContent": {"n": 1}}),
+        ),
     ];
     for (result, expected) in cases {
         assert_eq!(data(result.clone()), expected, "{result}");

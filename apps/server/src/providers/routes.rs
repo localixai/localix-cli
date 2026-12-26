@@ -119,7 +119,7 @@ impl Provider {
         };
         Box::new(openrouter::chat::ChatModel {
             client: client.with_headers(headers),
-            switch: self.switch(&id),
+            switch: catalog().switch(&self.0, &id),
             selection,
             routing: (self.0 == "openrouter")
                 .then(super::openrouter_routing)

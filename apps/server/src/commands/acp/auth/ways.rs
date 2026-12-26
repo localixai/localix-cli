@@ -102,7 +102,7 @@ impl Way {
 /// when the client can run it.
 fn offered(terminal: bool) -> Vec<Way> {
     let browsers = BROWSER.iter().filter_map(InBrowser::way);
-    let keys = (models::POPULAR.iter()).filter_map(|id| Provider::named(id));
+    let keys = models::popular().filter_map(Provider::named);
     browsers
         .chain(keys.map(Way::Key))
         .chain(terminal.then_some(Way::Terminal))

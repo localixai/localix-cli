@@ -116,6 +116,9 @@ pub(super) fn redact(value: &mut Value, secrets: &Secrets) {
         Value::Number(n) if secrets.0.iter().any(|secret| *secret == n.to_string()) => {
             *value = Value::from(MARK);
         }
+        // A file in base64 holds no secret as it is written: what looks like one there is a piece of
+        // it, and taken out would break it with nothing said.
+        Value::String(text) if crate::seen::visible(text).is_some() => {}
         Value::String(text) => {
             if let Some(clean) = clean(text, secrets) {
                 *text = clean;
@@ -141,7 +144,7 @@ pub(super) fn redact_result(result: &mut Value, secrets: &Secrets) {
     fields(
         result,
         secrets,
-        &RESULT,
+        RESULT,
         &|key, item, secrets| match (key, item) {
             ("content", Value::Array(blocks)) => {
                 blocks.iter_mut().for_each(|block| content(block, secrets));
@@ -167,38 +170,25 @@ fn put(map: &mut Map<String, Value>, key: &str, item: Value) {
 
 /// The fields MCP defines on a `CallToolResult`, on a content block, on its annotations, on an icon
 /// and on an embedded resource: their names are MCP's.
-const RESULT: [&str; 4] = ["content", "isError", "structuredContent", "_meta"];
-const BLOCK: [&str; 13] = [
-    "type",
-    "text",
-    "data",
-    "mimeType",
-    "uri",
-    "name",
-    "title",
-    "description",
-    "size",
-    "annotations",
-    "icons",
-    "resource",
-    "_meta",
-];
-const ANNOTATIONS: [&str; 3] = ["audience", "priority", "lastModified"];
-const ICON: [&str; 4] = ["src", "mimeType", "sizes", "theme"];
-const RESOURCE: [&str; 5] = ["uri", "mimeType", "text", "blob", "_meta"];
+const RESULT: &str = "content isError structuredContent _meta";
+const BLOCK: &str = "type text data mimeType uri name title description size annotations \
+    icons resource _meta";
+const ANNOTATIONS: &str = "audience priority lastModified";
+const ICON: &str = "src mimeType sizes theme";
+const RESOURCE: &str = "uri mimeType text blob _meta";
 
 /// One content block: the fields MCP defines keep their names, its kind, the audiences and themes
 /// it names and its numbers (`size`, `priority`); every other value goes, and a field MCP does not
 /// define loses its name too.
 fn content(block: &mut Value, secrets: &Secrets) {
-    fields(block, secrets, &BLOCK, &|key, item, secrets| match key {
+    fields(block, secrets, BLOCK, &|key, item, secrets| match key {
         "text" => written(item, secrets),
         "type" if item.as_str().is_some_and(|kind| KINDS.contains(&kind)) => {}
         "size" if item.is_number() => {}
         "annotations" => fields(
             item,
             secrets,
-            &ANNOTATIONS,
+            ANNOTATIONS,
             &|key, item, secrets| match key {
                 "audience" => words(item, secrets, &AUDIENCES),
                 "priority" if item.is_number() => {}
@@ -208,7 +198,7 @@ fn content(block: &mut Value, secrets: &Secrets) {
         "icons" => match item {
             Value::Array(icons) => {
                 for icon in icons {
-                    fields(icon, secrets, &ICON, &|key, item, secrets| match key {
+                    fields(icon, secrets, ICON, &|key, item, secrets| match key {
                         "theme" => words(item, secrets, &THEMES),
                         _ => redact(item, secrets),
                     });
@@ -220,7 +210,7 @@ fn content(block: &mut Value, secrets: &Secrets) {
             | Value::String(_)
             | Value::Object(_)) => redact(other, secrets),
         },
-        "resource" => fields(item, secrets, &RESOURCE, &|_, item, secrets| {
+        "resource" => fields(item, secrets, RESOURCE, &|_, item, secrets| {
             redact(item, secrets);
         }),
         _ => redact(item, secrets),
@@ -245,14 +235,14 @@ fn written(text: &mut Value, secrets: &Secrets) {
 fn fields(
     value: &mut Value,
     secrets: &Secrets,
-    own: &[&str],
+    own: &str,
     each: &dyn Fn(&str, &mut Value, &Secrets),
 ) {
     let Value::Object(map) = value else {
         return redact(value, secrets);
     };
     for (key, mut item) in std::mem::take(map) {
-        if own.contains(&key.as_str()) {
+        if own.split(' ').any(|field| field == key) {
             each(&key, &mut item, secrets);
             put(map, &key, item);
         } else {

@@ -1,0 +1,14 @@
+{
+  "action": {"type": "string", "enum": ["monitor", "schedule", "list", "stop"]},
+  "name": {
+    "type": "string",
+    "description": "monitor, schedule: a short name (`build`, `deploy-check`)."
+  },
+  "prompt": {"type": "string", "description": "schedule: what you will be asked to do when it runs."},
+  "cron": {"type": "string", "description": "schedule: 5 fields, local time."},
+  "in": {"type": "string", "description": "schedule: a delay instead of cron: `45m`, `2h`, `1d`."},
+  "recurring": {
+    "type": "boolean",
+    "description": "schedule: repeat a cron schedule (else it runs once)."
+  }
+}

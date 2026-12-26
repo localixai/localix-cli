@@ -71,6 +71,7 @@ pub(crate) fn done(report: &str) -> Outcome {
     Outcome::Done {
         report: report.into(),
         shown: String::new(),
+        pictures: vec![],
     }
 }
 
@@ -79,6 +80,7 @@ pub(crate) fn failed(why: &str, declined: bool) -> Outcome {
     Outcome::Failed {
         why: why.into(),
         declined,
+        pictures: vec![],
     }
 }
 

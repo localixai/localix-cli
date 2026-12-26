@@ -148,10 +148,7 @@ impl Hooks for Hooked<'_> {
                 output.report = format!("{}\n\n{added}", output.report);
                 Ok(output)
             }
-            (Err(ToolError::Failed(why)), false) => {
-                Err(ToolError::Failed(format!("{why}\n\n{added}")))
-            }
-            (Err(ToolError::Fatal(why)), false) => Err(ToolError::Fatal(why)),
+            (Err(error), false) => Err(error.told(|why| format!("{why}\n\n{added}"))),
         }
     }
 

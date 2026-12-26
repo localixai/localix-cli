@@ -1,0 +1,1 @@
+(allow file-write* (require-all (subpath (param "ROOT")) (require-not (subpath (param "GIT"))) (require-not (regex #"/[.][Gg][Ii][Tt](/|$)"))))

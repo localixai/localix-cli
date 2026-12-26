@@ -69,6 +69,21 @@ impl Agent<'_> {
         }
         fit.estimate = conversation.tokens();
     }
+
+    /// Let go of what the calls of `conversation` showed, their host refusing it: whether there was
+    /// any, and the request is worth making again. The last call's stays at first, as a host may take
+    /// no more than a few at once.
+    pub(super) fn blinded(&self, conversation: &mut Conversation) -> bool {
+        let went = match conversation.lighten(0, 0) {
+            0 => conversation.blind(),
+            older => older,
+        };
+        if went > 0 {
+            self.observer
+                .fitted(&vec![("pictures its host refused", went)]);
+        }
+        went > 0
+    }
 }
 
 #[cfg(test)]

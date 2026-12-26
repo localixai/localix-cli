@@ -166,11 +166,12 @@ fn openrouter_at_another_address_is_still_sent_openrouters_fields() {
         context: 1000,
         output: 0,
         marks: false,
+        sight: None,
     };
     let chat = crate::chat::ChatModel {
         client,
         selection: Selection::new(model),
-        switch: crate::level::Switch::Named,
+        switch: provider_kit::switch::Switch::Named,
         routing: None,
     };
     let conversation = [Message::User("goal".into())];
@@ -433,11 +434,12 @@ fn openrouters_routing_goes_only_to_openrouter() {
             context: 1000,
             output: 0,
             marks: false,
+            sight: None,
         };
         let chat = crate::chat::ChatModel {
             client,
             selection: Selection::new(model),
-            switch: crate::level::Switch::Named,
+            switch: provider_kit::switch::Switch::Named,
             routing: Some(routing.clone()),
         };
         let conversation = [Message::User("goal".into())];
@@ -468,8 +470,9 @@ fn a_conversation_too_long_for_the_host_is_told_from_any_other_refusal() {
                 context: 1000,
                 output: 0,
                 marks: false,
+                sight: None,
             }),
-            switch: crate::level::Switch::Named,
+            switch: provider_kit::switch::Switch::Named,
             routing: None,
         };
         let conversation = [Message::User("goal".into())];

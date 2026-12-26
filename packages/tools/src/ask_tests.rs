@@ -1,5 +1,7 @@
 use std::sync::Mutex;
 
+use serde_json::json;
+
 use super::*;
 
 /// A person who answers from a script, and remembers what was asked.
@@ -218,4 +220,14 @@ fn a_header_longer_than_a_chip_is_cut() {
     tool.call(&json!({"question": "Which?", "header": "A very long header indeed"}))
         .unwrap();
     assert_eq!(person.asked.lock().unwrap()[0].header, "A very long…");
+}
+
+#[test]
+fn the_arguments_allow_as_many_as_are_asked() {
+    let person = Scripted::answers(vec![]);
+    let schema = AskTool { person: &person }.spec().input.schema();
+    let questions = &schema["properties"]["questions"];
+    assert_eq!(questions["maxItems"], MAX_QUESTIONS);
+    let options = &questions["items"]["properties"]["options"];
+    assert_eq!(options["maxItems"], MAX_OPTIONS);
 }

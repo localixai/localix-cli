@@ -110,7 +110,7 @@ pub(crate) fn head(name: &str, label: &Label, state: &State, width: usize) -> Ve
 /// What a finished call printed or why it failed, under its head.
 pub(crate) fn body(name: &str, outcome: &Outcome, width: usize, fold: Fold) -> Vec<Line<'static>> {
     if name == "apply_patch"
-        && let Outcome::Done { report, shown } = outcome
+        && let Outcome::Done { report, shown, .. } = outcome
         && let Some(diffs) = shown.strip_prefix("Diff of ")
     {
         let diffs: Vec<&str> = diffs.split("\n\nDiff of ").collect();

@@ -170,6 +170,8 @@ session = { path = "packages/session" }
 tools = { path = "packages/tools" }
 tui = { path = "apps/tui" }
 base64 = "0.23.1"
+# The pictures a model is given to see: read, made smaller and put on sheets (ARCHITECTURE.md B13, A7).
+image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "env"] }
 # The sign-in's PKCE and state, and session ids: the version native-tls (through ureq) builds on
 # macOS already, so the tree holds one copy there.
@@ -242,4 +244,26 @@ strip = true
 # The one crate built for speed: an answer is read again from its start each time a piece of it
 # arrives, on the thread that draws. It costs the binary about 33 KB.
 [profile.release.package.flowdown]
+opt-level = 3
+
+# And the pictures' decoders (B13): sixteen screenshots are on their sheet in 0.3 s, where it took 1.3.
+# They cost it about 180 KB.
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.zune-jpeg]
+opt-level = 3
+[profile.release.package.png]
+opt-level = 3
+[profile.release.package.fdeflate]
+opt-level = 3
+
+# The pictures' decoders, built as for a release where the tests read pictures: unoptimised they take
+# seconds each.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
 opt-level = 3

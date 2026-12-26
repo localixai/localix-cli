@@ -157,3 +157,29 @@ fn a_tool_reads_when_its_server_says_so_and_in_the_next_session_too() {
     let reads = ["get", "take", "plain", "none"].map(|tool| known.reads(tool));
     assert_eq!(reads, [true, false, false, false]);
 }
+
+#[test]
+fn a_server_whose_address_has_an_id_of_its_own_each_time_is_the_same_one() {
+    let at = |name: &str, address: &str| {
+        let server = json!({"name": name, "type": "http", "url": address, "headers": []});
+        let server = crate::mcp::parse(vec![server], true).unwrap().remove(0);
+        file(&server, "shop")
+    };
+    let one = at("shop", "http://127.0.0.1:52341/new-4f1d9bb0e27c55aa/mcp");
+    assert_eq!(
+        one,
+        at("shop", "http://127.0.0.1:49152/new-90c3e1a27bd04f61/mcp")
+    );
+    assert_ne!(
+        one,
+        at("shop", "http://127.0.0.1:52341/new-4f1d9bb0e27c55aa/other")
+    );
+    assert_ne!(
+        one,
+        at("other", "http://127.0.0.1:52341/new-4f1d9bb0e27c55aa/mcp")
+    );
+    assert_ne!(
+        at("shop", "https://a.example/mcp"),
+        at("shop", "https://b.example/mcp")
+    );
+}

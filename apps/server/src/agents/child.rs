@@ -143,14 +143,15 @@ pub(super) fn work(kit: &Kit, registry: &Registry, id: &str, message: &str) {
     let now = kit.mode.get();
     watch.show(Event::TaskStarted(message.to_string()));
     let started = Instant::now();
+    let model = lock(kit.model).clone();
     let run = tools.as_main(|tools| {
         let agent = Agent {
             chat: &chat,
             tools,
             context: kit.context,
             max_turns: kit.max_turns,
-            window: kit.window.load(Ordering::SeqCst),
-            model: lock(kit.model).clone(),
+            window: model.context,
+            model: model.id,
             strategy: kit.strategy,
             observer: &watch,
             schema: None,

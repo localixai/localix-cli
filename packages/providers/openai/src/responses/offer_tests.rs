@@ -40,6 +40,7 @@ fn selection() -> Selection {
         context: 400_000,
         output: 0,
         marks: false,
+        sight: None,
     })
 }
 
@@ -66,11 +67,13 @@ fn conversation() -> Vec<Message> {
         Message::ToolResult {
             id: "s1".into(),
             content: "Done".into(),
+            seen: vec![],
             failed: false,
         },
         Message::ToolResult {
             id: "r1".into(),
             content: "missing".into(),
+            seen: vec![],
             failed: true,
         },
     ]

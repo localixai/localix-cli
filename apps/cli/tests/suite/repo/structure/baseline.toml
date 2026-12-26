@@ -158,5 +158,5 @@
 
 [methods]
 "apps/server: commands::Connection" = 57
-"apps/server: providers::Provider" = 46
+"apps/server: providers::Provider" = 45
 "apps/tui: composer::Composer" = 44

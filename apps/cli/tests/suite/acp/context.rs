@@ -80,7 +80,9 @@ fn holds_the_context(home: &Home, model: &Model) {
         "<context>\n<environment>\nWorking directory: {root} (the workspace root)\n\
          System: {os} {arch}\n\
          Runtimes: python3, node, bun (for a script: use whichever makes the job simplest)\n\
-         Search: `rg`\n{date}\n{mode}\n</environment>\n\n\
+         Search: `rg`\n\
+         Pictures and PDFs: `cat` shows you one, or several at once, as large as you can see it, a \
+         long page in parts: look yourself, with no OCR, no cropping and no conversion\n{date}\n{mode}\n</environment>\n\n\
          <repository>\nBranch: main\n\
          Changes (`git status --short`, as the session began):\n M parser.rs\n\
          Last commits:\nabc1234 The first commit\n</repository>\n</context>",

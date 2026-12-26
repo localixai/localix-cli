@@ -117,7 +117,8 @@ Each list's last line names only the keys that do something there, each with wha
 - Drag a file into the terminal or paste its path: a picture (PNG, JPEG, GIF, WebP, up to 8 MB) becomes `[image: shot.png]`, sent to the model as one from a copy kept in `~/.llx/pasted`; anything else becomes `[file: notes.md]`, sent as its path for the agent to read. Several at once work.
 - `@` followed by a few letters lists the workspace's files; Enter or Tab puts the chosen path in.
 - Ctrl+V attaches the clipboard's picture (macOS).
-- `-i FILE` (`--image`) attaches pictures to the first task, in a session or in `exec`; a file that is missing or not a picture is a usage error before any model is called.
+- `-i FILE` (`--image`) attaches pictures to the first task, in a session or in `exec`; a file that is missing, broken or not a picture is a usage error before any model is called.
+- A picture or a PDF in the project needs no attaching: name it, and a model that takes them [looks at it](tools.md#pictures-and-pdfs) with `cat`.
 
 ### Slash commands
 

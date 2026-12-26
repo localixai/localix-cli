@@ -117,6 +117,52 @@ fn ollama_says_each_running_models_context() {
 }
 
 #[test]
+fn a_server_says_which_of_its_models_take_pictures() {
+    let seeing = |answers: &[(&str, &str)]| {
+        // The context the settings say does not stand for the rest of what a server says.
+        let host = Host {
+            context: 8_192,
+            ..host("http://h/v1")
+        };
+        let found = models(&host, &Fake::answering(answers)).unwrap();
+        assert!(found.iter().all(|model| model.context == 8_192));
+        let seeing = found.into_iter().filter(|model| model.sight.is_some());
+        seeing.map(|model| model.id).collect::<Vec<_>>()
+    };
+    let two = r#"{"data":[{"id":"eye"},{"id":"word"}]}"#;
+    let llama = |vision: bool| {
+        let props = format!(
+            r#"{{"default_generation_settings":{{"n_ctx":4096}},"modalities":{{"vision":{vision}}}}}"#
+        );
+        let list = r#"{"data":[{"id":"eye"}]}"#;
+        seeing(&[("http://h/v1/models", list), ("http://h/props", &props)])
+    };
+    assert_eq!((llama(true), llama(false)), (vec!["eye".into()], vec![]));
+    // LM Studio's, one not loaded yet too.
+    let lm_studio = r#"{"data":[{"id":"eye","type":"vlm","state":"not-loaded"},
+        {"id":"word","type":"llm","loaded_context_length":32768}]}"#;
+    let lm_studio = [
+        ("http://h/v1/models", two),
+        ("http://h/api/v0/models", lm_studio),
+    ];
+    assert_eq!(seeing(&lm_studio), ["eye"]);
+    // Ollama's: what it runs is one list, what each can do another.
+    let ollama = [
+        ("http://h/v1/models", two),
+        (
+            "http://h/api/ps",
+            r#"{"models":[{"name":"word","context_length":4096}]}"#,
+        ),
+        (
+            "http://h/api/tags",
+            r#"{"models":[{"name":"eye","capabilities":["completion","vision"]},
+                {"name":"word","capabilities":["completion"]}]}"#,
+        ),
+    ];
+    assert_eq!(seeing(&ollama), ["eye"]);
+}
+
+#[test]
 fn the_settings_context_comes_first_and_the_key_goes_with_every_question() {
     let http = Fake::answering(&[
         ("http://h/v1/models", r#"{"data":[{"id":"a"},{"id":"b"}]}"#),

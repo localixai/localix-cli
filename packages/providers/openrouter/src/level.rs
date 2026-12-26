@@ -3,6 +3,7 @@
 //! where the catalog says the model has one; and the output limit a level leaves room in.
 
 use contracts::catalog::{Effort, Selection};
+use provider_kit::switch::{Switch, Toggle};
 use serde_json::{Value, json};
 
 /// The most a reply may write, in tokens, or the model's own limit when it is smaller.
@@ -10,26 +11,6 @@ const MAX_OUTPUT: u64 = 32_000;
 /// The same at the deepest levels: OpenRouter gives a budgeted model's thinking 95% of the limit
 /// there, which at 32,000 left a few thousand tokens for the reply's calls.
 const DEEP_OUTPUT: u64 = 64_000;
-
-/// The field a host turns thinking on and off with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Toggle {
-    /// `thinking: {"type": "enabled" | "disabled"}`.
-    Thinking,
-    /// `enable_thinking: true | false`.
-    EnableThinking,
-}
-
-/// How a model's level goes out where the host takes no `reasoning` object.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Switch {
-    /// Every level by name (`none` is off).
-    Named,
-    /// On and off by the toggle alone: the model names no level.
-    Toggled(Toggle),
-    /// Its levels by name, off by the toggle: it names no `none`.
-    NamedOrOff(Toggle),
-}
 
 /// The output limit: room for a whole file in one call, and a bound on a budgeted model's
 /// thinking, which OpenRouter sizes from it.

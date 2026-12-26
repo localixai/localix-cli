@@ -35,7 +35,7 @@ impl Program<'_> {
     pub(super) fn noted(&self, what: &What, alone: bool) -> Option<(Read, Noted)> {
         let read = match what {
             What::Types(_) => return None,
-            What::Sh { .. } => None,
+            What::Sh { .. } | What::Read { .. } => None,
             What::Call {
                 server,
                 tool,
@@ -127,6 +127,10 @@ impl Program<'_> {
                 };
                 (format!("{server}.{tool}"), asked, answer)
             }
+            What::Read { server, uri } => {
+                let answer = self.read(&server, &uri);
+                (format!("read of {server}"), uri, answer)
+            }
             What::Sh { command, input } => {
                 let answer = self.sh(&command, input.as_deref());
                 ("sh".to_owned(), command, answer)
@@ -162,9 +166,19 @@ impl Program<'_> {
         if result.to_string().contains(MARK) {
             crate::lock(&self.made).redacted();
         }
+        crate::lock(&self.mcp.places).came(&format!("{alias}.{called}"), &result);
         let data = data(result);
         entry.gave(&tool, &data);
         Ok(data)
+    }
+
+    /// What the server a program calls `alias` has at `uri`, a link it gave.
+    fn read(&self, alias: &str, uri: &str) -> Result<Value, Undone> {
+        let servers = &self.mcp.servers;
+        let gone = || Undone::Failed("there is no such server".into());
+        let entry = servers.pool.called(alias).ok_or_else(gone)?;
+        let call = json!({"server": entry.server.name, "resource": uri});
+        self.hooked(NAME, call, &|| servers.read(&entry, uri), &Value::to_string)
     }
 
     /// What `tool` of `entry`'s server answers; one that says it failed says why in its own words.

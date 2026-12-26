@@ -52,6 +52,9 @@ fn every_message_llx_sends_is_one_the_specification_types() {
             name: "read".into(),
             arguments,
         },
+        Ask::ReadResource {
+            uri: "shop://receipts/7".into(),
+        },
         Ask::Ping,
     ];
     for (id, ask) in (1..).zip(asks) {

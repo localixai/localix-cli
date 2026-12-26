@@ -17,7 +17,8 @@ use self::types::{
     InitializedNotificationMethod, JSONRPCErrorResponse, JSONRPCErrorResponseJsonrpc,
     JSONRPCResultResponse, JSONRPCResultResponseJsonrpc, ListToolsRequest, ListToolsRequestJsonrpc,
     ListToolsRequestMethod, PaginatedRequestParams, PingRequest, PingRequestJsonrpc,
-    PingRequestMethod, RequestId, Result2,
+    PingRequestMethod, ReadResourceRequest, ReadResourceRequestJsonrpc, ReadResourceRequestMethod,
+    ReadResourceRequestParams, RequestId, Result2,
 };
 use super::failure::Failure;
 use super::process::frame;
@@ -50,6 +51,9 @@ pub(super) enum Ask {
     CallTool {
         name: String,
         arguments: Map<String, Value>,
+    },
+    ReadResource {
+        uri: String,
     },
     Ping,
 }
@@ -109,6 +113,17 @@ pub(super) fn request(ask: Ask, id: u64) -> Result<Vec<u8>, Failure> {
                 }),
                 name,
                 task: None,
+                extra: extra(),
+            },
+            extra: extra(),
+        }),
+        Ask::ReadResource { uri } => frame(&ReadResourceRequest {
+            id,
+            jsonrpc: ReadResourceRequestJsonrpc::V20,
+            method: ReadResourceRequestMethod::ResourcesRead,
+            params: ReadResourceRequestParams {
+                meta: None,
+                uri,
                 extra: extra(),
             },
             extra: extra(),

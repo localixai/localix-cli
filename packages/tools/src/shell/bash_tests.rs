@@ -18,6 +18,7 @@ fn bash(dir: &Scratch, gate: &dyn Gate, arguments: Value) -> Result<String, Tool
         gate,
         hidden: &Vec::new,
         stop: &|| false,
+        sight: &crate::testing::sharp,
         background: None,
     };
     tool.call(&arguments).map(|output| output.report)
@@ -219,6 +220,7 @@ fn a_report_says_how_the_command_ended() {
         ending,
         elapsed: Duration::from_millis(1240),
         output: "x".into(),
+        seen: vec![],
         cut_lines: Some(7),
         open: true,
     };
@@ -271,6 +273,7 @@ fn a_command_runs_to_its_end_with_no_terminal() {
         gate: &Recorder::default(),
         hidden: &Vec::new,
         stop: &|| false,
+        sight: &crate::testing::sharp,
         background: None,
     };
     // No argument opens a terminal, and one asked for anyway fails the call before anything runs.
@@ -296,6 +299,7 @@ fn a_command_runs_with_the_workspaces_environment_and_never_its_hidden_variables
         gate: &Recorder::default(),
         hidden: &|| vec!["SECRET_KEY".to_string()],
         stop: &|| false,
+        sight: &crate::testing::sharp,
         background: None,
     };
     let command = r#"echo "$LLX_ONLY_GIVEN|${SECRET_KEY-none}|${CARGO-none}""#;
@@ -385,4 +389,49 @@ fn a_command_kept_from_a_port_of_this_computer_is_told_of_the_sandbox() {
     let report = bash(&dir, &gate, ask).unwrap();
     assert!(report.contains("looks like the sandbox's"), "{report}");
     assert!(!report.contains("escalate"), "{report}");
+}
+
+#[test]
+fn a_picture_a_command_prints_is_seen_with_the_words_around_it_in_their_place() {
+    let dir = Scratch::new();
+    let photo = |width| crate::testing::picture(image::ImageFormat::Jpeg, width, 40);
+    dir.file("a.jpg", photo(50));
+    dir.file("b.jpg", photo(60));
+    let workspace = Workspace::new(dir.path()).unwrap();
+    let gate = Recorder::default();
+    let printed = |command: &str, sight: &(dyn Fn() -> Option<Sight> + Sync)| {
+        let tool = BashTool {
+            workspace: &workspace,
+            gate: &gate,
+            hidden: &Vec::new,
+            stop: &|| false,
+            sight,
+            background: None,
+        };
+        tool.call(&json!({ "command": command })).unwrap()
+    };
+    let sharp = &crate::testing::sharp;
+    let output = printed(
+        "for f in *.jpg; do echo \"--- $f\"; cat $f; done; echo done",
+        sharp,
+    );
+    assert!(
+        output.report.ends_with(
+            "Output:\n--- a.jpg\n[picture 1, 50x40: below]\n--- b.jpg\n[picture 2, 60x40: below]\ndone"
+        ),
+        "{}",
+        output.report
+    );
+    let names: Vec<_> = output.seen.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(names, ["Picture 1", "Picture 2"]);
+    // A model that only reads is told what it is, and not given noise.
+    let blind = printed("cat a.jpg", &|| None);
+    assert!(
+        blind
+            .report
+            .contains("a JPEG picture, 1 KB: you see no pictures"),
+        "{}",
+        blind.report
+    );
+    assert!(blind.seen.is_empty());
 }

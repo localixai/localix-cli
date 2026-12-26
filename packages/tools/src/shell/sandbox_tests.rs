@@ -13,6 +13,7 @@ fn ran(command: &str, scope: Scope, workspace: &Workspace) -> Finished {
         timeout: Duration::from_secs(60),
         hidden: &[],
         stop: &|| false,
+        sight: None,
         scope,
         workspace,
     })
@@ -190,6 +191,7 @@ fn a_workspace_command_does_not_run_where_the_git_folder_cannot_be_placed() {
         timeout: Duration::from_secs(60),
         hidden: &[],
         stop: &|| false,
+        sight: None,
         scope: Scope::Workspace,
         workspace: &workspace,
     });

@@ -9,7 +9,6 @@
 #[cfg(unix)]
 mod acp;
 #[cfg(unix)]
-#[cfg(unix)]
 mod alike;
 #[cfg(unix)]
 mod aps;

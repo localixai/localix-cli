@@ -11,31 +11,24 @@ use crate::commands::extras;
 use crate::compose::Rig;
 use crate::mode;
 
-/// Each command: its name, what it does, and the hint for its input when it takes one.
-const OFFERED: [(&str, &str, Option<&str>); 5] = [
-    ("init", "Write an AGENTS.md for this project", None),
-    (
-        "diff",
-        "The changes since the last commit, new files too",
-        None,
-    ),
+/// Each command: its name, and what it does.
+const OFFERED: [(&str, &str); 5] = [
+    ("init", "Write an AGENTS.md for this project"),
+    ("diff", "The changes since the last commit, new files too"),
     (
         "status",
         "The model, the workspace, the mode and the session",
-        None,
     ),
-    ("usage", "What this session spent", None),
-    (
-        "mode",
-        "Show the modes, or switch to one",
-        Some("a mode, as plan"),
-    ),
+    ("usage", "What this session spent"),
+    ("mode", "Show the modes, or switch to one"),
 ];
+/// The one that takes input, and the hint for it.
+const TAKES: (&str, &str) = ("mode", "a mode, as plan");
 
 /// The commands, as `version` shapes them.
 pub(super) fn available(version: Version) -> Value {
     let own = (OFFERED.iter())
-        .map(|(name, description, hint)| command(version, name, description, *hint));
+        .map(|(name, does)| command(version, name, does, (*name == TAKES.0).then_some(TAKES.1)));
     let skills = crate::plugins::Plugins::current().map(crate::plugins::Plugins::commands);
     let skills = (skills.into_iter().flatten())
         .filter(|(name, _)| !offered(name))
@@ -62,7 +55,7 @@ fn command(version: Version, name: &str, description: &str, hint: Option<&str>) 
 
 /// Whether `name` is one of llx's own commands offered here.
 fn offered(name: &str) -> bool {
-    OFFERED.iter().any(|(offered, ..)| *offered == name)
+    OFFERED.iter().any(|(offered, _)| *offered == name)
 }
 
 /// What a prompt comes to.

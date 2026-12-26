@@ -45,6 +45,7 @@ fn told_call() -> [Event; 2] {
     let outcome = protocol::Outcome::Done {
         report,
         shown: String::new(),
+        pictures: vec![],
     };
     let result = Event::Result {
         call: "c1".into(),

@@ -14,6 +14,7 @@ fn started(dir: &Scratch, command: &str) -> Running {
         timeout: Duration::from_secs(10),
         hidden: &[],
         stop: &|| false,
+        sight: None,
         scope: Scope::Open,
         workspace: &workspace,
     };

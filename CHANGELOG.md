@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **The model sees the pictures and PDFs its tools give.** A screenshot from an MCP server reached a
+  program as base64 and the model not at all. Now a picture or a PDF is shown to a model that takes
+  it, wherever it stands: in what a program prints, in why it failed, in what a command prints
+  (`cat shot.png`). llx knows them by their bytes, whatever the server calls them.
+  ([Pictures and PDFs](docs/tools.md#pictures-and-pdfs))
+  - Each model gets a picture in the size it reads best. A page's long screenshot comes in two to
+    four parts: given whole, as agents give it, one of 1,440 by 9,000 pixels was a strip in which
+    Claude Haiku 5.5, DeepSeek V4.1 Flash and Qwen 3.8 Flash read none of 16 values, and DeepSeek
+    made nine up. In parts all six models we tried read all 16.
+  - More than four large pictures go on numbered sheets, none made too small for its print to be
+    read, and any one printed alone comes whole.
+  - One you attach yourself is fitted to the model too, a long page in parts.
+  - An editor shows the pictures with the call. A host that refuses a request with them is asked
+    again without, and a broken picture is never sent.
+  - The decoders add 0.8 MB to the binary.
+- **Fixed, around MCP servers:** a call may take five minutes, where it was cut off after 30 s, too
+  soon for a server that makes a picture; a picture beside structured data is no longer dropped; a
+  tool that failed with a large picture no longer ends the task; a server's secret is no longer cut
+  out of a picture's bytes, which spoilt it. A link a server gives (`resource_link`) opens with
+  `await link.read()`. A tool with many arguments is told with the names of all of them, where the
+  list broke off after 400 characters, and a server whose address has a new id each time, as an
+  editor's own may, is known from the session before.
+- **Fixed:** with a ChatGPT sign-in a rate limit of a moment ended the task as if the plan were used
+  up. It is asked again, as with a key.
+- The catalog of models is kept in `catalog.json` in the config folder; the `models.json` of an
+  earlier llx goes with the first refresh.
 - **Breaking: `--reasoning auto` and `--no-advice` are gone.** Under `auto` another model on
   OpenRouter picked the level a conversation thinks at, which held its first request back by about
   half a second and sent the goal to a second provider. Now the level is the one you chose, else the

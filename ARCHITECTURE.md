@@ -597,6 +597,6 @@ cases cite the specification's sections.
 - The release binary under 7 MiB (CI: `scripts/check --only size`, which warns past 6 MiB; raised
   by the owner from 3 MiB for a release that unwinds a panic, W8, and from 5 for the engine of
   B12, 2026-12-25: 6.1 MB on Linux x86-64, the largest it is held on, where 5.1 was; the pictures'
-  decoders of B13 add about 0.6); a bundled data file counts. The Windows binary is not held to it while it is in beta: with Microsoft's C runtime
+  decoders of B13 add about 0.8); a bundled data file counts. The Windows binary is not held to it while it is in beta: with Microsoft's C runtime
   in it, it is 5.3 MB on arm64.
 - Line coverage at least 90% (`scripts/coverage.sh`), raised with coverage, never lowered.

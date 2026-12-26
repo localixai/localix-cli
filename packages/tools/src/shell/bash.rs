@@ -5,8 +5,9 @@
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
+use contracts::catalog::Sight;
 use contracts::gate::{Effect, Gate, Needs, Subject};
-use contracts::tool::{Input, Tool, ToolError, ToolOutput, ToolSpec};
+use contracts::tool::{Tool, ToolError, ToolOutput, ToolSpec};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -47,6 +48,9 @@ pub struct BashTool<'a> {
     pub hidden: &'a (dyn Fn() -> Vec<String> + Sync),
     /// Whether the person stopped the task: a running command is killed when it says so.
     pub stop: &'a (dyn Fn() -> bool + Sync),
+    /// What the model sees beside the text it reads, asked at each command: it changes with the
+    /// model (B13).
+    pub sight: &'a (dyn Fn() -> Option<Sight> + Sync),
     /// The session's jobs, where a command that runs on goes (B9); `None` where the session keeps
     /// none (an agent's): a command is then killed at its timeout.
     pub background: Option<&'a dyn Background>,
@@ -57,7 +61,7 @@ impl Tool for BashTool<'_> {
         ToolSpec {
             name: NAME.into(),
             description: spec::description(SHELL, output::SHOWN),
-            input: Input::Json(spec::parameters()),
+            input: spec::arguments(),
         }
     }
 
@@ -114,10 +118,11 @@ impl Tool for BashTool<'_> {
             hidden: &names,
             stop: self.stop,
             scope,
+            sight: (self.sight)(),
             workspace: self.workspace,
         };
         let mut running = process::start(&job).map_err(failed("the shell could not start"))?;
-        let finished = match self.background {
+        let mut finished = match self.background {
             None => running.run_out(Instant::now() + job.timeout, job.stop),
             Some(jobs) => {
                 let hand = Hand {
@@ -140,6 +145,7 @@ impl Tool for BashTool<'_> {
         let refused = matches!(finished.ending, Ending::Exit(code)
             if sandbox::refused(code, &finished.output));
         let limits = sandbox::limits(scope).filter(|_| refused);
+        let seen = std::mem::take(&mut finished.seen);
         let mut report = report(finished, place.as_deref());
         if let Some(limits) = limits {
             let _ = write!(
@@ -147,7 +153,10 @@ impl Tool for BashTool<'_> {
                 "\n(This looks like the sandbox's refusal: {limits})"
             );
         }
-        Ok(report.into())
+        Ok(ToolOutput {
+            seen,
+            ..report.into()
+        })
     }
 }
 

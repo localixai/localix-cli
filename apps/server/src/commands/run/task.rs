@@ -97,11 +97,12 @@ impl Rig<'_> {
         });
         // The model may have changed since the last task: its window decides when to compact.
         self.agent.window = self.choice.selection.model().context;
-        self.window
-            .store(self.agent.window, std::sync::atomic::Ordering::SeqCst);
         self.agent.model = self.choice.model().to_string();
-        lock(self.model).clone_from(&self.agent.model);
+        lock(self.model).clone_from(self.choice.selection.model());
         let before = self.told_of_mode();
+        let sight = self.choice.selection.model().sight;
+        let fitted = |(name, image): (String, Image)| tools::seen::attached(&name, image, sight);
+        let attached: Vec<_> = attached.into_iter().flat_map(fitted).collect();
         let mut run = self.agent.run(before, &asked, &attached);
         self.agents.settle();
         self.jobs.end();

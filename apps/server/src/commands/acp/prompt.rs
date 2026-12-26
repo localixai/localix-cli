@@ -10,7 +10,7 @@ use contracts::tool::Image;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tools::fs::picture;
+use tools::seen;
 
 use super::rpc::{Error, Result};
 use super::wire::Version;
@@ -36,10 +36,9 @@ enum Content {
     Resource {
         resource: Resource,
     },
-    #[serde(rename_all = "camelCase")]
+    /// Known by its bytes, so the type it is sent under is not read (B13).
     Image {
         data: String,
-        mime_type: String,
     },
 }
 
@@ -102,8 +101,8 @@ impl Request {
                 Content::Resource { resource } => {
                     resource.append(&mut text, &mut images)?;
                 }
-                Content::Image { data, mime_type } => {
-                    let image = image(&data, &mime_type)?;
+                Content::Image { data } => {
+                    let image = image(&data)?;
                     images.push((format!("image-{}", images.len() + 1), image));
                 }
             }
@@ -132,7 +131,7 @@ impl Resource {
         let (data, encoding) = match self.data {
             ResourceData::Text { text } => (text, "text"),
             ResourceData::Blob { blob } if mime.starts_with("image/") => {
-                images.push((uri, image(&blob, mime)?));
+                images.push((uri, image(&blob)?));
                 return Ok(());
             }
             ResourceData::Blob { blob } => {
@@ -168,18 +167,15 @@ fn key_id(key: &str) -> Result<String> {
     ))
 }
 
-fn image(data: &str, mime: &str) -> Result<Image> {
+fn image(data: &str) -> Result<Image> {
     let raw = STANDARD
         .decode(data)
         .map_err(|why| Error::params(format!("Invalid image data: {why}")))?;
-    if u64::try_from(raw.len()).unwrap_or(u64::MAX) > picture::MAX_BYTES {
+    if u64::try_from(raw.len()).unwrap_or(u64::MAX) > seen::MAX_BYTES {
         return Err(Error::params("image exceeds llx's image limit"));
     }
-    picture::image(&raw)
-        .filter(|image| image.media_type == mime)
-        .ok_or_else(|| {
-            Error::params("image must be a PNG, JPEG, GIF or WebP with matching mimeType")
-        })
+    // Known by its bytes, whatever the client calls it (B13).
+    seen::picture(&raw).ok_or_else(|| Error::params("image must be a PNG, JPEG, GIF or WebP"))
 }
 
 pub(super) fn message(kind: &str, id: &str, content: &[Value]) -> Value {

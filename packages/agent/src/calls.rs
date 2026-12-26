@@ -152,8 +152,7 @@ pub(crate) fn told(outcome: Outcome, cut: &str) -> Outcome {
             output.report = format!("{}\n\n{cut}", output.report);
             Ok(output)
         }
-        Err(ToolError::Failed(why)) => Err(ToolError::Failed(format!("{why} {cut}"))),
-        Err(fatal @ ToolError::Fatal(_)) => Err(fatal),
+        Err(error) => Err(error.told(|why| format!("{why} {cut}"))),
     }
 }
 

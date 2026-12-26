@@ -194,6 +194,11 @@ impl Agent<'_> {
             if matches!(answered, Err(ChatError::TooLong(_))) && fit.refused() {
                 continue;
             }
+            // What a call showed goes with every request after it: each would be refused.
+            if matches!(answered, Err(ChatError::Refused(_))) && self.blinded(&mut run.conversation)
+            {
+                continue;
+            }
             let Some(completion) = self.kept(answered, &mut run) else {
                 return run;
             };

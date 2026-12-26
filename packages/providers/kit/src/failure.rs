@@ -47,6 +47,12 @@ impl ApiError {
     pub fn too_long(&self) -> bool {
         matches!(self, Self::Http(status, message) if too_long(*status, message))
     }
+
+    /// Whether it refused the request for what is in it, a picture it does not take say.
+    #[must_use]
+    pub fn of_content(&self) -> bool {
+        matches!(self, Self::Http(400 | 404 | 413 | 415 | 422, _))
+    }
 }
 
 /// What a refusal with `status` that says `message` is worth, from a host called with a key:

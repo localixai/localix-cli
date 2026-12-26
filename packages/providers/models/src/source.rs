@@ -1,5 +1,5 @@
 //! Where the catalog comes from: the files built in, and over them models.dev's published v2 API
-//! as last fetched (`<config>/models.json`, cut down to what llx reads). A refresh asks
+//! as last fetched (`<config>/catalog.json`, cut down to what llx reads). A refresh asks
 //! models.dev at most once an hour, with the ETag it last had, so an unchanged catalog costs no
 //! body (a changed one is about 1 MB gzipped); a failed one changes nothing. A day was too
 //! long: a model released in the morning was missing until the next. Nothing waits on the
@@ -19,11 +19,13 @@ const URL: &str = "https://models.dev/experimental/v2.0/api.json";
 const STALE: Duration = Duration::from_secs(3600);
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// The copy kept, and its ETag; and what an llx up to 0.16.0 kept, which does not say what a model
+/// takes: it is not read, and goes once there is a new copy.
+const KEPT: (&str, &str) = ("catalog.json", "catalog.etag");
+const OLDER: [&str; 2] = ["models.json", "models.etag"];
+
 fn paths(app: App) -> Option<(PathBuf, PathBuf)> {
-    Some((
-        store::path(app, "models.json")?,
-        store::path(app, "models.etag")?,
-    ))
+    Some((store::path(app, KEPT.0)?, store::path(app, KEPT.1)?))
 }
 
 /// The catalog: the built-in one, under the last fetched one when there is one (and read only
@@ -92,6 +94,9 @@ fn settle(
             store::save(cache, &kept).map_err(|error| error.to_string())?;
             let tag = reply.header("etag").unwrap_or("");
             store::save(etag_path, tag).map_err(|error| error.to_string())?;
+            for older in OLDER {
+                store::remove(&cache.with_file_name(older)).map_err(|error| error.to_string())?;
+            }
             Ok(true)
         }
         status => Err(format!("models.dev answered {status}")),

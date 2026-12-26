@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "required": ["command"],
+  "additionalProperties": false,
+  "properties": {
+    "command": {"type": "string", "description": "The command to run."},
+    "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 7200000,
+      "description": "How long to wait for it, in milliseconds, at most 120000 where the session keeps jobs (then it moves to the background), else 600000 (then it is killed); with `run_in_background`, how long the job may run (at most 7200000)."
+    },
+    "run_in_background": {
+      "type": "boolean",
+      "description": "Start it in the background at once, as a job whose end comes back to you on its own."
+    },
+    "description": {
+      "type": "string",
+      "description": "With `run_in_background`: a few words naming the job, as it is listed. Left out otherwise."
+    },
+    "workdir": {
+      "type": "string",
+      "description": "The directory to run it in, relative to the workspace root."
+    },
+    "escalate": {
+      "type": "boolean",
+      "description": "Run it outside the sandbox, as it is, once the person allows it: only for a command that must write outside the workspace or reach the network."
+    }
+  }
+}

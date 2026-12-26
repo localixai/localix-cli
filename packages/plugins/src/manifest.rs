@@ -15,21 +15,8 @@ pub(crate) const VERSION: &str = "1.1.0";
 const SCHEMAS: &str = "https://agent-plugins.org/schemas/";
 
 /// The fields `plugin.json` defines (§5.4); any other is unknown.
-const FIELDS: [&str; 13] = [
-    "$schema",
-    "name",
-    "version",
-    "displayName",
-    "description",
-    "author",
-    "homepage",
-    "repository",
-    "license",
-    "privacyPolicyUrl",
-    "termsOfServiceUrl",
-    "keywords",
-    "extensions",
-];
+const FIELDS: &str = "$schema name version displayName description author homepage \
+    repository license privacyPolicyUrl termsOfServiceUrl keywords extensions";
 
 /// The version an identifier of `kind`'s schema names, when it is one.
 pub(crate) fn version_of<'a>(schema: &'a str, kind: &str) -> Option<&'a str> {
@@ -93,7 +80,7 @@ pub(crate) fn read(
 ) -> Result<String, String> {
     let mut fields = object(root, "plugin.json")?.ok_or("it has no plugin.json")?;
     fields.retain(|key, _| {
-        let known = FIELDS.contains(&key.as_str());
+        let known = FIELDS.split(' ').any(|field| field == key);
         if !known {
             notes.push(format!("plugin.json: the unknown field {key} is ignored"));
         }

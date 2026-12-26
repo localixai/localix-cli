@@ -146,20 +146,7 @@ fn entries(servers: Vec<Server>, beside: &[Arc<Entry>], kept: Option<&Path>) -> 
 
 /// The names a program has another use for, which no server takes: the language's words, what is
 /// global in it, and what a program is given.
-pub(super) const RESERVED: &str = "\
-AggregateError Array ArrayBuffer AsyncDisposableStack Atomics BigInt BigInt64Array \
-BigUint64Array Boolean DOMException DataView Date DisposableStack Error EvalError \
-FinalizationRegistry Float16Array Float32Array Float64Array Function Infinity Int16Array \
-Int32Array Int8Array InternalError Iterator JSON Map Math NaN Number Object Promise Proxy \
-RangeError ReferenceError Reflect RegExp Set SharedArrayBuffer String SuppressedError Symbol \
-SyntaxError TypeError URIError Uint16Array Uint32Array Uint8Array Uint8ClampedArray WeakMap \
-WeakRef WeakSet arguments async atob await break btoa case catch class console const \
-continue debugger decodeURI decodeURIComponent default delete do else encodeURI \
-encodeURIComponent enum escape eval export extends false finally for from function get \
-globalThis if implements import in instanceof interface isFinite isNaN let new null of \
-package parseFloat parseInt performance print private protected public queueMicrotask return \
-set sh static super switch this throw true try typeof types undefined unescape var void \
-while with yield";
+pub(super) const RESERVED: &str = include_str!("pool/reserved.txt").trim_ascii_end();
 
 #[cfg(test)]
 #[path = "pool_tests.rs"]

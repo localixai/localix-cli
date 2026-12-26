@@ -9,30 +9,12 @@ use crate::workspace::Workspace;
 
 /// The person's own variables every server is given.
 #[cfg(unix)]
-const BASE: &[&str] = &[
-    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE",
-];
+const BASE: &str = "PATH HOME USER LOGNAME LANG LC_ALL LC_CTYPE";
 /// On Windows those a program needs to start and to find the person's folders.
 #[cfg(windows)]
-const BASE: &[&str] = &[
-    "PATH",
-    "HOME",
-    "USERNAME",
-    "USERPROFILE",
-    "HOMEDRIVE",
-    "HOMEPATH",
-    "APPDATA",
-    "LOCALAPPDATA",
-    "PROGRAMDATA",
-    "PROGRAMFILES",
-    "PROCESSOR_ARCHITECTURE",
-    "PATHEXT",
-    "COMSPEC",
-    "SYSTEMDRIVE",
-    "SYSTEMROOT",
-    "TEMP",
-    "TMP",
-];
+const BASE: &str = "PATH HOME USERNAME USERPROFILE HOMEDRIVE HOMEPATH APPDATA LOCALAPPDATA \
+    PROGRAMDATA PROGRAMFILES PROCESSOR_ARCHITECTURE PATHEXT COMSPEC SYSTEMDRIVE SYSTEMROOT TEMP \
+    TMP";
 
 /// `command`'s environment for a server configured with `env` (and run for `plugin`, when it is
 /// one's), cleared first, `hidden` names left out.
@@ -47,7 +29,7 @@ pub(super) fn give(
     // Never inherit the editor or model's credentials. Do not let the supplied environment
     // change how the launcher/sandbox itself starts.
     command.env_clear();
-    for name in BASE.iter().copied() {
+    for name in BASE.split(' ') {
         let value = match workspace.env() {
             Some(vars) => vars
                 .iter()

@@ -129,6 +129,7 @@ impl Running {
             ending,
             elapsed,
             output: captured.text,
+            seen: captured.seen,
             cut_lines: captured.cut.then_some(captured.lines),
             open,
         }

@@ -101,14 +101,21 @@ impl Agent<'_> {
 
     /// Answer `call` with `outcome`; whether the run ends with it (a fatal failure).
     fn record(call: &ToolCall, outcome: Outcome, run: &mut Run) -> bool {
-        match outcome {
-            Ok(output) => run.conversation.result(&call.id, &output.report),
-            Err(error) => {
-                run.conversation.failure(&call.id, &error.to_string());
-                if let ToolError::Fatal(why) = error {
-                    run.status = Status::Error(why);
-                    return true;
-                }
+        let error = match outcome {
+            Ok(output) => {
+                run.conversation.result(&call.id, &output.report);
+                run.conversation.see(output.seen);
+                return false;
+            }
+            Err(error) => error,
+        };
+        run.conversation.failure(&call.id, &error.to_string());
+        match error {
+            ToolError::Failed(_) => {}
+            ToolError::Pictured(_, seen) => run.conversation.see(seen),
+            ToolError::Fatal(why) => {
+                run.status = Status::Error(why);
+                return true;
             }
         }
         false

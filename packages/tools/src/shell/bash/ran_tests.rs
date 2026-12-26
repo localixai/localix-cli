@@ -13,6 +13,7 @@ fn ran(command: &str, input: Option<&str>, gate: &Recorder) -> (Result<Ran, Undo
         gate,
         hidden: &Vec::new,
         stop: &|| false,
+        sight: &crate::testing::sharp,
         background: None,
     };
     let ran = tool.ran(command, input);
@@ -77,4 +78,16 @@ fn what_a_command_reads_is_a_here_document_no_line_of_it_ends() {
     assert_eq!(whole("sh\n", Some("rm x")), "sh <<'INPUT'\nrm x\nINPUT");
     let tricky = whole("cat", Some("a\nINPUT\nrm x"));
     assert_eq!(tricky, "cat <<'INPUT_'\na\nINPUT\nrm x\nINPUT_");
+}
+
+#[test]
+fn a_picture_a_program_reads_comes_as_its_base64_as_a_servers_does() {
+    let file = crate::testing::picture(image::ImageFormat::Png, 30, 20);
+    // Printed byte by byte, as nothing is there to read a file from.
+    let bytes = file.iter().fold(String::new(), |mut all, byte| {
+        let _ = write!(all, "\\{byte:03o}");
+        all
+    });
+    let (picture, _) = ran(&format!("printf '{bytes}'"), None, &Recorder::default());
+    assert_eq!(picture.unwrap().out, STANDARD.encode(file));
 }

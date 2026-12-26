@@ -71,7 +71,7 @@ impl Provider {
                     local::Kind::Any => OpenRouter::at(&host.base, host.key, APP, &host.name),
                 },
                 selection,
-                switch: openrouter::level::Switch::Named,
+                switch: provider_kit::switch::Switch::Named,
             }));
         }
         let (key, _) = self.key_in(vars)?;
@@ -104,7 +104,7 @@ impl Provider {
                 openrouter::client::OpenRouter::at(address, key, APP, name)
             }
         };
-        let switch = self.switch(&selection.model().id);
+        let switch = catalog().switch(&self.0, &selection.model().id);
         Some(Box::new(openrouter::chat::ChatModel {
             client,
             selection,
@@ -128,22 +128,6 @@ impl Provider {
             false => anthropic::chat::Thinking::Adaptive,
         };
         anthropic::chat::ChatModel::new(client, selection, thinking)
-    }
-
-    /// How model `id`'s level goes out over chat completions: the catalog's word on the host's
-    /// own toggle (`models::switch`), in the wire's terms.
-    pub(super) fn switch(&self, id: &str) -> openrouter::level::Switch {
-        use models::switch::{Switch, Toggle};
-        use openrouter::level::{Switch as Wire, Toggle as Field};
-        let field = |toggle| match toggle {
-            Toggle::Thinking => Field::Thinking,
-            Toggle::EnableThinking => Field::EnableThinking,
-        };
-        match catalog().switch(&self.0, id) {
-            Switch::Named => Wire::Named,
-            Switch::Toggled(toggle) => Wire::Toggled(field(toggle)),
-            Switch::NamedOrOff(toggle) => Wire::NamedOrOff(field(toggle)),
-        }
     }
 
     /// Where model `id` is called over the Messages API: Anthropic's own models, as chat

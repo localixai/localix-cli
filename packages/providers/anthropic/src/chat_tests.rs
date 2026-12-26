@@ -79,6 +79,7 @@ fn a_turn_comes_back_with_its_calls_its_signed_thinking_and_what_the_cache_read_
         Message::ToolResult {
             id: "t1".into(),
             content: "done".into(),
+            seen: vec![],
             failed: false,
         },
     ];

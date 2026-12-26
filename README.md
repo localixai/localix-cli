@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  One Rust binary of 5 to 6 MB, and no background daemon. Ready to type in 8.2 ms, with 14 MB of memory at rest.<br>
+  One Rust binary of 5 to 6 MB, and no background daemon. Ready to type in 7.1 ms, with 14 MB of memory at rest.<br>
   It runs any model you pick, in your terminal, in Zed or VS Code over ACP, or in CI to review pull and merge requests.
 </p>
 
@@ -56,17 +56,17 @@ llx ran nine hours after the others. An older build of it, which had run beside 
 
 ## Measured
 
-Median of ten launches on Apple M5 (macOS 26), no model call: llx on 2026-12-25, the others on 2026-12-21. Linux isn't measured yet.
+Median of ten launches on Apple M5 (macOS 26), no model call: llx on 2026-12-26, the others on 2026-12-21. Linux isn't measured yet.
 
 | Agent | Ready to type | Memory at rest | On disk |
 | :-- | --: | --: | --: |
-| **llx 0.15.0** | **8.2 ms** | **14 MB** | **4.6 MB** |
-| Codex CLI 0.179.0 | 68 ms · 8.3× | 74 MB¹ · 5.4× | 385 MB · 84× |
-| jcode 1.11.7 | 154 ms³ · 19× | 98 MB³ · 7.1× | 182 MB · 40× |
-| Claude Code 2.1.353 | 180 ms · 22× | 187 MB · 14× | 337 MB · 73× |
-| pi 1.10.0 | 193 ms · 24× | 185 MB · 13× | 125 MB² · 27× |
-| GitHub Copilot CLI 1.0.129 | 461 ms⁴ · 56× | 325 MB · 24× | 192 MB · 42× |
-| OpenCode 1.19.5 | 2,159 ms · 263× | 873 MB · 63× | 361 MB · 79× |
+| **llx 0.16.0** | **7.1 ms** | **14 MB** | **4.7 MB** |
+| Codex CLI 0.179.0 | 68 ms · 9.6× | 74 MB¹ · 5.3× | 385 MB · 82× |
+| jcode 1.11.7 | 154 ms³ · 22× | 98 MB³ · 7.1× | 182 MB · 39× |
+| Claude Code 2.1.353 | 180 ms · 25× | 187 MB · 13× | 337 MB · 72× |
+| pi 1.10.0 | 193 ms · 27× | 185 MB · 13× | 125 MB² · 26× |
+| GitHub Copilot CLI 1.0.129 | 461 ms⁴ · 65× | 325 MB · 23× | 192 MB · 41× |
+| OpenCode 1.19.5 | 2,159 ms · 304× | 873 MB · 63× | 361 MB · 77× |
 
 <sub>¹ Plus its `app-server` daemon, which was already running and is not counted. ² Plus Node.js. ³ In four processes, its background server started again at each launch; 48 ms with the server already up. ⁴ Measured 2026-12-19. Raw runs and script (`uv run --with pyte benchmark/weight/footprint.py`): [benchmark/weight](benchmark/weight/README.md).</sub>
 
@@ -166,16 +166,16 @@ On an older Claude Code: `/plugin marketplace add localixai/localix-cli`, then `
 
 ## What each more agent costs
 
-An agent llx starts is a thread of the same process. A stand-in model told `llx exec` to start agents, each running a command, and the memory of llx 0.15.0 while they all worked was (2026-12-25):
+An agent llx starts is a thread of the same process. A stand-in model told `llx exec` to start agents, each running a command, and the memory of llx 0.16.0 while they all worked was (2026-12-26):
 
 | Agents working | llx's memory | Each agent |
 | --: | --: | --: |
-| 0 | 9.9 MB | |
-| 1 | 10.8 MB | 0.9 MB |
-| 3 | 12.0 MB | 0.7 MB |
-| 6 | 13.8 MB | 0.7 MB |
+| 0 | 9.8 MB | |
+| 1 | 10.8 MB | 1.0 MB |
+| 3 | 12.2 MB | 0.8 MB |
+| 6 | 14.0 MB | 0.7 MB |
 
-<sub>Medians of three runs, in which one agent cost between 0.6 and 0.9 MB. The stand-in's conversations are a few lines long, and a real agent adds what its conversation holds. `python3 benchmark/weight/agents_memory.py` repeats it, with no key.</sub>
+<sub>Medians of three runs, in which one agent cost between 0.7 and 1.0 MB. The stand-in's conversations are a few lines long, and a real agent adds what its conversation holds. `python3 benchmark/weight/agents_memory.py` repeats it, with no key.</sub>
 
 ## When not to use llx
 

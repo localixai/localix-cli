@@ -1,10 +1,10 @@
 import { GITHUB } from '../links';
 import { Race } from './Race';
 
-/** benchmark/weight, 2026-12-25.json for llx and 2026-12-21.json for the others: the milliseconds until
+/** benchmark/weight, 2026-12-26.json for llx and 2026-12-21.json for the others: the milliseconds until
  *  one can type, the memory at rest and the size on disk, the median of ten launches with no model call. */
 const AGENTS = [
-  { name: 'llx', ms: 8.2, more: ['14 MB', '4.6 MB'] },
+  { name: 'llx', ms: 7.1, more: ['14 MB', '4.7 MB'] },
   { name: 'Codex CLI', ms: 68, more: ['74 MB*', '385 MB'] },
   { name: 'jcode', ms: 154, more: ['98 MB', '182 MB'] },
   { name: 'Claude Code', ms: 180, more: ['187 MB', '337 MB'] },
@@ -25,7 +25,7 @@ export function Weight() {
       agents={AGENTS}
       said={(ms) => `${ms.toLocaleString('en-US')} ms`}
     >
-      llx 0.15.0 and the others as released on 2026-12-21, on an Apple M5: the median of ten launches, no model called.{' '}
+      llx 0.16.0 and the others as released on 2026-12-21, on an Apple M5: the median of ten launches, no model called.{' '}
       <span className="race-star">* Its own server beside it is not counted. </span>
       A smaller agent, not shown, starts faster still.{' '}
       <a href={`${GITHUB}/tree/main/benchmark/weight`}>Versions and script</a>

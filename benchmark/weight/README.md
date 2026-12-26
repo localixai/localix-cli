@@ -2,7 +2,7 @@
 
 What an agent costs before it does any work, and what each more agent costs llx. No model is
 called and no key is needed; the numbers in the [README](../../README.md#measured) come from
-here, and every run of them is in [2026-12-25.json](2026-12-25.json) for llx and in
+here, and every run of them is in [2026-12-26.json](2026-12-26.json) for llx and in
 [2026-12-21.json](2026-12-21.json) for the others (the runs before it in
 [2026-12-19.json](2026-12-19.json)).
 

@@ -25,9 +25,9 @@ use protocol::{End, Event};
 
 /// An agent at work, until its work ends, however it ends: one whose thread panics is waited for
 /// no more than one that answered.
-struct Working<'a> {
-    registry: &'a Registry,
-    id: &'a str,
+pub(super) struct Working<'a> {
+    pub(super) registry: &'a Registry,
+    pub(super) id: &'a str,
 }
 
 impl Drop for Working<'_> {
@@ -35,6 +35,12 @@ impl Drop for Working<'_> {
         let mut state = self.registry.lock();
         if let Some(child) = (state.children.iter_mut()).find(|c| c.session.id == self.id) {
             child.run = RunState::Idle;
+            // Its split may have ended after `keep` looked, as its session was written: looked at
+            // here again, or it would stay open, in the place of an agent of the next task.
+            if child.part.as_ref().is_some_and(|given| given.leaves) {
+                child.open = false;
+                child.conversation = None;
+            }
         }
         drop(state);
         self.registry.changed.notify_all();

@@ -970,6 +970,34 @@ fn a_split_the_person_stops_leaves_no_agent_open() {
     });
 }
 
+#[test]
+fn a_split_that_ends_while_an_agent_writes_its_session_leaves_it_not_open() {
+    let chat = Router::new(&[
+        ("main", vec![split("c1", &["a", "b"]), says("Done.")]),
+        ("a", vec![says("a")]),
+        ("b", vec![says("b")]),
+    ]);
+    composed_with(crate::modes::built("bypass"), true, &chat, |rig| {
+        rig.task("write two files");
+        let id = {
+            let mut state = rig.agents.lock();
+            // As the split leaves one that has answered and writes its session still.
+            let child = &mut state.children[0];
+            child.run = super::RunState::Finishing;
+            child.open = child.run.busy();
+            assert!(child.part.as_ref().is_some_and(|given| given.leaves));
+            child.session.id.clone()
+        };
+        drop(super::child::Working {
+            registry: rig.agents,
+            id: &id,
+        });
+        let state = rig.agents.lock();
+        assert!(!state.children[0].open && !state.children[0].run.busy());
+        0
+    });
+}
+
 /// A split into parts of these names, each with `check`.
 fn checked_by(names: &[&str], check: &str) -> Completion {
     let parts: Vec<_> = (names.iter())

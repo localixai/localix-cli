@@ -116,7 +116,9 @@ impl Client {
     }
 
     fn next(&self) -> Value {
-        let message = self.output.recv_timeout(Duration::from_secs(10)).unwrap();
+        // An unoptimised build puts sixteen pictures on their sheets in up to 10 s on CI's Linux, and
+        // says nothing meanwhile.
+        let message = self.output.recv_timeout(Duration::from_secs(30)).unwrap();
         self.wire.received(&message);
         message
     }

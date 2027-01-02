@@ -36,8 +36,9 @@ pub(crate) struct Kit<'a> {
     pub hidden: &'a (dyn Fn() -> Vec<String> + Sync),
     /// Whether the task was stopped.
     pub stopped: &'a (dyn Fn() -> bool + Sync),
-    /// The context with no earlier session: a fresh agent knows nothing of the parent's history.
-    pub context: agent::context::Context<'a>,
+    /// The context with no earlier session: resolved lazily when an agent starts so startup does
+    /// not block on slow workspace/git probes before the UI renders.
+    pub context: &'a crate::context::late::Late,
     pub max_turns: usize,
     /// The model the requests go to, set at each task (it can change between them).
     pub model: &'a Mutex<ModelEntry>,

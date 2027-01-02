@@ -2,6 +2,7 @@
 //! of its own; any other call runs alone, in the order the model wrote it, so what it changes is
 //! seen by the calls after it. Results go back in the model's order, whatever order they end in.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 
 use contracts::chat::ToolCall;
@@ -9,6 +10,10 @@ use contracts::hooks::Hooks;
 use contracts::tool::{Input, Salvaged, Tool, ToolError, ToolOutput, ToolSpec};
 
 use crate::observer::Observer;
+
+/// Maximum concurrent worker threads spawned for a parallel tool batch so a turn with dozens of
+/// calls never exhausts OS threads or file descriptors.
+const MAX_CONCURRENT: usize = 8;
 
 /// What a call came to, as its tool said it.
 pub(crate) type Outcome = Result<ToolOutput, ToolError>;
@@ -33,7 +38,8 @@ pub(crate) fn parallel(tools: &[&dyn Tool], specs: &[ToolSpec], call: &ToolCall)
         .is_some_and(|(tool, spec)| spec.input.accepts(&call.arguments) && tool.parallel())
 }
 
-/// `calls`, all at once; their outcomes in the same order. Each is shown to `observer` as it
+/// `calls`, up to [`MAX_CONCURRENT`] at once; their outcomes in the same order, along with
+/// whether every result was confirmed persisted by `observer`. Each is shown to `observer` as it
 /// starts and as it ends.
 pub(crate) fn together(
     calls: &[ToolCall],
@@ -41,40 +47,82 @@ pub(crate) fn together(
     specs: &[ToolSpec],
     hooks: Option<&dyn Hooks>,
     observer: &dyn Observer,
-) -> Vec<Outcome> {
+) -> (Vec<Outcome>, bool) {
+    if calls.is_empty() {
+        return (vec![], true);
+    }
     for call in calls {
         observer.call(call);
     }
     let mut outcomes: Vec<Option<Outcome>> = calls.iter().map(|_| None).collect();
-    // One send per call: room for all, so no call waits on the reader.
+    let mut persisted = true;
+    // One send per call: room for all, so no worker waits on the reader.
     let (done, ended) = mpsc::sync_channel(calls.len());
+    let next = AtomicUsize::new(0);
+    let workers = calls.len().min(MAX_CONCURRENT);
     std::thread::scope(|scope| {
-        let mut unstarted = vec![];
-        for (at, call) in calls.iter().enumerate() {
+        let mut spawned = 0usize;
+        let mut spawn_error = None;
+        for _ in 0..workers {
             let done = done.clone();
+            let next = &next;
             let thread = std::thread::Builder::new().name("llx-call".into());
-            let started = thread.spawn_scoped(scope, move || {
-                let run = || invoke(tools, specs, call);
-                let _ = done.send((at, hooked(hooks, specs, call, &run)));
-            });
-            // The OS refused a thread: the call fails, and the model may try it again.
-            if let Err(why) = started {
-                let why = format!("the call could not start (no thread: {why})");
-                unstarted.push((at, Err(ToolError::Failed(why))));
+            match thread.spawn_scoped(scope, move || {
+                loop {
+                    let at = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(call) = calls.get(at) else {
+                        break;
+                    };
+                    let run = || invoke(tools, specs, call);
+                    let _ = done.send((at, hooked(hooks, specs, call, &run)));
+                }
+            }) {
+                Ok(_) => spawned += 1,
+                Err(why) => spawn_error = Some(why),
             }
         }
         drop(done);
-        for (at, outcome) in ended.into_iter().chain(unstarted) {
+        for (at, outcome) in ended {
             observer.result(&calls[at], &outcome);
+            persisted &= observer.appended(&crate::conversation::result_message(
+                &calls[at].id,
+                &outcome,
+            ));
             outcomes[at] = Some(outcome);
         }
+        // Only if not a single worker could start do calls fail as unstarted.
+        if spawned == 0
+            && let Some(why) = spawn_error
+        {
+            for (at, slot) in outcomes.iter_mut().enumerate() {
+                if slot.is_none() {
+                    let message = format!("the call could not start (no thread: {why})");
+                    let outcome = Err(ToolError::Failed(message));
+                    observer.result(&calls[at], &outcome);
+                    persisted &= observer.appended(&crate::conversation::result_message(
+                        &calls[at].id,
+                        &outcome,
+                    ));
+                    *slot = Some(outcome);
+                }
+            }
+        }
     });
-    outcomes
+    let outcomes = outcomes
         .into_iter()
-        .map(|outcome| {
-            outcome.unwrap_or_else(|| Err(ToolError::Failed("the call did not finish".into())))
+        .enumerate()
+        .map(|(at, outcome)| {
+            outcome.unwrap_or_else(|| {
+                let fallback = Err(ToolError::Failed("the call did not finish".into()));
+                persisted &= observer.appended(&crate::conversation::result_message(
+                    &calls[at].id,
+                    &fallback,
+                ));
+                fallback
+            })
         })
-        .collect()
+        .collect();
+    (outcomes, persisted)
 }
 
 /// Run `call` on the tool it names; `specs` are the tools' specs, in the same order.

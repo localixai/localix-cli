@@ -93,8 +93,12 @@ pub fn start(start: Start) -> io::Result<Running> {
     #[cfg(windows)]
     terminal::prepare()?;
     let (width, height) = crossterm::terminal::size()?;
+    if width == 0 || height == 0 {
+        return Err(io::Error::other("terminal has zero size"));
+    }
     terminal::on_signals(start.quit_now);
     crossterm::terminal::enable_raw_mode()?;
+    terminal::mark_active();
     let mut out = io::stdout();
     // Nowhere to draw (stdout's reader gone): the terminal goes back as it was.
     if let Err(error) = out

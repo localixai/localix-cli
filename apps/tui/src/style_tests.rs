@@ -41,3 +41,11 @@ fn struck_through_text_is_struck_through_on_the_terminal() {
     let line = &crate::markdown::render("~~gone~~", 40)[0];
     assert_eq!(ansi(line, true), "\x1b[9mgone\x1b[0m");
 }
+
+#[test]
+fn put_escapes_stray_control_and_bidi_sequences() {
+    let line = Line::from(Span::raw("ok \x1b]52;c;evil\x07\u{202e}txt"));
+    let out = ansi(&line, false);
+    assert!(!out.contains('\x1b'), "raw ESC leaked: {out:?}");
+    assert!(!out.contains('\u{202e}'), "raw BiDi leaked: {out:?}");
+}

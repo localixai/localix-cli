@@ -58,7 +58,7 @@ pub(super) fn every(line: &str) -> Vec<String> {
         let mut words = words::words(&command);
         let unquoted = words.join(" ");
         if let Some(program) = words.first_mut() {
-            *program = name(program).to_string();
+            *program = name(program).into_owned();
         }
         let named = words.join(" ");
         let git = (words.first().is_some_and(|program| program == "git"))
@@ -104,13 +104,69 @@ fn found(part: &str) -> Vec<String> {
         .collect()
 }
 
-/// `text` matched by `pattern`, where `*` stands for any text, spaces too. A pattern whose one
-/// `*` ends it after a space also matches the bare command: `ls *` matches `ls`. The older
+/// `text` matched by deny `pattern`, where `*` stands for any text, spaces too. A pattern whose
+/// one `*` ends it after a space also matches the bare command: `ls *` matches `ls`. The older
 /// `ls:*` reads as `ls *`.
 pub(super) fn matches(pattern: &str, text: &str) -> bool {
+    matches_for(pattern, text, cfg!(windows))
+}
+
+/// Platform-parameterized deny [`matches`]: on Windows a deny pattern whose leading executable has
+/// no glob is also matched with its executable basename normalized via [`words::name_for`] so
+/// path-qualified and `.exe` spellings fail closed against deny rules.
+pub(super) fn matches_for(pattern: &str, text: &str, windows: bool) -> bool {
     let pattern = pattern
         .strip_suffix(":*")
         .map_or_else(|| pattern.to_string(), |head| format!("{head} *"));
+    if matches_one(&pattern, text) {
+        return true;
+    }
+    if !windows {
+        return false;
+    }
+    let Some((head, rest)) = words::first_executable(&pattern) else {
+        return false;
+    };
+    if head.contains('*') {
+        return false;
+    }
+    let normalized = format!("{}{rest}", words::name_for(&head, true));
+    normalized != pattern && matches_one(&normalized, text)
+}
+
+/// `text` matched by allow `pattern`: on Windows normalizes case, path separators, and `.exe`
+/// suffix symmetrically on both pattern and command executables WITHOUT ever stripping directory
+/// prefixes (P1-07).
+pub(super) fn matches_allow(pattern: &str, text: &str) -> bool {
+    matches_allow_for(pattern, text, cfg!(windows))
+}
+
+/// Platform-parameterized [`matches_allow`] so Windows allow-scoping rules are tested on Unix.
+pub(super) fn matches_allow_for(pattern: &str, text: &str, windows: bool) -> bool {
+    let pattern = pattern
+        .strip_suffix(":*")
+        .map_or_else(|| pattern.to_string(), |head| format!("{head} *"));
+    if matches_one(&pattern, text) {
+        return true;
+    }
+    if !windows {
+        return false;
+    }
+    let Some((pat_head, pat_rest)) = words::first_executable(&pattern) else {
+        return false;
+    };
+    if pat_head.contains('*') {
+        return false;
+    }
+    let Some((txt_head, txt_rest)) = words::first_executable(text) else {
+        return false;
+    };
+    let norm_pat = format!("{}{pat_rest}", words::allow_program_for(&pat_head, true));
+    let norm_txt = format!("{}{txt_rest}", words::allow_program_for(&txt_head, true));
+    matches_one(&norm_pat, &norm_txt)
+}
+
+fn matches_one(pattern: &str, text: &str) -> bool {
     let bare = pattern.strip_suffix(" *");
     if bare.is_some_and(|bare| !bare.contains('*') && text == bare) {
         return true;
@@ -131,15 +187,29 @@ fn plain(part: &str) -> Option<String> {
     }
 }
 
-/// Whether an option or a word of `command` could make it run another, as `runs_another` reads it.
+/// Whether an option or a word fed by `xargs` could make `command` run another program or write
+/// files. Fail-closed: only known read-only inspection utilities may be auto-allowed under `xargs`.
 fn armed(command: &str) -> bool {
-    let program = words::first(command).map(|(word, _)| name(&word).to_string());
-    program.is_none_or(|program| {
-        let program = program.as_str();
-        ["sudo", "doas", "command", "tee", "find", "rg", "git"].contains(&program)
-            || SHELLS.contains(&program)
-            || WRAPPERS.contains(&program)
-    })
+    const READ_ONLY: [&str; 16] = [
+        "grep",
+        "egrep",
+        "fgrep",
+        "wc",
+        "head",
+        "tail",
+        "cat",
+        "file",
+        "stat",
+        "basename",
+        "dirname",
+        "echo",
+        "ls",
+        "md5sum",
+        "sha256sum",
+        "shasum",
+    ];
+    let program = words::first(command).map(|(word, _)| name(&word).into_owned());
+    program.is_none_or(|program| !READ_ONLY.contains(&program.as_str()))
 }
 
 /// Whether a part hands text to something that runs it, or writes a file through `tee`, or
@@ -156,8 +226,10 @@ fn runs_another(part: &str) -> bool {
     let spilled = words::spilled(part);
     let spills = |options: &[String]| (spilled.iter().take(options.len()).skip(1)).any(|s| *s);
     let options = words::options(&words);
-    let first = words.first().map_or("", |word| name(word));
-    match first {
+    let first = words
+        .first()
+        .map_or(std::borrow::Cow::Borrowed(""), |word| name(word));
+    match first.as_ref() {
         "eval" | "exec" | "source" | "." => true,
         _ if words::glob_first(part) => true,
         _ if first.starts_with('-') => true,
@@ -168,7 +240,7 @@ fn runs_another(part: &str) -> bool {
         {
             false
         }
-        _ if WRAPPERS.contains(&first) => words.len() > 1,
+        _ if WRAPPERS.contains(&first.as_ref()) => words.len() > 1,
         // What follows them is judged as a part of its own: an assignment stops it too. A glob
         // among their own options may be `-s`.
         "sudo" | "doas" => privileged(part).is_some_and(|(inner, shell)| {
@@ -177,11 +249,13 @@ fn runs_another(part: &str) -> bool {
                 || spills(words.get(..own).unwrap_or_default())
                 || plain(inner).is_none_or(|command| runs_another(&command))
         }),
-        // `-c` alone or among other short options (`-lc`, `-ec`), not a long one (`--norc`).
-        _ if SHELLS.contains(&first) => {
-            (words.iter().skip(1))
-                .any(|word| word.starts_with('-') && !word.starts_with("--") && word.contains('c'))
-                || spills(options)
+        // `-c` alone or among other short options (`-lc`, `-ec`), plus `fish --command`.
+        _ if SHELLS.contains(&first.as_ref()) => {
+            (words.iter().skip(1)).any(|word| {
+                (word.starts_with('-') && !word.starts_with("--") && word.contains('c'))
+                    || word == "--command"
+                    || word.starts_with("--command=")
+            }) || spills(options)
         }
         "tee" => words
             .iter()

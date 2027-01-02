@@ -31,8 +31,8 @@ server.workspace = true
 tui.workspace = true
 protocol.workspace = true
 
-# The process's hardening, on Linux: a call std has no wrapper for.
-[target.'cfg(target_os = "linux")'.dependencies]
+# The process's hardening, on Unix: calls std has no wrapper for (`setrlimit`, `prctl`, `ptrace`).
+[target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 # The server and the interface again, with what the binary's tests drive them with

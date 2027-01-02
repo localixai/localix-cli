@@ -2,7 +2,7 @@
 //! The agent reports and never waits on the answer, so a live trace, a progress line or a test
 //! can watch a run without changing it.
 
-use contracts::chat::{Ending, ToolCall, Unread, Usage, Words};
+use contracts::chat::{Ending, Message, ToolCall, Unread, Usage, Words};
 use contracts::tool::{ToolError, ToolOutput, ToolSpec};
 
 /// Watches a run. Every event has a default that does nothing, so a watcher implements only the
@@ -40,4 +40,23 @@ pub trait Observer {
     fn summing_up(&self) {}
     /// The conversation came to its size, and was made less: what each stage did.
     fn fitted(&self, _report: &crate::history::Report) {}
+    /// One new message appended to the conversation, persisted incrementally (K8). Returns `false`
+    /// when persistence failed so the agent does not advance its durable cursor past unsaved data.
+    fn appended(&self, _message: &Message) -> bool {
+        true
+    }
+    /// The conversation was rewritten in place (compaction or picture blinding), persisted as a
+    /// snapshot with its running message `places`, `next_place`, exact compaction boundary `upto`,
+    /// and summary `note_index` so crash recovery and `/rewind` stay exact (K8). Returns `false`
+    /// when persistence failed.
+    fn compacted(
+        &self,
+        _messages: &[Message],
+        _places: &[usize],
+        _next_place: usize,
+        _upto: Option<usize>,
+        _note_index: Option<usize>,
+    ) -> bool {
+        true
+    }
 }

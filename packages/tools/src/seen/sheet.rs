@@ -69,12 +69,23 @@ pub(super) fn sheets(pictures: &[Found], sight: Sight) -> Vec<Seen> {
 /// How many of `count` pictures of this size go on a sheet: as many as are still read there, and near
 /// as many on each.
 fn each(count: usize, size: (u32, u32), sight: Sight) -> usize {
-    let read = |some: &usize| {
-        let (_, cell) = grid(number(*some), size, sight);
-        cell.0 * 8 >= size.0 * EIGHTHS
+    let read = |some: usize| {
+        let (_, cell) = grid(number(some), size, sight);
+        u64::from(cell.0) * 8 >= u64::from(size.0) * u64::from(EIGHTHS)
     };
-    let most = (1..=count).rev().find(read).unwrap_or(1);
-    count.div_ceil(count.div_ceil(most))
+    let (mut lo, mut hi) = (1usize, count.max(1));
+    if !read(lo) {
+        return count.div_ceil(count);
+    }
+    while lo < hi {
+        let mid = lo + (hi - lo).div_ceil(2);
+        if read(mid) {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    count.div_ceil(count.div_ceil(lo))
 }
 
 fn number(of: usize) -> u32 {
@@ -98,15 +109,31 @@ fn alone(it: &Found, sight: Sight, limit: u32) -> Vec<Seen> {
 
 /// The columns in which `count` pictures of this size are largest on a sheet, and their size there.
 fn grid(count: u32, (width, height): (u32, u32), sight: Sight) -> (u32, (u32, u32)) {
-    let high = |wide: u32| wide * height / width.max(1);
+    let high = |wide: u32| {
+        u32::try_from(u64::from(wide) * u64::from(height) / u64::from(width.max(1)))
+            .unwrap_or(height)
+    };
     let largest = |columns: u32| {
-        let fits = |wide: &u32| {
-            let across = columns * (wide + GAP);
-            let down = count.div_ceil(columns) * (high(*wide) + GAP + HEAD);
-            across.max(down) <= sight.side && across * down <= sight.area
+        let rows = u64::from(count.div_ceil(columns));
+        let cols = u64::from(columns);
+        let fits = |wide: u32| {
+            let across = cols * u64::from(wide.saturating_add(GAP));
+            let down = rows * u64::from(high(wide).saturating_add(GAP + HEAD));
+            across.max(down) <= u64::from(sight.side) && across * down <= u64::from(sight.area)
         };
-        let wide = (1..=width).rev().find(fits).unwrap_or(1);
-        (columns, (wide, high(wide)))
+        let (mut lo, mut hi) = (1u32, width.max(1));
+        if !fits(lo) {
+            return (columns, (1, high(1)));
+        }
+        while lo < hi {
+            let mid = lo + (hi - lo).div_ceil(2);
+            if fits(mid) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        (columns, (lo, high(lo)))
     };
     let all = (1..=count).rev().map(largest);
     (all.max_by_key(|(_, (wide, _))| *wide)).unwrap_or((1, (width, height)))

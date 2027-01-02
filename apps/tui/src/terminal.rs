@@ -3,11 +3,13 @@
 //! person's again.
 
 use std::io::{self, Write};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{Event as Terminal, KeyEventKind};
+use protocol::{Event, ToClient};
 
 use super::event::Input;
 
@@ -38,13 +40,22 @@ pub(super) fn out() -> Box<dyn Write> {
     Box::new(io::stdout())
 }
 
-/// The terminal as it was: cooked, the cursor shown, nothing more reported.
+/// Whether the interface currently owns the terminal in raw mode: makes [`restore`] idempotent
+/// so Kitty keyboard reporting (`\x1b[<1u`) is never popped twice.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Mark the interface active after raw mode and [`ENTER`] are written.
+pub(super) fn mark_active() {
+    ACTIVE.store(true, Ordering::SeqCst);
+}
+
+/// The terminal as it was: cooked, the cursor shown, nothing more reported. Safe from a signal
+/// handler or panic hook on Unix (touches no Rust mutex) and idempotent across repeated calls.
 pub fn restore() {
-    let _ = crossterm::terminal::disable_raw_mode();
-    let mut out = io::stdout();
-    let _ = (out.write_all(os::LEAVE.as_bytes())).and_then(|()| out.flush());
-    #[cfg(windows)]
-    os::given_back();
+    if !ACTIVE.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    os::restore_raw();
 }
 
 /// Who reads the terminal's keys: the reader thread, or for a while the person's editor.
@@ -93,13 +104,26 @@ impl Keys {
         drop(given.unwrap_or_else(PoisonError::into_inner));
     }
 
-    /// The editor's: the terminal, once the reader gave way; `wake` gets it out of its read.
-    fn take(&self, wake: impl FnOnce()) {
+    /// The editor's: the terminal, once the reader gave way; `wake` gets it out of its read and
+    /// retries on a short interval in case an earlier wakeup arrived between reads.
+    fn take(&self, wake: impl Fn()) {
         *self.turn() = Turn::Asked;
-        wake();
-        let asked = self.turn();
-        let given = (self.changed).wait_timeout_while(asked, GIVE_WAY, |t| *t == Turn::Asked);
-        drop(given.unwrap_or_else(PoisonError::into_inner));
+        let deadline = Instant::now() + GIVE_WAY;
+        let step = Duration::from_millis(50);
+        loop {
+            wake();
+            let asked = self.turn();
+            let left = deadline.saturating_duration_since(Instant::now());
+            if *asked != Turn::Asked || left.is_zero() {
+                return;
+            }
+            let (guard, _) = (self.changed)
+                .wait_timeout_while(asked, left.min(step), |t| *t == Turn::Asked)
+                .unwrap_or_else(PoisonError::into_inner);
+            if *guard != Turn::Asked {
+                return;
+            }
+        }
     }
 
     fn give_back(&self) {
@@ -108,13 +132,18 @@ impl Keys {
     }
 }
 
-/// The terminal's keys, pastes and sizes, read as they come, to `events`.
+/// The terminal's keys, pastes and sizes, read as they come, to `events`. When the terminal
+/// disappears (EOF/EIO on SIGHUP), tells the interface to quit so no orphan process remains.
 pub(super) fn read_keys(events: &Sender<Input>) {
     loop {
         KEYS.between();
         // The reader sleeps in the read until an event comes (R9); the editor's turn wakes it
         // (`os::wake_reader`).
         let Ok(read) = os::read() else {
+            let _ = events.send(Input::Frame(ToClient::Event {
+                session: None,
+                event: Event::Quit,
+            }));
             return;
         };
         for input in read {
@@ -140,11 +169,15 @@ fn input(event: Terminal) -> Option<Input> {
 /// back. Its result.
 fn handed_over<T>(during: impl FnOnce() -> T) -> T {
     KEYS.take(os::wake_reader);
+    // Reset crossterm's internal raw-mode guard before `restore()` writes cooked termios, so
+    // `enable_raw_mode()` after `during()` actually re-enters raw mode instead of no-oping.
+    let _ = crossterm::terminal::disable_raw_mode();
     restore();
     let result = during();
     let _ = crossterm::terminal::enable_raw_mode();
     let mut out = io::stdout();
     let _ = out.write_all(ENTER.as_bytes()).and_then(|()| out.flush());
+    mark_active();
     KEYS.give_back();
     result
 }
@@ -179,9 +212,17 @@ pub(super) fn editor(text: &str) -> String {
     edited.unwrap_or_else(|| text.to_string())
 }
 
+/// Monotonic counter so draft names in `/tmp` are not predictable from the pid alone.
+static DRAFT_SEQ: AtomicU64 = AtomicU64::new(0);
+
 /// The name of the editor's draft, at its `attempt`.
 fn draft_name(attempt: u32) -> String {
-    format!("llx-prompt-{}-{attempt}.md", std::process::id())
+    let seq = DRAFT_SEQ.fetch_add(1, Ordering::Relaxed);
+    let now = super::time::now_ms();
+    format!(
+        "llx-prompt-{}-{now:x}-{seq}-{attempt}.md",
+        std::process::id()
+    )
 }
 
 /// `text` in a draft file in `dir`, for the editor; its path. The file is made new (`O_EXCL`,

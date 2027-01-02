@@ -519,3 +519,41 @@ fn a_call_that_joins_a_chain_keeps_its_first_row_inside_the_screen() {
         "{shown}"
     );
 }
+
+#[test]
+fn resize_with_unchanged_live_frame_still_redraws_after_reset_viewport() {
+    use crate::app::App;
+    use crate::event::Input;
+
+    let now = std::time::Instant::now();
+    let mut app = App::new(60, 20, vec![]);
+    let mut screen = Screen::new(Vec::new(), false);
+    let mut parser = vt100::Parser::new(
+        std::num::NonZeroU16::new(20).unwrap(),
+        std::num::NonZeroU16::new(60).unwrap(),
+        200,
+    );
+    let mut shown = None;
+
+    crate::drawing::render_tick(&mut app, &mut screen, &mut shown, false, now);
+    feed(&mut parser, &mut screen);
+    assert!(
+        everything(&mut parser).contains("Type a task"),
+        "initial prompt must be visible"
+    );
+
+    // Resize vertically (same width -> identical live lines, empty history): reset_viewport clears
+    // the screen, so `shown` MUST be invalidated and the live prompt redrawn.
+    app.input(Input::Resize(60, 18), now);
+    parser.set_size(
+        std::num::NonZeroU16::new(18).unwrap(),
+        std::num::NonZeroU16::new(60).unwrap(),
+    );
+    crate::drawing::render_tick(&mut app, &mut screen, &mut shown, false, now);
+    feed(&mut parser, &mut screen);
+    let after = everything(&mut parser);
+    assert!(
+        after.contains("Type a task"),
+        "live prompt vanished after vertical resize with unchanged live frame:\n{after}"
+    );
+}

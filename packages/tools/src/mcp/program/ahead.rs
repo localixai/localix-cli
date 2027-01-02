@@ -248,6 +248,17 @@ pub(super) struct Slot {
     change: Condvar,
 }
 
+/// A speculative call's answer plus deferred side effects applied only if the program actually
+/// consumes it.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Prefetched {
+    pub(super) data: Value,
+    pub(super) raw: Value,
+    pub(super) label: String,
+    pub(super) added: Vec<String>,
+    pub(super) redacted: bool,
+}
+
 /// What came of a call made ahead.
 #[derive(Default)]
 enum Came {
@@ -255,7 +266,7 @@ enum Came {
     #[default]
     Queued,
     Begun,
-    Gave(Value),
+    Gave(Prefetched),
     /// Nothing to hand over: the program is to ask for itself.
     Nothing,
 }
@@ -271,14 +282,14 @@ impl Slot {
         queued
     }
 
-    pub(super) fn fill(&self, gave: Option<Value>) {
+    pub(super) fn fill(&self, gave: Option<Prefetched>) {
         *crate::lock(&self.came) = gave.map_or(Came::Nothing, Came::Gave);
         self.change.notify_all();
     }
 
     /// What it gave, waited for until it came or it is `over`. One nobody began is left to who asks:
     /// every thread that could make it might be waiting here.
-    pub(super) fn wait(&self, over: &dyn Fn() -> bool) -> Option<Value> {
+    pub(super) fn wait(&self, over: &dyn Fn() -> bool) -> Option<Prefetched> {
         let mut came = crate::lock(&self.came);
         while matches!(*came, Came::Begun) && !over() {
             let waited = self.change.wait_timeout(came, CHECK_STOP);

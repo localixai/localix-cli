@@ -7,6 +7,7 @@ mod ended;
 mod front;
 mod interface;
 mod task;
+mod wal;
 
 use std::any::Any;
 use std::ffi::OsString;
@@ -15,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
-use contracts::history::{History, Session};
+use contracts::history::History;
 use tools::workspace::Workspace;
 
 use crate::attach;
@@ -56,11 +57,17 @@ pub(crate) fn workspace(dir: &Path) -> Result<Workspace, String> {
     Ok(workspace.denying(private()))
 }
 
-/// Where llx keeps its config (keys, tokens) and its sessions: a prompt injection must not reach
-/// them, through a tool or through a repository's instructions.
+/// Where llx keeps its config (keys, tokens), sessions, and pasted pictures: a prompt injection
+/// must not reach them, through a tool or through a repository's instructions.
 pub(crate) fn private() -> Vec<PathBuf> {
     let config = provider_kit::store::dir(crate::app::APP).into_iter();
-    config.chain([sessions::store().dir]).collect()
+    let pasted = tools::home()
+        .map(|home| home.join(".llx").join("pasted"))
+        .into_iter();
+    config
+        .chain([sessions::store().dir])
+        .chain(pasted)
+        .collect()
 }
 
 /// The context of a session in the workspace at `root`, `mode` as it is described to the model
@@ -154,12 +161,35 @@ fn session_allowed(
     Ok(())
 }
 
+/// Validate interactive session options before creating side effects such as `llx fork`.
+pub(crate) fn preflight_session(prompt: Option<&str>, options: &RunOptions) -> Result<(), Failure> {
+    let _ = root(options)?;
+    let _ = options.schema.as_deref().map(input::schema).transpose()?;
+    let rules = Rules::new(&options.allow, &options.deny).map_err(Failure::Usage)?;
+    let modes = Modes::load()?.with(&rules);
+    let _ = modes.choose(options.mode.as_deref(), options.yes)?;
+    for path in &options.images {
+        attach::read(path).map_err(|why| Failure::Usage(format!("--image {why}")))?;
+    }
+    if let Some(path) = &options.atif {
+        crate::output::atif::writable(path)
+            .map_err(|why| Failure::Usage(format!("--atif {why}")))?;
+    }
+    if let Some(path) = &options.output_last_message {
+        task::keepable(path)
+            .map_err(|why| Failure::Usage(format!("-o {}: {why}", path.display())))?;
+    }
+    session_allowed(prompt, options, std::io::stdin().is_terminal())?;
+    let _ = choice::resolve(&options.models, choice::saved(), None)?;
+    Ok(())
+}
+
 /// Run `prompt` with `options` as `kind`, in `resumed` when a session goes on, its session shown
 /// at this terminal by the binary's `front`.
 pub(crate) fn run(
     prompt: Option<&str>,
     options: RunOptions,
-    resumed: Option<Session>,
+    resumed: Option<String>,
     kind: Kind,
     front: &'static dyn Front,
 ) -> Result<i32, Failure> {
@@ -200,14 +230,30 @@ pub(crate) fn run(
     let drawn = kind == Kind::Session
         || (std::io::stdout().is_terminal() && !options.json && options.schema.is_none());
     let history = sessions::store();
-    let mut session = resumed.unwrap_or_else(|| history.start());
-    if session.workspace.is_empty() {
-        session.workspace = workspace.root().display().to_string();
-    }
-    // Before the terminal is taken: a session another llx has open is not opened here (K8).
-    let record = history
-        .hold(&session)
-        .map_err(|why| Failure::Environment(why.to_string()))?;
+    // Before the terminal is taken: lock and load resumed sessions in one pass so another llx
+    // cannot hold or race them (K8).
+    let (session, record) = match resumed {
+        Some(prev_id) => history.hold_loaded(&prev_id).map_err(|why| match why {
+            contracts::history::HistoryError::NotFound(_)
+            | contracts::history::HistoryError::Corrupt { .. } => {
+                Failure::Usage(format!("{why}: `llx sessions` lists the saved ones"))
+            }
+            other @ (contracts::history::HistoryError::Empty
+            | contracts::history::HistoryError::Unreadable { .. }
+            | contracts::history::HistoryError::Write(_)
+            | contracts::history::HistoryError::Held(_)) => {
+                Failure::Environment(sessions::held_hint(&history, &other))
+            }
+        })?,
+        None => {
+            let mut session = history.start();
+            session.workspace = workspace.root().display().to_string();
+            let record = history
+                .hold(&session)
+                .map_err(|why| Failure::Environment(sessions::held_hint(&history, &why)))?;
+            (session, record)
+        }
+    };
     // Then the session's interface: what it holds of the terminal is given back at the end.
     let ready = match work {
         Work::One(task) => Ready::One(task),

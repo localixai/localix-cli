@@ -7,6 +7,15 @@ use protocol::Label;
 
 use super::screen::Block;
 
+/// How a pending screen replay redraws the transcript.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Redraw {
+    /// Full lane switch: clear scrollback and reprint the entire transcript.
+    Full,
+    /// Terminal resize: clear only the visible viewport and reprint only the visible tail.
+    Tail,
+}
+
 /// Every session the interface knows, and which one it shows.
 pub(crate) struct Views {
     /// Each lane, followed by the agents it started, in the order they started.
@@ -18,9 +27,9 @@ pub(crate) struct Views {
     /// What the list chose while it has the keys; `None` while the composer has them.
     pub focus: Option<Chosen>,
     /// The view changed: the screen is cleared before the next frame.
-    pub replay: bool,
+    pub replay: Option<Redraw>,
     /// And its transcript is drawn again for that frame.
-    pub stale: bool,
+    pub stale: Option<Redraw>,
 }
 
 impl Default for Views {
@@ -31,8 +40,8 @@ impl Default for Views {
             jobs: vec![],
             shown: String::new(),
             focus: None,
-            replay: false,
-            stale: false,
+            replay: None,
+            stale: None,
         }
     }
 }

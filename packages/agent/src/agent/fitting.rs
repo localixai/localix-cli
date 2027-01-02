@@ -6,7 +6,9 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use contracts::chat::{Calling, Ending, Message, Request, Spend, TaskId, Words};
+use contracts::chat::{
+    Calling, ChatError, Completion, Ending, Message, Request, Spend, TaskId, Words,
+};
 use contracts::tool::ToolSpec;
 
 use super::{Agent, Run};
@@ -114,7 +116,13 @@ impl Words for Unshown<'_> {
 impl Agent<'_> {
     /// Prepare the run's conversation for its next request, which offers `specs` as part of `task`:
     /// what went out of it stays out.
-    pub(super) fn fit(&self, fit: &mut Fit, run: &mut Run, specs: &[ToolSpec], task: TaskId) {
+    pub(super) fn fit(
+        &self,
+        fit: &mut Fit,
+        run: &mut Run,
+        specs: &[ToolSpec],
+        task: TaskId,
+    ) -> Option<bool> {
         let limits = self
             .strategy
             .limits(fit.window, self.price)
@@ -125,20 +133,98 @@ impl Agent<'_> {
             task,
             spent: Mutex::default(),
         };
+        let prev_upto = crate::conversation::snapshot_meta(&run.conversation).0;
         let report = (self.strategy).prepare(&mut run.conversation, limits, fit.ratio, &model);
         let spent = model.spent.into_inner();
         run.spend
             .absorb(&spent.unwrap_or_else(PoisonError::into_inner));
+        let mut compacted = None;
         if !report.is_empty() {
             self.observer.fitted(&report);
+            let (places, next_place) = run.conversation.places();
+            let (new_upto, note_index) = crate::conversation::snapshot_meta(&run.conversation);
+            // Pass `Some(upto)` ONLY when this call actually created a new compaction summary;
+            // pure elision/lightening passes `None` so replay replaces in place (P1-06).
+            let upto = new_upto.filter(|&u| Some(u) != prev_upto);
+            let saved = self.observer.compacted(
+                run.conversation.messages(),
+                &places,
+                next_place,
+                upto,
+                note_index,
+            );
+            compacted = Some(saved);
         }
         fit.estimate = run.conversation.tokens();
+        compacted
+    }
+
+    /// Run context fitting and update the durable persistence cursor (`synced`) accordingly.
+    /// On snapshot failure, advance `synced` so `sync_new()` does not append rewritten messages on
+    /// top of the old WAL, while resetting `persisted` to `0` so task commit triggers recovery.
+    pub(super) fn fit_and_sync(
+        &self,
+        fit: &mut Fit,
+        run: &mut Run,
+        specs: &[ToolSpec],
+        task: TaskId,
+        synced: &mut usize,
+    ) {
+        match self.fit(fit, run, specs, task) {
+            Some(true) => {
+                *synced = run.conversation.messages().len();
+                run.conversation.set_persisted(*synced);
+            }
+            Some(false) => {
+                *synced = run.conversation.messages().len();
+                run.conversation.set_persisted(0);
+            }
+            None => self.sync_new(&mut run.conversation, synced),
+        }
+    }
+
+    /// Ask the model for one completion, retrying on `TooLong` or refused pictures; `None` means
+    /// either retry this turn (when `run.status` is still `Exhausted`) or end the run.
+    pub(super) fn next_completion(
+        &self,
+        fit: &mut Fit,
+        run: &mut Run,
+        specs: &[ToolSpec],
+        task: TaskId,
+        synced: &mut usize,
+    ) -> Option<Completion> {
+        let request = Request {
+            conversation: run.conversation.messages(),
+            tools: specs,
+            calling: Calling::Any,
+            deadline: None,
+            task,
+            words: self.observer.words(),
+        };
+        let answered = self.chat.complete(request);
+        if matches!(answered, Err(ChatError::TooLong(_))) && fit.refused() {
+            return None;
+        }
+        if matches!(answered, Err(ChatError::Refused(_)))
+            && let Some(saved) = self.blinded(&mut run.conversation)
+        {
+            *synced = run.conversation.messages().len();
+            run.conversation
+                .set_persisted(if saved { *synced } else { 0 });
+            return None;
+        }
+        let completion = self.kept(answered, run);
+        self.sync_new(&mut run.conversation, synced);
+        if let Some(completion) = &completion {
+            fit.answered(completion.usage.input_tokens, &mut run.conversation);
+        }
+        completion
     }
 
     /// Let go of what the calls of `conversation` showed, their host refusing it: whether there was
     /// any, and the request is worth making again. The last call's stays at first, as a host may take
     /// no more than a few at once.
-    pub(super) fn blinded(&self, conversation: &mut Conversation) -> bool {
+    pub(super) fn blinded(&self, conversation: &mut Conversation) -> Option<bool> {
         let went = match conversation.lighten(0, 0) {
             0 => conversation.blind(),
             older => older,
@@ -147,8 +233,18 @@ impl Agent<'_> {
             let mut report = Report::default();
             report.add("pictures its host refused", went);
             self.observer.fitted(&report);
+            let (places, next_place) = conversation.places();
+            let (_, note_index) = crate::conversation::snapshot_meta(conversation);
+            let saved = self.observer.compacted(
+                conversation.messages(),
+                &places,
+                next_place,
+                None,
+                note_index,
+            );
+            return Some(saved);
         }
-        went > 0
+        None
     }
 }
 

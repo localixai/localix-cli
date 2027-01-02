@@ -37,6 +37,7 @@ fn session(steps: Vec<Step>) -> Session {
             answer: String::new(),
             status: "done".into(),
             at: 0,
+            workspace: String::new(),
             steps,
         }],
         ..Session::default()

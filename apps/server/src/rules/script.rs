@@ -151,7 +151,14 @@ impl Reader<'_> {
                 (Some(open), c) if c == open => quote = None,
                 (None, '\'' | '"') => quote = Some(c),
                 (None, c) if blank(c) || OPERATORS.contains(c) => break,
-                (None, '\\') => {}
+                (None, '\\') => {
+                    self.keep(1);
+                    if let Some(&escaped) = self.chars.get(self.at) {
+                        end.push(escaped);
+                        self.keep(1);
+                    }
+                    continue;
+                }
                 _ => end.push(c),
             }
             self.keep(1);
@@ -166,10 +173,11 @@ impl Reader<'_> {
                 let rest = self.chars.get(self.at..).unwrap_or_default();
                 let length = rest.iter().position(|c| *c == '\n').unwrap_or(rest.len());
                 let line: String = rest.iter().take(length).collect();
+                let trimmed = line.trim_end_matches('\r');
                 self.at += length + 1;
-                match line.trim_start_matches(|c| tabs && c == '\t') == end {
+                match trimmed.trim_start_matches(|c| tabs && c == '\t') == end {
                     true => break,
-                    false => self.script.documents.push(line),
+                    false => self.script.documents.push(trimmed.to_string()),
                 }
             }
         }

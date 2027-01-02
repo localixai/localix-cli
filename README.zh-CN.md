@@ -87,7 +87,8 @@ llx 让模型循环使用五个工具：`bash`、`apply_patch`、`ask`、`agents
 - 长对话不会因为窗口用完而中断：对话接近上限时，llx 先移走最不需要的内容，并保存在模型可以搜索的文件里，不额外调用模型；也可以让模型自己写摘要。用 `/autocompact` 选择。详见[长对话](docs/usage.md#a-long-conversation)。
 - 在你自己电脑上运行的模型只收到约四分之一的提示词，界面会显示它读和写的速度。详见 [lean 模式](docs/usage.md#the-lean-way)。
 - 模型能直接看到工具返回的图片和 PDF：MCP 服务器的截图、项目里的图表。每张图片按模型看得清的尺寸给出，整页长截图分成几段，很多图片拼在一张编号的图上。详见[图片与 PDF](docs/tools.md#pictures-and-pdfs)。
-- 命令默认在操作系统沙箱中运行，不能联网。macOS 上只能写入项目目录（不包括 `.git`）；Linux 上命令只读，文件修改通过补丁完成；Windows 没有可用的沙箱，每条命令都会先询问。详见[模式与信任](docs/modes.md)。
+- 命令默认在操作系统沙箱中运行，不能联网。macOS（Seatbelt）上只能写入项目目录（不包括 `.git` 和凭证）；Linux（Landlock + seccomp）上命令只读，文件修改通过补丁完成；Windows 没有可用的沙箱，每条命令都会先询问。当前模型提供商密钥与 OpenRouter 密钥会从子命令环境中移除，内置提供商密钥会从钩子环境中移除，MCP 程序在干净环境中运行。详见[模式与信任](docs/modes.md)与[安全说明](SECURITY.md)。
+- 会话日志采用追加式持久化写入与跨进程锁：即使终端突然关闭或进程被强杀，已完成的步骤与对话仍会保留，可随时用 `llx resume` 恢复、`llx resume --follow` 只读跟踪，或用 `llx fork` 分叉继续。
 - 最多八个智能体同时工作，它们是同一进程中的线程，每个约增加 1 MB 内存（[测量方法](benchmark/weight/README.md#each-more-agent)）。
 - 在 CI 中，同一个二进制文件可以评审 PR 和 MR、按 JSON Schema 输出结果，并用退出码告诉流水线下一步怎么走。模型密钥会从它运行的每条命令的环境变量中移除。详见 [CI 指南](docs/ci.md)。
 - 在 Zed、VS Code 等支持 ACP 的编辑器中，把智能体命令设为 `llx acp` 即可。详见[编辑器设置](docs/editors.md)。

@@ -140,6 +140,7 @@ impl Composer {
             || path.display().to_string(),
             |n| n.to_string_lossy().to_string(),
         );
+        let name = crate::printable::printable(&name);
         let mut mark = format!("[{kind}: {name}]");
         let mut n = 2;
         while self.attached.iter().any(|(taken, _)| *taken == mark) {
@@ -182,11 +183,11 @@ fn thousands(n: usize) -> String {
     out
 }
 
-/// Pasted text, or what an editor saved, as it is sent: one kind of line ending, its tabs kept (`render.rs` draws each as a
-/// space), no other control characters.
+/// Pasted text, or what an editor saved, as it is sent: one kind of line ending, its tabs kept
+/// (`render.rs` draws each as a space), no other control or reordering characters.
 pub(crate) fn cleaned(text: &str) -> String {
     (text.replace("\r\n", "\n").replace('\r', "\n").chars())
-        .filter(|c| *c == '\n' || *c == '\t' || !c.is_control())
+        .filter(|c| *c == '\n' || *c == '\t' || !crate::printable::redraws(*c))
         .collect()
 }
 

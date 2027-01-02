@@ -132,18 +132,19 @@ impl Feed {
             if self.over(self.line.len() + line.len()) {
                 return;
             }
-            self.line.extend_from_slice(line);
             self.after_cr = after.first() == Some(&b'\r');
             rest = after.get(1..).unwrap_or_default();
-            let line = std::mem::take(&mut self.line);
-            // A line ends at a CR or LF byte, which no character holds a part of: it is whole.
-            let line = String::from_utf8_lossy(&line);
-            let first = !std::mem::replace(&mut self.begun, true);
-            let line = line
-                .strip_prefix('\u{feff}')
-                .filter(|_| first)
-                .unwrap_or(&line);
-            self.line_read(line, &mut each);
+            if self.line.is_empty() {
+                self.dispatch_line(line, &mut each);
+            } else {
+                let mut buffered = std::mem::take(&mut self.line);
+                buffered.extend_from_slice(line);
+                self.dispatch_line(&buffered, &mut each);
+                if buffered.capacity() <= 64 * 1024 {
+                    buffered.clear();
+                    self.line = buffered;
+                }
+            }
             if self.overflowed {
                 return;
             }
@@ -151,6 +152,19 @@ impl Feed {
         if !self.over(self.line.len() + rest.len()) {
             self.line.extend_from_slice(rest);
         }
+    }
+
+    /// Decodes one complete line (stripping any opening UTF-8 BOM on the very first line) and
+    /// hands it to [`Self::line_read`].
+    fn dispatch_line(&mut self, raw: &[u8], each: &mut impl FnMut(&str)) {
+        // A line ends at a CR or LF byte, which no character holds a part of: it is whole.
+        let line = String::from_utf8_lossy(raw);
+        let first = !std::mem::replace(&mut self.begun, true);
+        let line = line
+            .strip_prefix('\u{feff}')
+            .filter(|_| first)
+            .unwrap_or(&line);
+        self.line_read(line, each);
     }
 
     /// One whole line of the stream: a blank one ends the event begun.

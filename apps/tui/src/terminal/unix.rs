@@ -10,7 +10,8 @@ pub(super) const EDITOR: &str = "vi";
 
 /// Bracketed paste on, and keys reported so Shift+Enter differs from Enter where the terminal can.
 pub(crate) const ENTER: &str = "\x1b[?2004h\x1b[>1u";
-pub(super) const LEAVE: &str = "\x1b[<1u\x1b[?2004l\x1b[?25h";
+/// End any synchronized update, reset attributes, pop keyboard reporting, turn paste off, show cursor.
+pub(super) const LEAVE: &str = "\x1b[?2026l\x1b[0m\x1b[<1u\x1b[?2004l\x1b[?25h";
 
 /// A writer to `fd` that keeps nothing back.
 pub(super) fn unbuffered(fd: impl std::os::fd::AsFd) -> io::Result<std::fs::File> {
@@ -38,26 +39,9 @@ static SAVED: std::sync::OnceLock<libc::termios> = std::sync::OnceLock::new();
 /// be async-signal-safe.
 static QUIT: std::sync::OnceLock<fn() -> !> = std::sync::OnceLock::new();
 
-/// SIGTERM and SIGHUP end the process with `quit` once the terminal is given back: its modes as
-/// they were, the cursor shown, nothing more reported (until a session runs: then
-/// `interrupt::install` replaces them with stopping the task, and its quit gives the terminal
-/// back through the binary). Called before the terminal is made raw, whose modes it keeps.
-pub(crate) fn on_signals(quit: fn() -> !) {
-    extern "C" fn given_back(_: libc::c_int) {
-        if let Some(modes) = SAVED.get() {
-            // SAFETY: tcsetattr is async-signal-safe and only reads `modes`, which is static.
-            unsafe { libc::tcsetattr(0, libc::TCSANOW, modes) };
-        }
-        // SAFETY: write is async-signal-safe, and LEAVE is static.
-        unsafe { libc::write(1, LEAVE.as_ptr().cast(), LEAVE.len()) };
-        if let Some(quit) = QUIT.get() {
-            quit();
-        }
-        // SAFETY: _exit is async-signal-safe. Not reached: `quit` is set before the handler is.
-        unsafe { libc::_exit(1) };
-    }
-    let _ = QUIT.set(quit);
-    // SAFETY: isatty only looks at the descriptor.
+/// Record the terminal's original cooked modes once before entering raw mode.
+pub(super) fn save_modes() {
+    // SAFETY: isatty only inspects descriptor 0.
     if unsafe { libc::isatty(0) } == 1 {
         // SAFETY: a termios is integers and arrays of them: all zero is one, for tcgetattr to fill.
         let mut modes: libc::termios = unsafe { std::mem::zeroed() };
@@ -66,6 +50,35 @@ pub(crate) fn on_signals(quit: fn() -> !) {
             let _ = SAVED.set(modes);
         }
     }
+}
+
+/// Put the terminal back without touching any Rust mutex (async-signal-safe and deadlock-free).
+pub(super) fn restore_raw() {
+    if let Some(modes) = SAVED.get() {
+        // SAFETY: tcsetattr is async-signal-safe and only reads `modes`, which is static.
+        unsafe { libc::tcsetattr(0, libc::TCSANOW, modes) };
+    } else {
+        let _ = crossterm::terminal::disable_raw_mode();
+    }
+    // SAFETY: write is async-signal-safe and LEAVE is static.
+    unsafe { libc::write(1, LEAVE.as_ptr().cast(), LEAVE.len()) };
+}
+
+/// SIGTERM and SIGHUP end the process with `quit` once the terminal is given back: its modes as
+/// they were, the cursor shown, nothing more reported (until a session runs: then
+/// `interrupt::install` replaces them with stopping the task, and its quit gives the terminal
+/// back through the binary). Called before the terminal is made raw, whose modes it keeps.
+pub(crate) fn on_signals(quit: fn() -> !) {
+    extern "C" fn given_back(_: libc::c_int) {
+        super::restore();
+        if let Some(quit) = QUIT.get() {
+            quit();
+        }
+        // SAFETY: _exit is async-signal-safe. Not reached: `quit` is set before the handler is.
+        unsafe { libc::_exit(1) };
+    }
+    let _ = QUIT.set(quit);
+    save_modes();
     // SAFETY: a sigaction is integers, a mask and a handler's address: all zero is one, with no
     // handler, until it is set below.
     let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
@@ -103,6 +116,10 @@ pub(super) fn stop() {
 /// The person's editor `command`, as their shell reads it, on the file at `path`.
 pub(super) fn editor(command: &str, path: &std::path::Path) -> std::process::Command {
     let mut editor = std::process::Command::new("sh");
-    editor.arg("-c").arg(format!("{command} \"$0\"")).arg(path);
+    editor
+        .arg("-c")
+        .arg(format!("{command} \"$1\""))
+        .arg("llx-editor")
+        .arg(path);
     editor
 }

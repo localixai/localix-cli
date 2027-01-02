@@ -3,8 +3,6 @@
 use std::path::Path;
 use std::time::Instant;
 
-use agent::conversation::Conversation;
-use contracts::history::Turn;
 use contracts::tool::Image;
 use serde_json::Value;
 
@@ -92,11 +90,9 @@ impl Rig<'_> {
         }
         self.agent.tools = self.offer.now(self.agent.rules);
         self.jobs.queue().begin();
-        let at = self.conversation.as_ref().map_or(0, Conversation::place);
-        self.checkpoints.push(crate::checkpoints::Task {
-            goal: goal.to_string(),
-            at,
-        });
+        let (task_id, begin_failed, mark) = self.open_wal(goal);
+        let _journal =
+            (!begin_failed).then(|| self.output.attach_journal(task_id, self.meta.writer()));
         // The model may have changed since the last task: its window decides when to compact.
         let model = self.choice.selection.model();
         (self.agent.window, self.agent.price) = (model.context, model.price);
@@ -110,6 +106,7 @@ impl Rig<'_> {
         self.agents.settle();
         self.jobs.end();
         self.jobs.queue().end();
+        drop(_journal);
         run.spend.absorb(&self.agents.take_spent());
         self.spent.absorb(&run.spend);
         self.context_left(run.used);
@@ -117,7 +114,7 @@ impl Rig<'_> {
         self.interrupt.end();
         self.conversation = Some(run.conversation);
         let ended = Ended::of(&run.status, run.data.as_ref(), halt, limits);
-        self.record(goal, &run.answer, ended.status);
+        self.record(task_id, begin_failed, mark, goal, &run.answer, ended.status);
         // `-o` first, so `exit_code` in the report is the code the process ends with.
         let (code, error) = match self.write_last(&run.answer, run.data.as_ref()) {
             Ok(()) => (ended.code, ended.error),
@@ -213,21 +210,6 @@ impl Rig<'_> {
             ui.send(protocol::Event::Context(
                 u8::try_from(left).unwrap_or(u8::MAX),
             ));
-        }
-    }
-
-    /// Add the task to the session, and save it.
-    fn record(&mut self, goal: &str, answer: &str, status: &str) {
-        let turn = Turn {
-            goal: goal.to_string(),
-            answer: answer.to_string(),
-            status: status.to_string(),
-            at: crate::clock::now(),
-            steps: self.output.take_steps(),
-        };
-        if let Err(error) = self.meta.turn(&mut self.session, turn) {
-            self.output
-                .note(&format!("llx: the session was not saved: {error}\n"));
         }
     }
 }

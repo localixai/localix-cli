@@ -113,8 +113,13 @@ pub(crate) fn code_of(error: &Value) -> u16 {
         .as_u64()
         .and_then(|code| u16::try_from(code).ok());
     own.unwrap_or_else(|| match error["type"].as_str() {
-        Some("overloaded_error") => 529,
+        Some("invalid_request_error") => 400,
+        Some("authentication_error") => 401,
+        Some("permission_error") => 403,
+        Some("not_found_error") => 404,
+        Some("request_too_large") => 413,
         Some("rate_limit_error") => 429,
+        Some("overloaded_error") => 529,
         _ => 502,
     })
 }

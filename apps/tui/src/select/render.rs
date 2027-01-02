@@ -75,7 +75,8 @@ impl Select {
         room: usize,
     ) -> (Vec<Line<'static>>, Option<(usize, usize)>) {
         let (mut rows, mut cursor) = self.render(width);
-        let spilled = self.spilled(width, room);
+        let title = titled(&self.title, width).len();
+        let spilled = spilled_range(title, rows.len(), room);
         if !spilled.is_empty() {
             let count = spilled.len();
             let s = if count == 1 { "" } else { "s" };
@@ -90,23 +91,13 @@ impl Select {
 
     /// The title whole, to be printed above the question; `None` when `room` rows hold it all.
     pub(crate) fn whole(&self, width: usize, room: usize) -> Option<Block> {
-        if self.spilled(width, room).is_empty() {
+        let title = titled(&self.title, width).len();
+        let total = self.render(width).0.len();
+        if spilled_range(title, total, room).is_empty() {
             return None;
         }
         let title = self.title.clone();
         Some(Block::drawn(width, move |width| titled(&title, width)))
-    }
-
-    /// The title's rows `room` rows have no place for: never its first, the question itself.
-    fn spilled(&self, width: usize, room: usize) -> Range<usize> {
-        let title = titled(&self.title, width).len();
-        let over = self.render(width).0.len().saturating_sub(room);
-        let kept = match over {
-            0 => title,
-            // The row that says so takes the place of one more.
-            over => title.saturating_sub(over + 1).max(1).min(title),
-        };
-        kept..title
     }
 
     /// Option `at` drawn: its mark, number or check, label, detail and value, in `columns`. Where
@@ -252,6 +243,17 @@ impl Select {
         };
         format!("  {}", keys.join(" · "))
     }
+}
+
+/// The title's rows `room` rows have no place for: never its first, the question itself.
+fn spilled_range(title: usize, total: usize, room: usize) -> Range<usize> {
+    let over = total.saturating_sub(room);
+    let kept = match over {
+        0 => title,
+        // The row that says so takes the place of one more.
+        over => title.saturating_sub(over + 1).max(1).min(title),
+    };
+    kept..title
 }
 
 /// `text` made printable, in `style`, what it writes between backticks as code; a backtick with no

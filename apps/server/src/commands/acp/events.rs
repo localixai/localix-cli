@@ -166,13 +166,16 @@ impl Connection {
             self.peer.abandon(Some(&session));
             return Ok(());
         };
-        if !lane.close_ids.is_empty()
-            || lane
-                .active
-                .as_ref()
-                .is_some_and(super::session::Active::cancelled)
-        {
+        if !lane.close_ids.is_empty() {
             self.peer.abandon(Some(&session));
+            return Ok(());
+        }
+        if lane
+            .active
+            .as_ref()
+            .is_some_and(super::session::Active::cancelled)
+        {
+            self.peer.decline(id);
             return Ok(());
         }
         if matches!(asked, Asked::Question { .. }) && !client.form {
@@ -223,7 +226,7 @@ impl Connection {
         {
             self.resumed_progress(&pending.session)?;
             let reply = pending.answer(result);
-            let status = if matches!(reply, Reply::Approval(Approval::Yes)) {
+            let status = if matches!(reply, Reply::Approval(Approval::Yes | Approval::Always)) {
                 "completed"
             } else {
                 "failed"

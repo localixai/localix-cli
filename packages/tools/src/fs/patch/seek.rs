@@ -12,20 +12,40 @@ pub(super) fn seek(lines: &[&str], pattern: &[String], start: usize, eof: bool) 
     let first = if eof { last.max(start) } else { start };
     // Then anywhere; when that is where it began, the same passes are not run twice.
     let mut starts = std::iter::once(first).chain((first != start).then_some(start));
-    let same: [fn(&str, &str) -> bool; 4] = [
-        |a, b| a == b,
-        |a, b| a.trim_end() == b.trim_end(),
-        |a, b| a.trim() == b.trim(),
-        |a, b| plain(a).eq(plain(b)),
-    ];
+    let trimmed_end: Vec<&str> = pattern.iter().map(|line| line.trim_end()).collect();
+    let trimmed: Vec<&str> = pattern.iter().map(|line| line.trim()).collect();
+    let mut normalized: Option<Vec<String>> = None;
     starts.find_map(|from| {
-        same.iter().find_map(|same| {
-            (from..=last).find(|&at| {
-                lines
-                    .get(at..at + pattern.len())
-                    .is_some_and(|run| run.iter().zip(pattern).all(|(a, b)| same(a, b)))
-            })
-        })
+        if let Some(at) = find_run(lines, from, last, pattern, |a, b| a == b) {
+            return Some(at);
+        }
+        if let Some(at) = find_run(lines, from, last, &trimmed_end, |a, b| a.trim_end() == *b) {
+            return Some(at);
+        }
+        if let Some(at) = find_run(lines, from, last, &trimmed, |a, b| a.trim() == *b) {
+            return Some(at);
+        }
+        let plain_pat = normalized
+            .get_or_insert_with(|| pattern.iter().map(|line| plain(line).collect()).collect());
+        find_run(lines, from, last, plain_pat, |a, b| plain(a).eq(b.chars()))
+    })
+}
+
+/// Find the first index in `from..=last` where every line matches `pattern`, short-circuiting on
+/// the first line before inspecting the rest of the hunk.
+fn find_run<T>(
+    lines: &[&str],
+    from: usize,
+    last: usize,
+    pattern: &[T],
+    same: impl Fn(&str, &T) -> bool,
+) -> Option<usize> {
+    let first_pat = pattern.first()?;
+    (from..=last).find(|&at| {
+        lines.get(at).is_some_and(|line| same(line, first_pat))
+            && lines
+                .get(at + 1..at + pattern.len())
+                .is_some_and(|run| run.iter().zip(&pattern[1..]).all(|(a, b)| same(a, b)))
     })
 }
 

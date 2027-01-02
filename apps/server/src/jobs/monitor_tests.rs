@@ -22,7 +22,7 @@ fn wait_for(
         command,
         scope,
         workspace,
-        hidden,
+        hidden: &|| hidden.to_vec(),
         every,
         deadline: Instant::now() + Duration::from_secs(seconds),
     };
@@ -67,7 +67,7 @@ fn a_check_runs_again_until_it_exits_0_and_the_wait_ends_once_with_what_it_print
         command,
         scope: Scope::Open,
         workspace: &workspace,
-        hidden: &[],
+        hidden: &|| vec![],
         // Each check may take a second: a slow start on a loaded machine is not cut short.
         every: Duration::from_secs(1),
         deadline: Instant::now() + Duration::from_secs(10),
@@ -281,7 +281,7 @@ fn a_check_seen_ended_after_its_limit_is_told_with_all_it_printed() {
         command: "printf '1\\n2\\n3\\n'; : > printed",
         scope: Scope::Open,
         workspace: &workspace,
-        hidden: &[],
+        hidden: &|| vec![],
         every: Duration::from_millis(300),
         deadline: Instant::now() + Duration::from_secs(10),
     };
@@ -337,4 +337,33 @@ fn a_byte_that_is_not_utf_8_does_not_end_what_a_check_is_read_for() {
     let (waited, _) = quick(command, 10, &|| false);
     assert_eq!(printed(&waited), "caf\u{fffd} open\nready\nthe end");
     assert_eq!(waited.ended, Ended::Met);
+}
+
+#[test]
+fn a_monitor_refreshes_hidden_env_vars_before_every_spawn() {
+    let scratch = crate::testing::Scratch::new();
+    let workspace = Workspace::new(scratch.path()).unwrap().with_env(vec![
+        ("PATH".into(), std::env::var("PATH").unwrap_or_default()),
+        ("FIRST_KEY".into(), "secret-1".into()),
+        ("SECOND_KEY".into(), "secret-2".into()),
+    ]);
+    let hidden = Mutex::new(vec!["FIRST_KEY".to_string()]);
+    let watch = Watch {
+        command: "test -z \"$FIRST_KEY\" && test -z \"$SECOND_KEY\"",
+        scope: Scope::Open,
+        workspace: &workspace,
+        hidden: &|| hidden.lock().unwrap().clone(),
+        every: Duration::from_millis(150),
+        deadline: Instant::now() + Duration::from_secs(10),
+    };
+    let waited = wait(&watch, &|| false, &|count, _| {
+        if count == 1 {
+            hidden.lock().unwrap().push("SECOND_KEY".to_string());
+        }
+    });
+    assert_eq!(waited.ended, Ended::Met);
+    assert!(
+        waited.checks >= 2,
+        "first check saw SECOND_KEY, second check hid it after provider switch"
+    );
 }

@@ -32,10 +32,31 @@ pub(crate) struct Process {
     busy: AtomicUsize,
     /// Stopped while tasks ran: the next stop quits, until none runs.
     pending: AtomicBool,
+    /// SIGTERM or SIGHUP arrived: stop tasks and end the process instead of returning to a prompt.
+    terminating: AtomicBool,
 }
 
 /// The process's own: what its signal handler stops.
 pub(crate) static PROCESS: Process = Process::new();
+
+/// True while the terminal interface owns the screen: raw stderr notes from the signal handler
+/// would corrupt it.
+static QUIET: AtomicBool = AtomicBool::new(false);
+
+/// Suppress raw stderr signal notes while the terminal interface owns the screen.
+pub(crate) fn quiet(on: bool) {
+    QUIET.store(on, Ordering::Relaxed);
+}
+
+/// Whether raw stderr signal notes are suppressed.
+pub(crate) fn is_quiet() -> bool {
+    QUIET.load(Ordering::Relaxed)
+}
+
+/// Whether SIGTERM or SIGHUP asked the process to terminate after stopping active work.
+pub(crate) fn terminating() -> bool {
+    PROCESS.terminating.load(Ordering::SeqCst)
+}
 
 impl Process {
     const fn new() -> Self {
@@ -43,6 +64,7 @@ impl Process {
             generation: AtomicU64::new(0),
             busy: AtomicUsize::new(0),
             pending: AtomicBool::new(false),
+            terminating: AtomicBool::new(false),
         }
     }
 
@@ -54,6 +76,13 @@ impl Process {
         }
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.pending.swap(true, Ordering::SeqCst)
+    }
+
+    /// SIGTERM or SIGHUP: stop every task running and mark the process terminating so no lane
+    /// loops back to a prompt once its stopped task finishes saving.
+    pub(crate) fn terminate(&self) -> bool {
+        self.terminating.store(true, Ordering::SeqCst);
+        self.stop()
     }
 
     /// Whether the tasks running were stopped.

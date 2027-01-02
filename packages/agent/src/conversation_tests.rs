@@ -255,3 +255,52 @@ fn what_the_last_call_showed_stays_however_heavy() {
     let (_, went, still) = looked(3, 5_000);
     assert_eq!((went, still), (2, vec![false, false, true]));
 }
+
+#[test]
+fn partial_parallel_batch_crash_restores_results_in_model_call_order() {
+    use contracts::chat::ToolCall;
+    // Assistant emitted [c1, c2]; only c2 finished and flushed before SIGKILL (P2-05).
+    let msgs = vec![
+        Message::System("sys".into()),
+        Message::User("run both".into()),
+        Message::Assistant {
+            text: None,
+            calls: vec![
+                ToolCall {
+                    id: "c1".into(),
+                    name: "echo".into(),
+                    arguments: serde_json::json!({}),
+                },
+                ToolCall {
+                    id: "c2".into(),
+                    name: "echo".into(),
+                    arguments: serde_json::json!({}),
+                },
+            ],
+            carried: vec![],
+        },
+        Message::ToolResult {
+            id: "c2".into(),
+            content: "second done".into(),
+            seen: vec![],
+            failed: false,
+        },
+    ];
+    let conv = restore_with_prior(msgs, &[0, 1, 2, 3], 4, None, &[], "interrupted");
+    let ids: Vec<(&str, &str)> = conv
+        .messages()
+        .iter()
+        .filter_map(|m| match m {
+            Message::ToolResult { id, content, .. } => Some((id.as_str(), content.as_str())),
+            Message::System(_)
+            | Message::User(_)
+            | Message::Assistant { .. }
+            | Message::Image { .. } => None,
+        })
+        .collect();
+    assert_eq!(
+        ids,
+        [("c1", "interrupted"), ("c2", "second done")],
+        "synthetic missing tool result must be sorted into exact model call order (C4)"
+    );
+}

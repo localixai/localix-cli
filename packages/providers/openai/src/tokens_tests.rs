@@ -64,3 +64,54 @@ fn a_refresh_takes_the_account_its_own_tokens_name_and_no_id_token_is_kept() {
     let next = Tokens::from_reply(&moved, Some(&first), 3_000).unwrap();
     assert_eq!(next.account, "acct-2");
 }
+
+#[test]
+fn refresh_lock_fails_on_expired_deadline_instead_of_racing_unlocked() {
+    let dir = std::env::temp_dir().join(format!("llx-openai-lock-{}", std::process::id()));
+    let path = dir.join("openai.lock");
+    let holder = acquire_lock_file(&path, None).unwrap();
+    let deadline = Instant::now() + Duration::from_millis(60);
+    let err = acquire_lock_file(&path, Some(deadline)).unwrap_err();
+    assert!(err.contains("timed out"), "{err}");
+    drop(holder);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn two_lanes_waiting_on_process_refresh_lock_respect_independent_deadlines() {
+    // Astra P2-08: one lane with a tight deadline must time out promptly while another lane with a
+    // generous deadline acquires the slot as soon as the holder drops.
+    let holder = acquire_process_lock(None).unwrap();
+    let short_deadline = Instant::now() + Duration::from_millis(40);
+    let long_deadline = Instant::now() + Duration::from_secs(2);
+    let (short_res, long_res) = std::thread::scope(|scope| {
+        let t_short = std::thread::Builder::new()
+            .name("openai-lock-short".into())
+            .spawn_scoped(scope, move || {
+                let started = Instant::now();
+                let res = acquire_process_lock(Some(short_deadline));
+                (res.is_err(), started.elapsed())
+            })
+            .unwrap();
+        let t_long = std::thread::Builder::new()
+            .name("openai-lock-long".into())
+            .spawn_scoped(scope, move || {
+                acquire_process_lock(Some(long_deadline)).is_ok()
+            })
+            .unwrap();
+        let short = t_short.join().unwrap();
+        drop(holder);
+        let long = t_long.join().unwrap();
+        (short, long)
+    });
+    assert!(short_res.0, "tight deadline lane must time out");
+    assert!(
+        short_res.1 < Duration::from_millis(500),
+        "tight deadline lane waited too long: {:?}",
+        short_res.1
+    );
+    assert!(
+        long_res,
+        "generous deadline lane must acquire after release"
+    );
+}

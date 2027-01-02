@@ -3,15 +3,34 @@
 // and comes back as one; nothing here reaches anything else. It is in a world of its own, so nothing a
 // program does to the `JSON` or the `Promise` of the programs' `world` changes how llx is spoken to.
 (world) => {
+  // Capture own-realm intrinsics upfront and sever Function.prototype.constructor in this realm so
+  // user code in `world` cannot escape via `print.constructor("return globalThis")()`.
+  const stringify = JSON.stringify;
+  const parse = JSON.parse;
+  const defineProp = Object.defineProperty;
+  const getOwnDesc = Object.getOwnPropertyDescriptor;
+  const getOwnNames = Object.getOwnPropertyNames;
+  const getProto = Object.getPrototypeOf;
+  const objKeys = Object.keys;
+  const objFromEntries = Object.fromEntries;
+  const objAssign = Object.assign;
+  const toTag = Function.prototype.call.bind(Object.prototype.toString);
+  const promiseThen = Function.prototype.call.bind(Promise.prototype.then);
+  const WorldAsync = world.eval("(async () => {}).constructor");
+  for (const fn of [() => {}, async () => {}, function* () {}, async function* () {}]) {
+    const proto = getProto(fn);
+    if (proto) defineProp(proto, "constructor", { value: null, writable: false, configurable: false });
+  }
+
   const said = [], waiting = new Map(), unheard = new Map();
   // The words of a program that are never a variable of its own.
   const literal = ["true", "false", "null", "this", "debugger"];
-  const own = [...literal, ...Object.getOwnPropertyNames(world)];
+  const own = [...literal, ...getOwnNames(world)];
   let calls = 0, over = false, lasts = true, failure = null, variables = null, words = [];
   // The names of the variables left so far.
   const left = new Set();
 
-  const is = (kind, value) => Object.prototype.toString.call(value) === `[object ${kind}]`;
+  const is = (kind, value) => toTag(value) === `[object ${kind}]`;
   // A call printed before it is answered would read as an empty object.
   const unwaited = "[a promise: `await` it for what it gives]";
   // What JSON has no word for, as a program would have it read: half a character, a map, an error.
@@ -19,13 +38,13 @@
   const plain = (_, value) =>
     typeof value === "string" ? value.toWellFormed()
     : wordy(value) ? String(value)
-    : is("Map", value) ? Object.fromEntries(value)
+    : is("Map", value) ? objFromEntries(value)
     : is("Set", value) ? [...value]
     : is("Promise", value) ? unwaited
     : value;
   const text = (value) => typeof value === "string" ? value
-    : wordy(value) ? String(value) : JSON.stringify(value, plain) ?? String(value);
-  const say = (frame) => said.push(JSON.stringify(frame, plain));
+    : wordy(value) ? String(value) : stringify(value, plain) ?? String(value);
+  const say = (frame) => said.push(stringify(frame, plain));
 
   // Its failure is made as it is asked, where the program's own line is still known; `read` makes of
   // what comes back what the program gets, or throws what is wrong with it. A program that failed asks
@@ -52,7 +71,7 @@
   };
 
   const print = (...values) => { say({ print: values.map(text).join(" ") }); };
-  const named = (name, value) => Object.assign(value, { toString: () => name });
+  const named = (name, value) => objAssign(value, { toString: () => name });
   // What a link leads to only the server that gave it can say, so the link itself is asked. One thing
   // is there most often: its text, or its bytes in base64.
   const inside = ({ contents: [one, ...more] }) => more.length ? [one, ...more] : one?.text ?? one?.blob;
@@ -78,16 +97,14 @@
     types: (of = "") => ask("types", String(of)),
   };
 
-  const put = (name, value) => Object.defineProperty(world, name,
+  const put = (name, value) => defineProp(world, name,
     { value, writable: true, configurable: true, enumerable: true });
-  const hide = (at, name, value) => Object.defineProperty(at, name, { value });
+  const hide = (at, name, value) => defineProp(at, name, { value });
   // The engine's word that a promise was rejected with nobody waiting for it, or that someone came to
   // wait after all.
   for (const at of [globalThis, world]) hide(at, "__unheard", (promise, reason, heard) => {
     heard ? unheard.delete(promise) : unheard.set(promise, reason);
   });
-  // A program's own way to its variables: `get` and `set` of a name.
-  hide(world, "__within", (get, set) => { variables = { get, set }; });
 
   // The program's variables left to the next: each of its words that names one in there, as nothing
   // lists them, becomes a name of the world's that reads and sets it where it is, so a function that
@@ -95,16 +112,16 @@
   const leave = () => words.filter((word) => {
     if (variables === null) return false;
     const { get, set } = variables;
-    const before = Object.getOwnPropertyDescriptor(world, word);
+    const before = getOwnDesc(world, word);
     delete world[word];
     try {
       get(word);
     } catch {
       // No variable of its own, or one it never came to: whose the name was, it stays.
-      if (before) Object.defineProperty(world, word, before);
+      if (before) defineProp(world, word, before);
       return false;
     }
-    Object.defineProperty(world, word, {
+    defineProp(world, word, {
       get: () => get(word),
       // One that cannot be set leaves its name to the new value.
       set: (value) => { try { set(word, value); } catch { put(word, value); } },
@@ -118,19 +135,37 @@
     // What runs of the program `line` brings, its world made ready; nothing for an answer that came
     // when its program was over.
     begin: (line) => {
-      const { servers, program } = JSON.parse(line);
+      const { servers, program } = parse(line);
       if (program === undefined) return null;
       [over, failure, variables] = [false, null, null];
       unheard.clear();
       for (const name in given) put(name, given[name]);
       for (const name of servers) put(name, server(name));
-      const around = new Set([...own, ...Object.keys(given), ...servers]);
+      // Validate program syntax as a standalone async function body so `})()` cannot break out of
+      // the IIFE wrapper.
+      try {
+        new WorldAsync(program);
+      } catch (error) {
+        const stack = String(error?.stack ?? "");
+        const hit = stack.match(/:(\d+)/);
+        const line = hit ? Math.max(1, Number(hit[1]) - 2) : 1;
+        return `throw ${stringify(`${String(error)}\n    at program:${line}`)}`;
+      }
+      // Install a one-shot `__within` hook that deletes itself immediately before user code runs.
+      defineProp(world, "__within", {
+        value: (get, set) => {
+          delete world.__within;
+          if (variables === null) variables = { get, set };
+        },
+        configurable: true,
+      });
+      const around = new Set([...own, ...objKeys(given), ...servers]);
       words = [...new Set(program.match(/[\p{L}$_][\p{L}\p{N}$_]*/gu))].filter((word) => !around.has(word));
       return "(async () => { __within((__name) => eval(__name), "
         + `(__name, __value) => eval(__name + " = __value"));\n${program}\n})()`;
     },
     // The program runs: `running` is its promise.
-    watch: (running) => Promise.prototype.then.call(
+    watch: (running) => promiseThen(
       running,
       () => { over = true; },
       // Said first in words that need no memory, as it may have failed for want of it.
@@ -142,14 +177,14 @@
       waiting.clear();
     },
     answer: (line) => {
-      const { id, gave, failed } = JSON.parse(line);
+      const { id, gave, failed } = parse(line);
       const { give, fail, read, failure } = waiting.get(id);
       waiting.delete(id);
       try {
         if (failed !== undefined) throw { message: failed };
         give(read(gave));
       } catch (why) {
-        fail(Object.assign(failure, why));
+        fail(objAssign(failure, why));
       }
     },
     // Whether nothing more can come: it ended with every call it made answered, or waits for what no

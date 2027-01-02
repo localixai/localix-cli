@@ -332,7 +332,12 @@ impl Window {
         self.spill = Spill::open(&root);
         if let Some(spill) = &mut self.spill {
             for entry in self.head.iter().chain(&self.tail) {
-                for _ in 0..=entry.repeats {
+                let total = entry.repeats + 1;
+                for index in 0..total {
+                    if !spill.is_taking() {
+                        spill.skip_lines(total - index);
+                        break;
+                    }
                     spill.write(&entry.text, Ends::Line);
                 }
             }

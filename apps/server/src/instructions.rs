@@ -192,6 +192,8 @@ enum Read {
 }
 
 fn readable(path: &Path, whose: Whose) -> Read {
+    use std::io::Read as _;
+    const MAX_READ: u64 = 256 * 1024;
     let Ok(place) = dunce::canonicalize(path) else {
         return Read::Missing;
     };
@@ -201,7 +203,28 @@ fn readable(path: &Path, whose: Whose) -> Read {
     if whose.keeps(&place) {
         return Read::Kept;
     }
-    std::fs::read_to_string(place).map_or(Read::Missing, Read::Text)
+    let Ok(file) = std::fs::File::open(place) else {
+        return Read::Missing;
+    };
+    let mut bytes = Vec::new();
+    match file.take(MAX_READ).read_to_end(&mut bytes) {
+        Ok(_) => match String::from_utf8(bytes) {
+            Ok(text) => Read::Text(text),
+            Err(error)
+                if u64::try_from(error.as_bytes().len()).ok() == Some(MAX_READ)
+                    && error.utf8_error().error_len().is_none() =>
+            {
+                // The 256 KiB read cap landed inside a multi-byte UTF-8 character: keep the valid
+                // prefix rather than discarding the file.
+                let valid = error.utf8_error().valid_up_to();
+                let mut bytes = error.into_bytes();
+                bytes.truncate(valid);
+                String::from_utf8(bytes).map_or(Read::Missing, Read::Text)
+            }
+            Err(_) => Read::Missing,
+        },
+        Err(_) => Read::Missing,
+    }
 }
 
 /// `text` with each line that is only `@path` replaced by that file (relative to `dir`, or
@@ -262,13 +285,11 @@ fn same(path: &Path) -> PathBuf {
     dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// A file's instructions as the agent reads them.
+/// A file's instructions as the agent reads them, with closing tags neutralized (C5).
 pub(crate) fn block(tag: &str, found: &Found) -> String {
-    format!(
-        "<{tag} path=\"{}\">\n{}\n</{tag}>",
-        tools::workspace::written(&found.path),
-        found.text
-    )
+    let path = crate::printable::escape_attr(&tools::workspace::written(&found.path));
+    let body = crate::printable::escape_close(&found.text, tag);
+    format!("<{tag} path=\"{path}\">\n{body}\n</{tag}>")
 }
 
 #[cfg(test)]

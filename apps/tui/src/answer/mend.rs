@@ -9,17 +9,18 @@ use std::borrow::Cow;
 /// What a line may open that its end decides: a fence, a form's marker, a formula, a table's row.
 const OPENINGS: [&str; 6] = ["```", "~~~", "> [!", "$$", "|", "<"];
 
-/// `text`, mended at its end for drawing while it grows.
-pub(super) fn mended(text: &str) -> Cow<'_, str> {
+/// `text` mended at its end and any held opening line, scanning fences once instead of three times.
+pub(super) fn mend_and_held(text: &str) -> (Cow<'_, str>, Option<&str>) {
     let (body, last) = text.rsplit_once('\n').unwrap_or(("", text));
-    if in_fence(body) {
-        return Cow::Borrowed(text);
+    let fenced = in_fence(body);
+    if fenced {
+        return (Cow::Borrowed(text), None);
     }
-    let mut kept = text;
-    // A line not ended yet whose shape its end decides waits.
     let opening = last.trim_start();
     let markers = |c: char| "-*_=#>`~:+|.0123456789 ".contains(c);
     let unsure = OPENINGS.iter().any(|open| opening.starts_with(open));
+    let held = unsure.then_some(opening);
+    let mut kept = text;
     if !opening.is_empty() && (unsure || opening.chars().all(markers)) {
         kept = body;
     }
@@ -32,24 +33,25 @@ pub(super) fn mended(text: &str) -> Cow<'_, str> {
     }
     // Markers still being written wait: a closing one comes back as the closer.
     kept = kept.trim_end_matches(['*', '`', '~']);
-    let closers = match in_fence(kept) {
+    // Only rescan fences if `kept` truncated back past the last paragraph; otherwise `body` was
+    // already known to be outside a fence.
+    let tail_fenced = kept.len() < body.len() && in_fence(kept);
+    let closers = match tail_fenced {
         true => String::new(),
         false => closers(kept.get(start.min(kept.len())..).unwrap_or_default()),
     };
-    match (closers.is_empty(), kept.len() == text.len()) {
+    let mended = match (closers.is_empty(), kept.len() == text.len()) {
         (true, true) => Cow::Borrowed(text),
         (true, false) => Cow::Borrowed(kept),
         (false, _) => Cow::Owned(format!("{kept}{closers}")),
-    }
+    };
+    (mended, held)
 }
 
-/// The last line of `text` while it is held back as one whose shape its end decides: none inside
-/// a fence, where code is drawn as it comes.
-pub(super) fn held(text: &str) -> Option<&str> {
-    let (body, last) = text.rsplit_once('\n').unwrap_or(("", text));
-    let opening = last.trim_start();
-    let unsure = OPENINGS.iter().any(|open| opening.starts_with(open));
-    (!in_fence(body) && unsure).then_some(opening)
+/// `text`, mended at its end for drawing while it grows.
+#[cfg(test)]
+pub(super) fn mended(text: &str) -> Cow<'_, str> {
+    mend_and_held(text).0
 }
 
 /// Whether the text ends inside a fence: an odd number of lines open or close one.

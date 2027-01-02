@@ -136,6 +136,7 @@ fn copy_takes_the_last_answer_that_says_something() {
         answer: answer.into(),
         status: "done".into(),
         at: 0,
+        workspace: String::new(),
         steps: vec![],
     };
     // A failed or stopped task leaves no answer: the one before it is copied, never nothing.

@@ -92,19 +92,48 @@ impl Entry {
             .attrs
             .iter()
             .fold(String::new(), |mut attrs, (name, value)| {
-                let value = value.replace('"', "&quot;");
+                let mut clean = String::with_capacity(value.len());
+                for c in value.chars() {
+                    match c {
+                        '"' => clean.push_str("&quot;"),
+                        '<' => clean.push_str("&lt;"),
+                        '>' => clean.push_str("&gt;"),
+                        '\r' | '\n' => clean.push(' '),
+                        c => clean.push(c),
+                    }
+                }
                 // Writing to a String cannot fail.
-                let _ = write!(attrs, " {name}=\"{value}\"");
+                let _ = write!(attrs, " {name}=\"{clean}\"");
                 attrs
             });
-        let close = format!("</{}", self.tag);
-        let body = self.body.replace(&close, &format!("<\\/{}", self.tag));
+        let body = escape_close(&self.body, &self.tag);
         let tagged = format!("<{}{attrs}>\n{body}\n</{}>", self.tag, self.tag);
         match &self.preface {
             Some(preface) => format!("{preface}\n{tagged}"),
             None => tagged,
         }
     }
+}
+
+/// Neutralize case-insensitive `</tag` sequences so untrusted body text cannot close its tag.
+fn escape_close(text: &str, tag: &str) -> String {
+    let needle = format!("</{}", tag.to_ascii_lowercase());
+    let lower = text.to_ascii_lowercase();
+    if !lower.contains(&needle) {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut pos = 0;
+    while let Some(rel) = lower.get(pos..).and_then(|rest| rest.find(&needle)) {
+        let hit = pos + rel;
+        out.push_str(text.get(pos..hit).unwrap_or_default());
+        out.push_str("<\\/");
+        let end = hit + needle.len();
+        out.push_str(text.get(hit + 2..end).unwrap_or_default());
+        pos = end;
+    }
+    out.push_str(text.get(pos..).unwrap_or_default());
+    out
 }
 
 /// Called with an entry that opens a task of its own.

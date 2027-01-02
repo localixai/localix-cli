@@ -35,14 +35,55 @@ fn steps(rig: &mut Rig, terminal: &mut dyn Terminal) -> String {
         return "Nothing changed.\n".into();
     };
     let index = tasks.len() - 1 - picked;
+    let dropped = tasks.len() - index;
     // The task picked is taken out with those after it: they are forgotten.
     let Some(task) = rig.checkpoints.drain(index..).next() else {
         return "Nothing changed.\n".into();
     };
+    let active = rig
+        .session
+        .active_turns
+        .get_or_insert_with(|| (0..rig.session.turns.len()).collect());
+    if rig.session.turn_places.len() == rig.session.turns.len() {
+        // Preserve turns predating this conversation (`None`, e.g. legacy 0.18.0 or prior
+        // workspace) even when rewinding back to `task.at == 0` (P2-3).
+        active.retain(|&idx| {
+            rig.session
+                .turn_places
+                .get(idx)
+                .copied()
+                .flatten()
+                .is_none_or(|at| at < task.at)
+        });
+    } else {
+        active.truncate(active.len().saturating_sub(dropped));
+    }
     match &mut rig.conversation {
         Some(conversation) if task.at > 0 => conversation.rewind(task.at),
         _ => rig.conversation = None,
     }
+    // Only write the follow-up `Replace` / empty snapshot when `Rewound` persisted cleanly: if
+    // `Rewound` failed, writing an empty snapshot before its replay would mark rewound turns as
+    // pre-conversation `None` and leave them active (Round 5 P3 #3).
+    if rig.meta.rewound(task.at) {
+        match &mut rig.conversation {
+            Some(conversation) => {
+                let (places, next_place) = conversation.places();
+                let (_, note_index) = agent::conversation::snapshot_meta(conversation);
+                rig.meta.snapshot_with(
+                    conversation.messages(),
+                    &places,
+                    next_place,
+                    contracts::history::SnapshotKind::Replace,
+                    None,
+                    note_index,
+                );
+                conversation.set_persisted(conversation.messages().len());
+            }
+            None => rig.meta.snapshot(&[], &[], 0),
+        }
+    }
+    rig.snapshot_wal = false;
     rig.agents.forget(rig.output);
     // The person's own words go back in the prompt; what came from the background does not.
     if let Some(ui) = &rig.ui

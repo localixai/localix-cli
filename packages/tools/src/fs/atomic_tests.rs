@@ -78,6 +78,18 @@ fn every_hard_link_sees_the_new_content() {
 }
 
 #[test]
+fn unapproved_hard_linked_file_is_refused_by_write_checked() {
+    let dir = Scratch::new();
+    let path = dir.file("a.txt", "old");
+    let other = dir.path().join("b.txt");
+    fs::hard_link(&path, &other).unwrap();
+    let error = write_checked(&path, b"new", None).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "old");
+    assert_eq!(fs::read_to_string(&other).unwrap(), "old");
+}
+
+#[test]
 fn a_long_name_still_gets_a_temporary_beside_it() {
     let dir = Scratch::new();
     let path = dir.path().join(format!("{}.txt", "n".repeat(240)));

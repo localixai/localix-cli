@@ -32,7 +32,7 @@ fn working() {
         Reply::call("ask", ask),
         Reply::call(
             "bash",
-            json!({"command": "npm install left-pad", "escalate": true}),
+            json!({"command": "cargo test parser", "escalate": true}),
         ),
         Reply::call(
             "bash",
@@ -50,7 +50,7 @@ fn working() {
     term.press(key::DOWN);
     scene.shot(&term, "question-second-option");
     term.press(key::ENTER);
-    term.wait_for("don't ask again for npm install *", LONG);
+    term.wait_for("don't ask again for cargo test *", LONG);
     scene.shot(&term, "approval-of-an-install");
     settle();
     term.press(key::ESC);

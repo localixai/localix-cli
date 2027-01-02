@@ -4,17 +4,18 @@
 //! the lane closing. Entries come from the server's own queue ([`Inputs`]), never from the
 //! interface's state.
 
-use std::collections::HashMap;
+mod picker;
+
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use protocol::{Adjustment, Approval, Asked, Event, Group, Reply, ToClient};
+use protocol::{Approval, Asked, Event, Reply, ToClient};
 
 use super::inputs::{Inputs, Typed};
 use super::work::Work;
-use crate::picker::{Item, Lines, Picker};
 use crate::sync::{Bell, lock};
 
 /// How often a waiting question looks at its stop on its own: a stop by id rings [`ring`], but a
@@ -23,7 +24,7 @@ const STOP_FALLBACK: Duration = Duration::from_secs(1);
 
 /// How often a line asked until something else comes (a sign-in's browser) looks at it: that
 /// something rings nothing, and the person is waiting on it.
-const DONE_POLL: Duration = Duration::from_millis(100);
+pub(super) const DONE_POLL: Duration = Duration::from_millis(100);
 
 /// Rung whenever a waiting question may be over: a reply, a withdrawal, a stop.
 static BELL: Bell = Bell::new();
@@ -36,6 +37,15 @@ pub(crate) fn ring() {
 /// A question waiting: the session it is in, and where its reply goes.
 type Waiting = (Option<Arc<str>>, SyncSender<Reply>);
 
+/// Waiting questions and which sessions have closed, under one lock so a question asked just
+/// after `left` or `abandon` never blocks forever (R7).
+#[derive(Default)]
+struct AskedTable {
+    waiting: HashMap<u64, Waiting>,
+    left: bool,
+    abandoned: HashSet<String>,
+}
+
 /// What the server holds of its interface: where its frames go, the questions waiting for a
 /// reply, and every lane's entries.
 pub(crate) struct Peer {
@@ -43,11 +53,14 @@ pub(crate) struct Peer {
     /// is let go, as nobody is there to read it.
     out: Arc<dyn Fn(ToClient) + Send + Sync>,
     idle_work: bool,
-    asked: Mutex<HashMap<u64, Waiting>>,
+    asked: Mutex<AskedTable>,
     next: AtomicU64,
     pub(crate) inputs: Inputs,
     /// What runs in the lanes, for the question asked before quitting.
     pub(crate) work: Work,
+    /// Optional channel to the desk for opening new lanes (e.g. `/fork`), cleared in [`Self::left`]
+    /// so closing the interface drops the last sender and wakes the desk's shutdown immediately.
+    desk: Mutex<Option<Sender<crate::desk::Request>>>,
 }
 
 impl Peer {
@@ -80,13 +93,19 @@ impl Peer {
             next: AtomicU64::new(1),
             inputs,
             work: Work::default(),
+            desk: Mutex::default(),
         })
+    }
+
+    /// Attach the desk request sender so server commands like `/fork` can open a new lane.
+    pub(crate) fn set_desk(&self, desk: Sender<crate::desk::Request>) {
+        *lock(&self.desk) = Some(desk);
     }
 
     /// The person's reply to question `id`, and the interface told it no longer waits (W5); a
     /// reply to a question that does not wait (withdrawn, or answered already) is let go.
     pub(crate) fn replied(&self, id: u64, reply: Reply) {
-        let waiting = self.waiting().remove(&id);
+        let waiting = self.asked().waiting.remove(&id);
         if let Some((_, waiting)) = waiting {
             let _ = waiting.send(reply);
             self.send(ToClient::Resolved { id });
@@ -97,6 +116,7 @@ impl Peer {
     /// The person left (said so, or the interface is gone): every prompt ends with nothing, and
     /// every question waiting with it.
     pub(crate) fn left(&self) {
+        *lock(&self.desk) = None;
         self.inputs.leave();
         self.abandon(None);
     }
@@ -105,9 +125,31 @@ impl Peer {
     /// left, or the lane was closed. Its questions end with nothing; each thread that asked one
     /// tells the interface, after its question (R7: told here, it could come first).
     pub(crate) fn abandon(&self, lane: Option<&str>) {
-        self.waiting()
+        let mut table = self.asked();
+        match lane {
+            None => table.left = true,
+            Some(id) => {
+                table.abandoned.insert(id.to_string());
+            }
+        }
+        table
+            .waiting
             .retain(|_, (session, _)| lane.is_some_and(|lane| session.as_deref() != Some(lane)));
+        drop(table);
         ring();
+    }
+
+    /// Clear `lane` from the abandoned set when that session is opened again so future approvals
+    /// and pickers work normally.
+    pub(crate) fn reopen(&self, lane: &str) {
+        self.asked().abandoned.remove(lane);
+    }
+
+    /// Withdraw a single question `id` without abandoning its session (e.g. a cancelled turn).
+    pub(crate) fn decline(&self, id: u64) {
+        if self.asked().waiting.remove(&id).is_some() {
+            ring();
+        }
     }
 
     /// `frame` to the interface; nothing when it is gone.
@@ -115,7 +157,7 @@ impl Peer {
         (self.out)(frame);
     }
 
-    fn waiting(&self) -> MutexGuard<'_, HashMap<u64, Waiting>> {
+    fn asked(&self) -> MutexGuard<'_, AskedTable> {
         lock(&self.asked)
     }
 }
@@ -138,6 +180,17 @@ impl Ui {
         self.peer.idle_work
     }
 
+    /// Ask the desk to open a newly forked session `id` inheriting `mode` from its live parent;
+    /// returns `true` if a desk is attached. Clones the sender and releases the mutex before
+    /// sending (R6, P2-09).
+    pub(crate) fn open_fork(&self, id: String, mode: String) -> bool {
+        let desk = lock(&self.peer.desk).clone();
+        desk.is_some_and(|desk| {
+            desk.send(crate::desk::Request::OpenFork { id, mode })
+                .is_ok()
+        })
+    }
+
     /// The same interface, for what session `id` (a lane or an agent) sends.
     pub(crate) fn for_lane(&self, id: &str) -> Self {
         Self {
@@ -154,6 +207,7 @@ impl Ui {
     /// that starts is given its queue (what is typed for a lane known open is kept).
     pub(crate) fn send(&self, event: Event) {
         if let Event::LaneStarted { id, .. } = &event {
+            self.peer.reopen(id);
             self.peer.inputs.open(id);
         }
         self.peer.work.saw(self.lane.as_deref(), &event);
@@ -232,7 +286,7 @@ impl Ui {
         }
     }
 
-    fn typed(&self, prompt: &str, hidden: bool, until: Until<'_>) -> Option<String> {
+    pub(super) fn typed(&self, prompt: &str, hidden: bool, until: Until<'_>) -> Option<String> {
         let prompt = prompt.into();
         match self.ask(Asked::Line { prompt, hidden }, until) {
             Some(Reply::Line(line)) => line,
@@ -243,115 +297,29 @@ impl Ui {
     /// `asked`, and its reply; `None` once it was withdrawn ([`Peer::abandon`]), or once
     /// `until` says so (looked at when rung, and at least as often as it says), which
     /// withdraws it.
-    fn ask(&self, asked: Asked, until: Until<'_>) -> Option<Reply> {
+    pub(super) fn ask(&self, asked: Asked, until: Until<'_>) -> Option<Reply> {
         let id = self.peer.next.fetch_add(1, Ordering::Relaxed);
         let (reply, answer) = sync_channel(1);
         let lane = self.lane.clone();
-        self.peer.waiting().insert(id, (lane, reply));
+        {
+            let mut table = self.peer.asked();
+            let closed = table.left || lane.as_deref().is_some_and(|s| table.abandoned.contains(s));
+            if closed {
+                return None;
+            }
+            table.waiting.insert(id, (lane, reply));
+        }
         let session = self.session().to_owned();
         self.peer.send(ToClient::Ask { id, session, asked });
         let reply = wait(&answer, until);
         // Withdrawn, by its stop or by `abandon`: the interface is told by the thread that asked,
         // so it always reaches it after the question.
         if reply.is_none() {
-            self.peer.waiting().remove(&id);
+            self.peer.asked().waiting.remove(&id);
             self.peer.send(ToClient::Resolved { id });
         }
         reply
     }
-}
-
-/// `/login`'s steps (and `/model`'s, `/rewind`'s) in the interface: each list a choice, each line
-/// typed in place (a key as dots); `None` when cancelled, or answered with what the list does not
-/// offer.
-impl Picker for Ui {
-    fn pick(&mut self, title: &str, items: &[Item]) -> Option<usize> {
-        let (options, marked) = rows(items);
-        let title = title.into();
-        let asked = Asked::Choose {
-            title,
-            options,
-            marked,
-        };
-        match self.ask(asked, None) {
-            // An index past the list is no choice, as a reply of another kind is none: what a
-            // client replies is its word, never trusted.
-            Some(Reply::Choice(picked)) => picked.filter(|&at| at < items.len()),
-            _ => None,
-        }
-    }
-
-    fn pick_along(
-        &mut self,
-        title: &str,
-        notes: &[String],
-        stops: &[Item],
-        ways: &[Item],
-    ) -> Option<(usize, usize)> {
-        let offered = |&(stop, way): &(usize, usize)| stop < stops.len() && way < ways.len();
-        let ((stops, marked), (ways, way)) = (rows(stops), rows(ways));
-        let asked = Asked::Scale {
-            title: title.into(),
-            notes: notes.to_vec(),
-            stops,
-            marked,
-            ways,
-            way,
-        };
-        match self.ask(asked, None) {
-            Some(Reply::Adjusted(picked)) => picked.filter(offered),
-            _ => None,
-        }
-    }
-
-    fn pick_adjustable(
-        &mut self,
-        title: &str,
-        items: &[Item],
-        adjustments: &[Adjustment],
-        groups: &[Group],
-    ) -> Option<(usize, usize)> {
-        let (options, marked) = rows(items);
-        let asked = Asked::ChooseAdjustable {
-            title: title.into(),
-            options,
-            marked,
-            adjustments: adjustments.to_vec(),
-            groups: groups.to_vec(),
-        };
-        // A row past the list, or a value past its row's, is no choice, as in `pick`; a row with
-        // nothing to adjust (no adjustment, or one of no value, as the interface pads it) keeps
-        // its first.
-        let offered = |&(at, value): &(usize, usize)| {
-            let values = adjustments
-                .get(at)
-                .map_or(0, |adjustment| adjustment.values.len());
-            at < items.len() && value < values.max(1)
-        };
-        match self.ask(asked, None) {
-            Some(Reply::Adjusted(picked)) => picked.filter(offered),
-            _ => None,
-        }
-    }
-}
-
-impl Lines for Ui {
-    fn secret(&mut self, prompt: &str) -> Option<String> {
-        self.typed(prompt, true, None)
-    }
-
-    fn line_until(&mut self, prompt: &str, done: &dyn Fn() -> bool) -> Option<String> {
-        self.typed(prompt, false, Some((done, DONE_POLL)))
-    }
-}
-
-/// The rows a choice offers (a label and a note each), and the one marked.
-fn rows(items: &[Item]) -> (Vec<(String, String)>, Option<usize>) {
-    let options = items
-        .iter()
-        .map(|item| (item.label.clone(), item.detail.clone()))
-        .collect();
-    (options, items.iter().position(|item| item.marked))
 }
 
 /// The lane's end, however it ends: its queue is forgotten, then what runs lets it go. What is
@@ -366,7 +334,7 @@ impl Drop for Ends {
 }
 
 /// What ends a question besides its reply, and how often it is looked at unrung.
-type Until<'a> = Option<(&'a dyn Fn() -> bool, Duration)>;
+pub(super) type Until<'a> = Option<(&'a dyn Fn() -> bool, Duration)>;
 
 /// The reply to the question `answer` waits on: asleep until [`ring`] rings (a reply, a
 /// withdrawal, a stop), or `until`'s interval passes.

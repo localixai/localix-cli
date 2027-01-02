@@ -959,7 +959,7 @@ fn a_split_the_person_stops_leaves_no_agent_open() {
         });
         let state = rig.agents.lock();
         let left: Vec<&str> = (state.children.iter())
-            .filter(|child| child.open || child.working)
+            .filter(|child| child.open || child.run.busy())
             .map(|child| child.session.name.as_str())
             .collect();
         assert!(

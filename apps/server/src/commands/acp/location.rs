@@ -39,8 +39,8 @@ impl Location {
         }
         if crate::commands::run::private()
             .into_iter()
-            .filter_map(|path| dunce::canonicalize(path).ok())
-            .any(|path| workspace.root().starts_with(path))
+            .map(|path| dunce::canonicalize(&path).unwrap_or(path))
+            .any(|path| path_within(workspace.root(), &path))
         {
             return Err(Error::params("cwd is in llx's private storage"));
         }
@@ -82,4 +82,26 @@ pub(super) fn match_cwd(saved: &Path, requested: &Path) -> rpc::Result<()> {
 
 pub(super) fn saved_cwd(id: &str) -> rpc::Result<PathBuf> {
     history::cwd(&crate::commands::sessions::store().dir, id)
+}
+
+fn path_within(path: &Path, prefix: &Path) -> bool {
+    if !cfg!(any(target_os = "macos", windows)) {
+        return path.starts_with(prefix);
+    }
+    let mut parts = path.components();
+    for want in prefix.components() {
+        let Some(got) = parts.next() else {
+            return false;
+        };
+        let same = match (want, got) {
+            (std::path::Component::Normal(a), std::path::Component::Normal(b)) => a
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&b.to_string_lossy()),
+            (a, b) => a == b,
+        };
+        if !same {
+            return false;
+        }
+    }
+    true
 }

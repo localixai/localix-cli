@@ -38,11 +38,13 @@ pub(crate) fn run(rig: &mut Rig, ui: &Ui, first: Option<&str>) -> i32 {
     if rig.shared.options.once {
         return exit::OK;
     }
-    while let Some(typed) = ui.next_entry() {
+    while !crate::interrupt::terminating()
+        && let Some(typed) = ui.next_entry()
+    {
         if !typed.images.is_empty() {
             rig.attached = typed.images;
         }
-        if !carry_out(rig, ui, &typed.text) {
+        if !carry_out(rig, ui, &typed.text) || crate::interrupt::terminating() {
             return exit::OK;
         }
     }
@@ -82,6 +84,7 @@ fn command(rig: &mut Rig, ui: &Ui, entry: Entry) -> Option<String> {
         Entry::Model => model::run_model(rig, ui),
         Entry::Autocompact(size) => super::autocompact::run(rig, ui, &size),
         Entry::Rewind => crate::commands::rewind::run(rig, ui),
+        Entry::Fork => fork_live(rig, ui),
         Entry::Help => note(HELP),
         Entry::Diff => note(&super::extras::diff(&rig.shared.workspace)),
         Entry::Copy => {
@@ -126,6 +129,75 @@ fn command(rig: &mut Rig, ui: &Ui, entry: Entry) -> Option<String> {
         Entry::Exit => {}
     }
     None
+}
+
+/// Fork the current live session into a new independent session with its full conversation,
+/// turns, mode, lean flag, title, and `/rewind` checkpoints, then open it as a new lane so the
+/// original lane stays intact under its own id.
+fn fork_live(rig: &mut Rig, ui: &Ui) {
+    use contracts::history::History as _;
+    let old_id = rig.session.id.clone();
+    let here = rig.shared.workspace.root().display().to_string();
+    let mut forked = rig.shared.history.start();
+    forked.workspace.clone_from(&here);
+    forked.conversation_workspace.clone_from(&here);
+    let turns_place = rig.session.turns_place();
+    if !turns_place.is_empty() && turns_place != here {
+        forked.turns_workspace = turns_place.to_string();
+    }
+    forked.forked_from = Some(old_id.clone());
+    let title = rig
+        .meta
+        .current_title()
+        .unwrap_or_else(|| rig.session.title.clone());
+    if !title.is_empty() {
+        forked.title = format!("{title} (fork)");
+    }
+    forked.turns.clone_from(&rig.session.turns);
+    forked.active_turns.clone_from(&rig.session.active_turns);
+    forked.turn_places.clone_from(&rig.session.turn_places);
+    forked.checkpoints = rig
+        .checkpoints
+        .iter()
+        .map(|cp| contracts::history::Checkpoint {
+            goal: cp.goal.clone(),
+            at: cp.at,
+        })
+        .collect();
+    if let Some(conv) = rig.conversation.as_ref() {
+        let (places, next_place) = conv.places();
+        let (_, note_index) = agent::conversation::snapshot_meta(conv);
+        forked.conversation = conv.messages().to_vec();
+        forked.conversation_places = places;
+        forked.conversation_next_place = next_place;
+        forked.conversation_note = note_index;
+        forked.conversation_prior = agent::conversation::prior_snapshots(conv);
+    }
+    let active_mode = rig.mode.get();
+    // Persist the mode last told to the model (`rig.told`) in the WAL so resume sends a
+    // `<mode_change>` notice if the user switched modes right before `/fork`, while still opening
+    // the new lane's gate immediately in `active_mode` (P3-01).
+    forked.mode = rig.told.name().to_string();
+    forked.lean = matches!(rig.agent.rules, agent::agent::Rules::Lean);
+    forked.updated = rig.session.updated.max(forked.created);
+    let written = match rig.shared.history.write_fork(forked) {
+        Ok(written) => written,
+        Err(why) => {
+            rig.output
+                .note(&format!("llx: could not write forked session: {why}\n"));
+            return;
+        }
+    };
+    let new_id = written.id;
+    if ui.open_fork(new_id.clone(), active_mode.name().to_string()) {
+        rig.output.note(&format!(
+            "Forked {old_id} -> {new_id} (opened in new lane)\n"
+        ));
+    } else {
+        rig.output.note(&format!(
+            "Forked {old_id} -> {new_id} (resume with `llx resume {new_id}`)\n"
+        ));
+    }
 }
 
 /// `/status`: what the next task runs with.

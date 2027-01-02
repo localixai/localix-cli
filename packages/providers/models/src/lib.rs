@@ -28,7 +28,8 @@ use serde_json::value::RawValue;
 
 use lines::Entry;
 use provider::Provider;
-use types::{Model, Reasoning};
+pub use types::Model;
+use types::Reasoning;
 
 /// The providers listed first, in this order; the rest follow by id.
 pub fn popular() -> impl Iterator<Item = &'static str> {

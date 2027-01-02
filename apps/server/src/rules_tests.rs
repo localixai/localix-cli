@@ -1224,3 +1224,104 @@ fn a_deny_holds_before_a_joined_line_that_adds_no_word() {
         assert!(denied("bash(npm publish)", command), "{command:?}");
     }
 }
+
+#[test]
+fn a_deny_path_rule_holds_for_backslashes_and_unreadable_paths() {
+    let rules = Rules::new(&["apply_patch".into()], &["apply_patch(.github/)".into()]).unwrap();
+    for path in [
+        ".github/workflows/evil\\x.yml",
+        "../.github/workflows/ci.yml",
+        "/etc/passwd",
+    ] {
+        assert!(
+            matches!(
+                rules.judge("apply_patch", Subject::Path(path)),
+                Ruling::Denied(_)
+            ),
+            "{path} bypassed deny rule"
+        );
+    }
+    assert_eq!(
+        rules.judge("apply_patch", Subject::Path("src/lib.rs")),
+        Ruling::Allowed
+    );
+}
+
+#[test]
+fn git_clone_shared_flag_does_not_bypass_local_folder_check() {
+    assert!(
+        !allowed("bash(git *)", "git clone -s ./local-repo dest"),
+        "git clone -s ./local-repo must not be allowed by pattern"
+    );
+    assert!(
+        allowed("bash(git *)", "git clone -s https://example.com/repo.git"),
+        "remote HTTPS clone with -s stays allowed"
+    );
+}
+
+#[test]
+fn windows_executable_normalization_handles_case_backslashes_and_exe_suffix() {
+    for (raw, expected) in [
+        ("GIT.EXE", "git"),
+        (r"C:\Program Files\Git\bin\Git.Exe", "git"),
+        ("SUDO.EXE", "sudo"),
+        ("SH.EXE", "sh"),
+        ("Find.exe", "find"),
+    ] {
+        assert_eq!(words::name_for(raw, true), expected, "{raw}");
+    }
+    assert_eq!(words::name_for("GIT.EXE", false), "GIT.EXE");
+    assert!(command::matches_for(
+        "GIT.EXE push *",
+        "git push origin",
+        true
+    ));
+    assert!(command::matches_for(
+        "Git.Exe push *",
+        "git push origin",
+        true
+    ));
+    assert!(command::matches_for("git push *", "git push origin", true));
+}
+
+#[test]
+fn windows_allow_rule_with_directory_stays_scoped_to_that_directory() {
+    // Astra P1-07: directory-scoped Windows allow rules must match equivalent case/slash/.exe
+    // spellings in the SAME directory, and NEVER widen to bare names or other directories.
+    assert!(command::matches_allow_for(
+        r"C:\Approved\Tool.EXE *",
+        "c:/approved/tool --check",
+        true
+    ));
+    assert!(command::matches_allow_for(
+        r"C:\Approved\Tool.EXE *",
+        r"'C:\Approved\tool.exe' --check",
+        true
+    ));
+    assert!(
+        !command::matches_allow_for(r"C:\Approved\Tool.EXE *", "tool --check", true),
+        "directory-scoped allow must not match bare executable name"
+    );
+    assert!(
+        !command::matches_allow_for(
+            r"C:\Approved\Tool.EXE *",
+            r"D:\Other\tool.exe --check",
+            true
+        ),
+        "directory-scoped allow must not match another directory"
+    );
+    assert!(
+        !command::matches_allow_for(
+            r"C:\Approved\Tool.EXE *",
+            r"C:\Approved\Sub\tool.exe --check",
+            true
+        ),
+        "directory-scoped allow must not match a subdirectory"
+    );
+    // Bare allow pattern still matches bare `.exe` case-insensitively on Windows.
+    assert!(command::matches_allow_for(
+        "git status",
+        "GIT.EXE status",
+        true
+    ));
+}

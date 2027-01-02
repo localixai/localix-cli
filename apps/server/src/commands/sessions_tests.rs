@@ -13,6 +13,7 @@ fn session(goals: &[&str]) -> Session {
                 answer: String::new(),
                 status: "done".into(),
                 at: 0,
+                workspace: String::new(),
                 steps: vec![],
             })
             .collect(),
@@ -62,4 +63,20 @@ fn a_titled_session_is_listed_by_its_title() {
     titled.title = "Fix the flaky jobs test".into();
     assert!(row(&titled, 0).ends_with("  Fix the flaky jobs test\n"));
     assert_eq!(brief(&titled).0, "Fix the flaky jobs test");
+}
+
+#[test]
+fn follow_format_tail_sanitizes_task_end_status() {
+    let event = session::TailEvent::TaskEnd {
+        task_id: 1,
+        status: "done\u{1b}[31mPWN".into(),
+        answer: "ok".into(),
+        at: 10,
+    };
+    let line = follow::format_tail(&event).unwrap();
+    assert!(
+        !line.contains('\u{1b}'),
+        "control characters in TaskEnd.status must be escaped: {line:?}"
+    );
+    assert!(line.contains("done\\u{1b}[31mPWN"), "{line:?}");
 }

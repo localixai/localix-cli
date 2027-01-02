@@ -28,11 +28,17 @@ pub(crate) struct Worked {
 impl Worked {
     /// `said`, an answer whose first `printed` rows were printed as it was written: worked when
     /// it holds a control, `None` when it holds none.
+    #[cfg(test)]
     pub(crate) fn of(said: &str, printed: usize, width: usize) -> Option<Self> {
         let mut widgets = Widgets::default();
         markdown::drawn(said, width, &mut widgets);
+        Self::from_widgets(said.to_owned(), printed, widgets)
+    }
+
+    /// Construct from an already-parsed `widgets` pass so final answers are parsed only once.
+    pub(crate) fn from_widgets(said: String, printed: usize, widgets: Widgets) -> Option<Self> {
         widgets.has_controls().then(|| Self {
-            text: said.to_owned(),
+            text: said,
             widgets,
             printed,
             changed: true,
@@ -125,8 +131,9 @@ impl Worked {
             markdown::drawn(&text, width, &mut widgets).rows
         });
         let kept = whole.kept();
-        let rest = whole.lines.get(self.printed..).unwrap_or_default();
-        let rest = match self.printed {
+        let printed = self.printed.min(whole.lines.len());
+        let rest = whole.lines.get(printed..).unwrap_or_default();
+        let rest = match printed {
             0 => Some(whole),
             _ => (!rest.is_empty()).then(|| Block::from(rest.to_vec())),
         };

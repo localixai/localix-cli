@@ -57,16 +57,16 @@ impl Late {
     }
 
     /// This context going on from `session` ([`super::resumed`]): itself for a session that has
-    /// done nothing.
+    /// done nothing or already restores its full same-workspace conversation.
     pub(crate) fn resumed(&self, session: &Session, root: &Path) -> Self {
-        if session.turns.is_empty() {
+        let Some(block) = super::earlier_block(session, root) else {
             return self.clone();
-        }
-        let (fresh, session, root) = (self.clone(), session.clone(), root.to_path_buf());
+        };
+        let fresh = self.clone();
         Self::new(move || Gathered {
             lasting: fresh.get().lasting.to_string(),
             plain: fresh.plain().lasting.to_string(),
-            now: super::resumed(fresh.get().now, &session, &root),
+            now: format!("{}\n\n{block}", fresh.get().now),
             left_out: fresh.left_out().map(str::to_string),
         })
     }

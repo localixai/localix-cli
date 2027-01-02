@@ -110,9 +110,19 @@ impl Agent<'_> {
     }
 }
 
+/// Outcome of checking whether the latest tool turn repeats earlier turns identically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Looping {
+    Ok,
+    /// A repeated-call nudge was appended to the last `ToolResult` in place (caller persists it).
+    Nudged,
+    /// Repeated identical calls exceeded `MAX_SAME` and ended the run with an error.
+    Ended,
+}
+
 /// Look at the turn just carried out: when it is the same as those before it, calls and results,
 /// that is said with its last result now and then; whether it was so for too long, the run ended.
-pub(super) fn looping(run: &mut Run) -> bool {
+pub(super) fn looping(run: &mut Run) -> Looping {
     let mut turns = turns(run.conversation.messages());
     let last = turns.next();
     let times = 1 + turns.take_while(|turn| last.as_ref() == Some(turn)).count();
@@ -120,15 +130,16 @@ pub(super) fn looping(run: &mut Run) -> bool {
         run.status = Status::Error(format!(
             "the model made the same call {times} times in a row, with the same result"
         ));
-        return true;
+        return Looping::Ended;
     }
     if times.is_multiple_of(SAME) {
         run.conversation.add_to_result(&format!(
             "{REPEATED}{times} times in a row: asked again at once, it will not change. Do something \
              else, wait longer in one call if it takes time, or say what stands in the way.]"
         ));
+        return Looping::Nudged;
     }
-    false
+    Looping::Ok
 }
 
 /// A turn's calls, each by its name and arguments, and what they came to, the last first.

@@ -83,8 +83,9 @@ long-context price band; the reason llx's default request ceiling is 272k);
   `data/providers/<id>/models/...`, `data/models/<lab>/...`. `scripts/models_sync.py <clone>`
   copies them from a models.dev clone (`git clone -b dev`), keeping per provider the newest models
   llx can work with, the app's default where still usable, and every decision model it serves
-  (`llx decide` takes one); nothing in
-  `data/` is edited by hand.
+  (`llx decide` takes one); nothing in `data/` is edited by hand. `.github/workflows/models-sync.yml`
+  runs this weekly (and on `workflow_dispatch`), verifies `models`, server provider defaults, and
+  `suite::repo::`, and opens or updates a pull request carrying `scripts/sight_report.py`'s diff.
 - **Build:** `build.rs` resolves the files as models.dev does (the rules above, in Rust) into one
   document in the shape of the v2 API, cut by the catalog's types (`types.rs`) as a fetched
   catalog is (a model that does not read as one left out), built into the crate.
@@ -118,7 +119,9 @@ long-context price band; the reason llx's default request ceiling is 272k);
   a PDF when `application/pdf` is. models.dev does not say how large a picture a model sees, so
   `sight.rs` does, by family, each line with where it is from (the lab's documentation, or a chart
   of digits 27 families were asked to read on 2026-12-25); a family it does not list gets the size
-  at which all of them read.
+  at which all of them read. `scripts/sight_report.py` audits built-in vision models against
+  `FAMILIES` (and diffs snapshots before/after `models_sync.py`) to surface new unmapped families,
+  new generations under existing rows, and unreached rows.
 - **Prompt-cache marks:** whether a model caches only at marked breakpoints (`takes_marks`) is read
   from its id's vendor (`anthropic/`, `google/gemini`, `qwen/`): the catalog's `cache.explicit`
   covers other mechanisms too, so it cannot say this.

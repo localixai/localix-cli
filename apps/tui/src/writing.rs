@@ -102,14 +102,22 @@ impl App {
         }
         match view.spoken.take() {
             Some(spoken) if spoken.trim() == text.trim() => None,
-            Some(_) | None => match Worked::of(&text, 0, self.width) {
-                Some(worked) => {
+            Some(_) | None => {
+                let mut widgets = super::widgets::Widgets::default();
+                let drawn = super::markdown::drawn(text.trim(), self.width, &mut widgets);
+                if let Some(worked) = Worked::from_widgets(text.clone(), 0, widgets) {
                     self.freeze(at);
                     self.views.sessions[at].working = Some(worked);
                     None
+                } else {
+                    Some(Block {
+                        lines: drawn.rows,
+                        chain: None,
+                        draw: Some(std::sync::Arc::new(move |width| cells::agent(&text, width))),
+                        goes_on: false,
+                    })
                 }
-                None => Some(Block::text(self.width, text, cells::agent)),
-            },
+            }
         }
     }
 
@@ -127,15 +135,17 @@ impl App {
         }
     }
 
-    /// `answer` ended as `said`: the transcript keeps it whole, the screen prints what is left.
+    /// `answer` ended as `said`: parsed once for both controls detection and final diff printing.
     fn ended(&mut self, at: usize, answer: Answer, said: String) {
+        let mut widgets = super::widgets::Widgets::default();
+        let drawn = super::markdown::drawn(said.trim(), self.width, &mut widgets);
         // An answer with controls stays to be worked, in the live area, until the next message.
-        if let Some(worked) = Worked::of(&said, answer.printed(), self.width) {
+        if let Some(worked) = Worked::from_widgets(said.clone(), answer.printed(), widgets) {
             self.freeze(at);
             self.views.sessions[at].working = Some(worked);
             return;
         }
-        let (whole, rest) = answer.end(said, self.width);
+        let (whole, rest) = answer.end_with(said, drawn);
         let view = &mut self.views.sessions[at];
         if view.id == self.views.shown {
             self.pending.extend(rest);
@@ -143,20 +153,21 @@ impl App {
         view.blocks.push(whole);
     }
 
-    /// The frame's turn for the answer the session shown is writing: its final blocks printed.
+    /// The frame's turn for the answer the session shown is writing: its final blocks queued to
+    /// print after any scheduled redraw.
     pub(crate) fn write_frame(&mut self, now: Instant) {
-        self.redrawn();
         let (width, at) = (self.width, self.views.shown_at());
         let beat = self.views.sessions[at].busy;
         let room = self.answer_room();
+        let thoughts_open = self.thoughts.is_open();
         if let Some(thought) = &mut self.views.sessions[at].thinking {
-            thought.frame(now, width, room);
+            thought.frame(now, width, room, thoughts_open);
         }
         let piece = (self.views.sessions[at].writing.as_mut())
             .and_then(|answer| answer.frame(width, room, now, beat));
-        self.pending.extend(piece);
+        self.streamed.extend(piece);
         let worked = self.views.sessions[at].working.as_mut();
-        self.pending
+        self.streamed
             .extend(worked.and_then(|worked| worked.frame(width)));
     }
 

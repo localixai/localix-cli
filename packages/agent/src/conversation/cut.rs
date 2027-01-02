@@ -77,7 +77,7 @@ pub(super) fn fitted(text: &str, most: u64, shelved: Option<&Shelved>) -> String
     let most = usize::try_from(most * 4).unwrap_or(usize::MAX);
     let (start, end) = ends(text, most.saturating_sub(SAID));
     let lines = |text: &str| text.matches('\n').count();
-    let cut = text.len() - start.len() - end.len();
+    let cut = text.len().saturating_sub(start.len() + end.len());
     let read = shelved.map_or_else(String::new, |shelved| {
         let last = lines(text).saturating_sub(lines(end) + 1);
         format!(

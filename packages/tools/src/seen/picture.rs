@@ -139,9 +139,18 @@ pub(super) fn smaller(picture: DynamicImage, (width, height): (u32, u32)) -> Rgb
 
 pub(super) fn encoded(picture: &RgbaImage) -> Option<Image> {
     let mut file = vec![];
-    let opaque = DynamicImage::ImageRgba8(picture.clone()).into_rgb8();
-    (JpegEncoder::new_with_quality(&mut file, QUALITY).encode_image(&opaque)).ok()?;
-    Some(made(ImageFormat::Jpeg, &file, picture.dimensions()))
+    let (width, height) = picture.dimensions();
+    let pixels = usize::try_from(width)
+        .ok()?
+        .checked_mul(usize::try_from(height).ok()?)?;
+    let mut rgb = Vec::with_capacity(pixels.checked_mul(3)?);
+    for pixel in picture.pixels() {
+        rgb.extend_from_slice(&[pixel[0], pixel[1], pixel[2]]);
+    }
+    JpegEncoder::new_with_quality(&mut file, QUALITY)
+        .encode(&rgb, width, height, image::ExtendedColorType::Rgb8)
+        .ok()?;
+    Some(made(ImageFormat::Jpeg, &file, (width, height)))
 }
 
 #[cfg(test)]

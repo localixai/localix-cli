@@ -18,10 +18,23 @@ pub(super) enum Renew {
     Now,
 }
 
-/// The tokens in use, and whether a thread is refreshing them.
+/// The tokens in use, whether a thread is refreshing them, and how many refreshes succeeded.
 struct Held {
     tokens: Tokens,
     refreshing: bool,
+    generation: u64,
+}
+
+/// Clears `refreshing` and wakes waiters even if `renew` unwinds from a panic (W8).
+struct Refreshing<'a>(&'a SignIn);
+
+impl Drop for Refreshing<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.tokens.lock().unwrap_or_else(|p| p.into_inner());
+        state.refreshing = false;
+        drop(state);
+        self.0.renewed.notify_all();
+    }
 }
 
 /// The tokens of a sign-in, refreshed at its issuer and kept where it says.
@@ -42,6 +55,7 @@ impl SignIn {
             tokens: Mutex::new(Held {
                 tokens,
                 refreshing: false,
+                generation: 0,
             }),
             renewed: Condvar::new(),
         }
@@ -56,38 +70,50 @@ impl SignIn {
         deadline: Option<Instant>,
     ) -> Result<Tokens, NoTokens> {
         let mut state = self.tokens.lock().unwrap_or_else(|p| p.into_inner());
-        let mut waited = false;
+        let seen = state.generation;
         while state.refreshing {
-            state = self.renewed.wait(state).unwrap_or_else(|p| p.into_inner());
-            waited = true;
+            state = match deadline {
+                Some(until) => {
+                    let left = until.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return Err(NoTokens::Unreached("the sign-in refresh timed out".into()));
+                    }
+                    let (guard, _) = (self.renewed)
+                        .wait_timeout(state, left)
+                        .unwrap_or_else(|p| p.into_inner());
+                    guard
+                }
+                None => self.renewed.wait(state).unwrap_or_else(|p| p.into_inner()),
+            };
         }
         let now = tokens::now();
-        // A refresh that ended while this thread waited did what it came to do.
-        if (waited || renew == Renew::IfStale) && !state.tokens.stale(now) {
+        // Only a refresh that actually updated the tokens satisfies a `Renew::Now` waiter.
+        let updated = state.generation != seen;
+        if (updated || renew == Renew::IfStale) && !state.tokens.stale(now) {
             return Ok(state.tokens.clone());
         }
         state.refreshing = true;
         let held = state.tokens.clone();
         drop(state);
+        let _guard = Refreshing(self);
         let outcome = self.renew(&held, now, deadline);
-        let mut state = self.tokens.lock().unwrap_or_else(|p| p.into_inner());
-        state.refreshing = false;
         if let Ok(fresh) = &outcome {
+            let mut state = self.tokens.lock().unwrap_or_else(|p| p.into_inner());
             state.tokens.clone_from(fresh);
+            state.generation += 1;
         }
-        drop(state);
-        self.renewed.notify_all();
         outcome
     }
 
-    /// Fresh tokens for `held`: another llx's, when it refreshed first (ours were spent), else
-    /// the issuer's, kept before they are used.
+    /// Fresh tokens for `held`: another lane's or llx's, when it refreshed first (ours were
+    /// spent), else the issuer's, kept before they are used.
     fn renew(
         &self,
         held: &Tokens,
         now: u64,
         deadline: Option<Instant>,
     ) -> Result<Tokens, NoTokens> {
+        let _cross = self.keep.lock(deadline).map_err(NoTokens::Unreached)?;
         if let Some(kept) = self
             .keep
             .load()

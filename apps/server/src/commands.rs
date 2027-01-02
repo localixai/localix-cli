@@ -31,9 +31,8 @@ pub fn main(front: &'static dyn Front) -> i32 {
         return tools::mcp::engine();
     }
     if let Some(config) = provider_kit::store::dir(crate::app::APP) {
-        // On Windows a file is as private as the folder it is in: the keys' own is made the
-        // person's alone before anything is kept there.
-        #[cfg(windows)]
+        // Keep the config folder private (0700 on Unix, per-user ACL on Windows) before keys,
+        // sessions or logs are written there.
         if let Err(error) = tools::private::folder(&config) {
             error::note(&format!(
                 "llx: {} could not be made yours alone ({error}): others of this computer may \
@@ -107,6 +106,7 @@ pub(crate) fn dispatch(cli: Cli, front: &'static dyn Front) -> Result<i32, Failu
         Some(Command::Acp(args)) => acp::run(args.run),
         Some(Command::Decide(args)) => decide::decide(&args),
         Some(Command::Resume(args)) => resumed(*args, Kind::Session, front),
+        Some(Command::Fork(args)) => forked(*args, front),
         Some(Command::Sessions) => sessions::list(),
         Some(Command::Spend { id }) => sessions::spend(id.as_deref()),
         Some(Command::Logout) => signin::logout(),
@@ -114,9 +114,34 @@ pub(crate) fn dispatch(cli: Cli, front: &'static dyn Front) -> Result<i32, Failu
     }
 }
 
-/// `resume` and `exec resume`: the session `args` names, going on as `kind`.
+/// `resume` and `exec resume`: the session `args` names, going on as `kind`, or followed read-only.
 fn resumed(args: ResumeArgs, kind: Kind, front: &'static dyn Front) -> Result<i32, Failure> {
     let (id, prompt) = args.target();
     let id = id.map(str::to_string);
+    if args.follow {
+        if kind == Kind::Exec {
+            return Err(Failure::Usage(
+                "`--follow` is for `llx resume`, not `llx exec resume`".into(),
+            ));
+        }
+        if prompt.is_some() {
+            return Err(Failure::Usage(
+                "`--follow` is read-only and takes no prompt".into(),
+            ));
+        }
+        return sessions::follow(id.as_deref(), &args.run);
+    }
     sessions::resume(id.as_deref(), prompt.as_deref(), args.run, kind, front)
+}
+
+/// `llx fork`: clone a saved session into a fresh independent session and open it at the terminal.
+fn forked(args: ResumeArgs, front: &'static dyn Front) -> Result<i32, Failure> {
+    if args.follow {
+        return Err(Failure::Usage(
+            "`--follow` is for `llx resume`, not `llx fork`".into(),
+        ));
+    }
+    let (id, prompt) = args.target();
+    let id = id.map(str::to_string);
+    sessions::fork(id.as_deref(), prompt.as_deref(), args.run, front)
 }

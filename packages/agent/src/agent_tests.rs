@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use contracts::chat::{Completion, Ending, Message, TaskId, ToolCall, Usage};
+use contracts::chat::{Completion, Ending, Message, Request, TaskId, ToolCall, Usage};
 use contracts::inbox::Inbox;
 use contracts::tool::{Input, Salvaged, Tool, ToolError, ToolOutput, ToolSpec};
 use serde_json::{Value, json};
@@ -1411,4 +1411,144 @@ fn the_observer_sees_what_the_model_was_given_told_and_how_each_reply_ended() {
     assert_eq!(events[2], format!("told {note}"));
     assert_eq!(events[3], "ended Whole");
     assert_eq!(events.len(), 4);
+}
+
+#[derive(Default)]
+struct SeenAppends {
+    ids: Mutex<Vec<String>>,
+    notify: std::sync::Condvar,
+}
+
+impl Observer for SeenAppends {
+    fn appended(&self, message: &Message) -> bool {
+        if let Message::ToolResult { id, .. } = message {
+            self.ids
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(id.clone());
+            self.notify.notify_all();
+        }
+        true
+    }
+}
+
+struct CheckingTool {
+    name: &'static str,
+    parallel: bool,
+    seen: std::sync::Arc<SeenAppends>,
+    wait_for: Option<&'static str>,
+}
+
+impl Tool for CheckingTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: self.name.into(),
+            description: "check".into(),
+            input: Input::Json(json!({"type": "object"})),
+        }
+    }
+
+    fn parallel(&self) -> bool {
+        self.parallel
+    }
+
+    fn call(&self, _arguments: &Value) -> Result<ToolOutput, ToolError> {
+        if let Some(expected) = self.wait_for {
+            let ids = self
+                .seen
+                .ids
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let (ids, timeout) = self
+                .seen
+                .notify
+                .wait_timeout_while(ids, std::time::Duration::from_secs(5), |list| {
+                    !list.iter().any(|id| id == expected)
+                })
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if timeout.timed_out() || !ids.iter().any(|id| id == expected) {
+                return Err(ToolError::Failed(format!(
+                    "expected {expected} persisted before sibling returned; got {ids:?}"
+                )));
+            }
+        }
+        Ok(ToolOutput::from(format!("{} ok", self.name)))
+    }
+}
+
+#[test]
+fn sequential_and_parallel_tool_results_are_persisted_as_each_call_finishes() {
+    use std::sync::Arc;
+
+    // 1. Sequential calls: c1's ToolResult must already be persisted when c2 starts.
+    let seq_seen = Arc::new(SeenAppends::default());
+    let first = CheckingTool {
+        name: "first",
+        parallel: false,
+        seen: Arc::clone(&seq_seen),
+        wait_for: None,
+    };
+    let second = CheckingTool {
+        name: "second",
+        parallel: false,
+        seen: Arc::clone(&seq_seen),
+        wait_for: Some("c1"),
+    };
+    let seq_chat = Scripted::new(vec![
+        Completion {
+            calls: vec![
+                ToolCall {
+                    id: "c1".into(),
+                    name: "first".into(),
+                    arguments: json!({}),
+                },
+                ToolCall {
+                    id: "c2".into(),
+                    name: "second".into(),
+                    arguments: json!({}),
+                },
+            ],
+            ..done("")
+        },
+        done("All sequential done."),
+    ]);
+    let run = agent(&seq_chat, &[&first, &second], None, seq_seen.as_ref()).run(None, "seq", &[]);
+    assert_eq!(run.answer, "All sequential done.");
+    assert_eq!(*seq_seen.ids.lock().unwrap(), ["c1", "c2"]);
+
+    // 2. Parallel calls: p1 finishes fast and is persisted BEFORE p2 finishes, without duplicates.
+    let par_seen = Arc::new(SeenAppends::default());
+    let fast = CheckingTool {
+        name: "fast",
+        parallel: true,
+        seen: Arc::clone(&par_seen),
+        wait_for: None,
+    };
+    let slow = CheckingTool {
+        name: "slow",
+        parallel: true,
+        seen: Arc::clone(&par_seen),
+        wait_for: Some("p1"),
+    };
+    let par_chat = Scripted::new(vec![
+        Completion {
+            calls: vec![
+                ToolCall {
+                    id: "p1".into(),
+                    name: "fast".into(),
+                    arguments: json!({}),
+                },
+                ToolCall {
+                    id: "p2".into(),
+                    name: "slow".into(),
+                    arguments: json!({}),
+                },
+            ],
+            ..done("")
+        },
+        done("All parallel done."),
+    ]);
+    let run = agent(&par_chat, &[&fast, &slow], None, par_seen.as_ref()).run(None, "par", &[]);
+    assert_eq!(run.answer, "All parallel done.");
+    assert_eq!(*par_seen.ids.lock().unwrap(), ["p1", "p2"]);
 }

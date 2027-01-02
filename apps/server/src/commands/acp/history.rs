@@ -53,12 +53,36 @@ impl Journal {
             keyed: BTreeSet::new(),
         };
         let mut unfinished = BTreeSet::new();
+        // Track each `key-*` `user_message` occurrence chronologically: (message_id, saw_followup,
+        // explicit `_acp_state`). A retry with the same key after `"failed"` overrides cleanly, and
+        // legacy pre-marker entries followed by real updates stay deduplicated (P3 #1).
+        let mut user_keys: Vec<(String, bool, Option<String>)> = Vec::new();
         for entry in entries(&journal.file).map_err(Error::internal)? {
             let Some(entry) = entry.map_err(Error::internal)? else {
                 continue;
             };
+            if let Some(state) = entry["_acp_state"].as_str() {
+                if let Some(mid) = entry["messageId"].as_str()
+                    && let Some((_, _, slot)) = user_keys
+                        .iter_mut()
+                        .rev()
+                        .find(|(k, _, s)| k == mid && s.is_none())
+                {
+                    *slot = Some(state.to_string());
+                }
+                continue;
+            }
             journal.sequence += 1;
-            index_key(&mut journal.keyed, &entry);
+            for (_, saw_followup, _) in &mut user_keys {
+                *saw_followup = true;
+            }
+            if entry["sessionUpdate"] == "user_message"
+                && let Some(mid) = entry["messageId"]
+                    .as_str()
+                    .filter(|mid| mid.starts_with("key-"))
+            {
+                user_keys.push((mid.to_string(), false, None));
+            }
             if entry["sessionUpdate"] == "tool_call_update"
                 && let Some(id) = entry["toolCallId"].as_str()
             {
@@ -69,6 +93,20 @@ impl Journal {
                 }
             }
         }
+        for (mid, saw_followup, state) in user_keys {
+            match state.as_deref() {
+                Some("dispatched") => {
+                    journal.keyed.insert(mid);
+                }
+                Some("failed") => {
+                    journal.keyed.remove(&mid);
+                }
+                None if saw_followup => {
+                    journal.keyed.insert(mid);
+                }
+                None | Some(_) => {}
+            }
+        }
         // A crash or disconnect can leave a tool in progress in retained history. This
         // connection owns a fresh lane; there is no longer any work behind those IDs.
         for id in unfinished {
@@ -76,6 +114,36 @@ impl Journal {
                 "toolCallId":id,"status":"failed"}))?;
         }
         Ok(journal)
+    }
+
+    /// Durably record a pending `user_message` with `sync_data()` before worker dispatch (without
+    /// marking its idempotency key as dispatched yet, P2-01).
+    pub(super) fn insert_pending(&mut self, update: &Value) -> Result<()> {
+        append_synced(&mut self.file, update).map_err(Error::internal)?;
+        self.sequence += 1;
+        Ok(())
+    }
+
+    /// Record durable worker dispatch for `message_id` and activate its idempotency key.
+    pub(super) fn mark_dispatched(&mut self, message_id: &str) -> Result<()> {
+        if message_id.starts_with("key-") {
+            self.keyed.insert(message_id.to_string());
+        }
+        append_synced(
+            &mut self.file,
+            &json!({"_acp_state":"dispatched","messageId":message_id}),
+        )
+        .map_err(Error::internal)
+    }
+
+    /// Record that dispatching `message_id` failed so replay skips it and retries may proceed.
+    pub(super) fn mark_dispatch_failed(&mut self, message_id: &str) -> Result<()> {
+        self.keyed.remove(message_id);
+        append_synced(
+            &mut self.file,
+            &json!({"_acp_state":"failed","messageId":message_id}),
+        )
+        .map_err(Error::internal)
     }
 
     pub(super) fn insert(&mut self, update: &Value) -> Result<()> {
@@ -99,6 +167,33 @@ impl Journal {
             "updatedAt":updated.map(stamp)})
     }
 
+    pub(super) fn replay_updates(&self) -> io::Result<Vec<Value>> {
+        let mut updates: Vec<(Value, bool)> = Vec::new();
+        for update in entries(&self.file)? {
+            let Some(update) = update? else {
+                continue;
+            };
+            if let Some(state) = update["_acp_state"].as_str() {
+                if state == "failed"
+                    && let Some(mid) = update["messageId"].as_str()
+                    && let Some((_, skipped)) = updates.iter_mut().rev().find(|(entry, skipped)| {
+                        !*skipped
+                            && entry["sessionUpdate"] == "user_message"
+                            && entry["messageId"].as_str() == Some(mid)
+                    })
+                {
+                    *skipped = true;
+                }
+                continue;
+            }
+            updates.push((update, false));
+        }
+        Ok(updates
+            .into_iter()
+            .filter_map(|(update, skipped)| (!skipped).then_some(update))
+            .collect())
+    }
+
     pub(super) fn replay(
         &self,
         pipe: &mut Pipe,
@@ -108,10 +203,8 @@ impl Journal {
         use crate::error::Failure;
         let unreadable =
             |why: io::Error| Failure::Environment(format!("could not replay ACP history: {why}"));
-        for update in entries(&self.file).map_err(unreadable)? {
-            if let Some(update) = update.map_err(unreadable)? {
-                version.update(pipe, id, &update)?;
-            }
+        for update in self.replay_updates().map_err(unreadable)? {
+            version.update(pipe, id, &update)?;
         }
         version.update(pipe, id, &json!({"sessionUpdate":"replay_complete"}))
     }
@@ -136,6 +229,7 @@ pub(super) fn list(store: &Sessions, filter: Option<&Path>) -> Result {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(json!({"sessions":[]})),
         Err(error) => return Err(Error::internal(error)),
     };
+    let names = store.name_index();
     let mut sessions: Vec<_> = entries
         .flatten()
         .filter_map(|entry| {
@@ -155,7 +249,7 @@ pub(super) fn list(store: &Sessions, filter: Option<&Path>) -> Result {
             let file = entry.metadata().ok()?;
             let updated = file.modified().ok()?;
             let mut session = json!({"sessionId":id,"cwd":cwd,"updatedAt":stamp(updated)});
-            let named = store
+            let named = names
                 .named(id)
                 .map(|named| called(&named.title, &named.goal));
             if let Some(title) = named.ok().filter(|title| !title.is_empty()) {
@@ -237,3 +331,12 @@ fn append(file: &mut File, entry: &Value) -> io::Result<()> {
     bytes.push(b'\n');
     file.write_all(&bytes)
 }
+
+fn append_synced(file: &mut File, entry: &Value) -> io::Result<()> {
+    append(file, entry)?;
+    session::held::sync_file(file)
+}
+
+#[cfg(test)]
+#[path = "history_tests.rs"]
+mod tests;

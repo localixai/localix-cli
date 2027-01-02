@@ -252,7 +252,11 @@ pub fn shed(kept: &mut Value) -> bool {
             Some("thinking" | "redacted_thinking")
         )
     });
-    layout.len() != before
+    let removed = layout.len() != before;
+    if removed && layout.is_empty() {
+        *kept = Value::Null;
+    }
+    removed
 }
 
 #[cfg(test)]

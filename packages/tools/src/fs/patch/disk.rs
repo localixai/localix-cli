@@ -20,6 +20,12 @@ pub(super) struct File {
     /// Where the symlink at `path` points, when the patch deletes or moves the link itself: its
     /// `now` holds no bytes of it, only that it is there, or what a move read through it.
     pub(super) link: Option<PathBuf>,
+    /// Whether the file had extra hard links when loaded (and therefore when the gate checked it):
+    /// only an approved multi-link file with matching [`Self::file_id`] may be written in place.
+    pub(super) linked: bool,
+    /// Stable filesystem identity when loaded, pinning in-place multi-link writes to the approved
+    /// inode/file object (P1-08).
+    pub(super) file_id: Option<atomic::FileId>,
     /// What is on disk, until the patch writes it; of a link, what a move read through it.
     pub(super) disk: Option<Vec<u8>>,
     /// What the hunks so far leave: `None` when there is no such file.
@@ -55,7 +61,8 @@ fn entry<'a>(
     }
     let shown = workspace.shown(&path);
     // A FIFO or a device would block the read, or never end it.
-    if let Some(meta) = fs::metadata(&path).ok().filter(|meta| !meta.is_file()) {
+    let meta = fs::metadata(&path).ok();
+    if let Some(meta) = meta.as_ref().filter(|meta| !meta.is_file()) {
         let what = match meta.is_dir() {
             true => "a directory",
             false => "not a regular file",
@@ -64,12 +71,17 @@ fn entry<'a>(
             "{shown} is {what}: {NAME} changes files"
         )));
     }
+    let info = atomic::file_info(&path).ok();
+    let linked = info.is_some_and(|info| info.linked);
+    let file_id = info.map(|info| info.id);
     let disk = contents(&path, &shown)?;
     let index = files.len();
     files.push(File {
         path,
         shown,
         link: None,
+        linked,
+        file_id,
         now: disk.clone(),
         disk,
     });
@@ -95,6 +107,8 @@ pub(super) fn deleted<'a>(
         shown: workspace.shown(&place),
         path: place,
         link: Some(target),
+        linked: false,
+        file_id: None,
         disk: None,
         now: Some(vec![]),
     });
@@ -129,6 +143,8 @@ pub(super) fn moved<'a>(
         shown: workspace.shown(&place),
         path: place,
         link: Some(target.clone()),
+        linked: false,
+        file_id: None,
         disk,
         now,
     });
@@ -179,7 +195,23 @@ pub(super) fn unchanged(file: &File) -> Result<(), ToolError> {
                 && (file.disk.is_none()
                     || contents(&file.path, &file.shown)?.as_deref() == file.disk.as_deref())
         }
-        None => contents(&file.path, &file.shown)?.as_deref() == file.disk.as_deref(),
+        None => {
+            let now_info = atomic::file_info(&file.path).ok();
+            let now_linked = now_info.is_some_and(|info| info.linked);
+            if now_linked != file.linked {
+                return Err(ToolError::Failed(format!(
+                    "{} changed its hard links while waiting for approval: read it again",
+                    file.shown
+                )));
+            }
+            if file.linked && now_info.map(|info| info.id) != file.file_id {
+                return Err(ToolError::Failed(format!(
+                    "{} changed its identity while waiting for approval: read it again",
+                    file.shown
+                )));
+            }
+            contents(&file.path, &file.shown)?.as_deref() == file.disk.as_deref()
+        }
     };
     if same {
         return Ok(());
@@ -191,20 +223,29 @@ pub(super) fn unchanged(file: &File) -> Result<(), ToolError> {
 }
 
 /// The writes of `changed` first, then its deletions, so a move that fails halfway keeps its
-/// source. A failure puts back every file already written, as it was on disk.
-pub(super) fn write(changed: &[&File]) -> Result<(), ToolError> {
+/// source. A failure puts back every file already written (and any in-place hard-linked file that
+/// failed after opening); returns `(error, rollback_failed)` so the caller never falsely claims
+/// "No file was changed." if rollback itself failed (P1-08).
+pub(super) fn write(changed: &[&File]) -> Result<(), (ToolError, bool)> {
     let (written, removed): (Vec<&File>, Vec<&File>) =
         changed.iter().copied().partition(|file| file.now.is_some());
     let mut done: Vec<&File> = vec![];
     for file in written.into_iter().chain(removed) {
         if let Err(error) = put(file) {
-            for back in done {
-                let _ = put_back(back);
+            let mut rollback_failed = false;
+            if file.linked && file.link.is_none() && file.disk.is_some() && put_back(file).is_err()
+            {
+                rollback_failed = true;
             }
-            return Err(ToolError::Failed(format!(
-                "{} could not be written: {error}",
-                file.shown
-            )));
+            for back in done {
+                if put_back(back).is_err() {
+                    rollback_failed = true;
+                }
+            }
+            return Err((
+                ToolError::Failed(format!("{} could not be written: {error}", file.shown)),
+                rollback_failed,
+            ));
         }
         done.push(file);
     }
@@ -214,13 +255,14 @@ pub(super) fn write(changed: &[&File]) -> Result<(), ToolError> {
 /// `file` as the patch leaves it: its bytes, or no file. A link the patch deleted goes first, so
 /// what takes its place is never written through it, and comes back when that cannot be written.
 fn put(file: &File) -> io::Result<()> {
+    let pinned = file.linked.then_some(file.file_id).flatten();
     match (&file.link, &file.now) {
         (Some(_), None) => unlink(&file.path),
         (None, None) => fs::remove_file(&file.path),
-        (None, Some(bytes)) => atomic::write(&file.path, bytes),
+        (None, Some(bytes)) => atomic::write_checked(&file.path, bytes, pinned),
         (Some(_), Some(bytes)) => {
             unlink(&file.path)?;
-            atomic::write(&file.path, bytes).inspect_err(|_| {
+            atomic::write_checked(&file.path, bytes, None).inspect_err(|_| {
                 let _ = put_back(file);
             })
         }
@@ -229,13 +271,14 @@ fn put(file: &File) -> io::Result<()> {
 
 /// `file` as it was on disk: its bytes, no file, or the link it was.
 fn put_back(file: &File) -> io::Result<()> {
+    let pinned = file.linked.then_some(file.file_id).flatten();
     match (&file.link, &file.disk) {
         (Some(target), _) => {
             // What the patch put in its place, if anything.
             let _ = fs::remove_file(&file.path);
             symlink(target, &file.path)
         }
-        (None, Some(bytes)) => atomic::write(&file.path, bytes),
+        (None, Some(bytes)) => atomic::write_checked(&file.path, bytes, pinned),
         (None, None) => fs::remove_file(&file.path),
     }
 }

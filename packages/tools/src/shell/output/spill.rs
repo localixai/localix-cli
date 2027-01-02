@@ -78,6 +78,16 @@ impl Spill {
         }
     }
 
+    /// Whether the spill still writes bytes (before reaching `most` or an I/O error).
+    pub(super) fn is_taking(&self) -> bool {
+        self.taking == Taking::Yes
+    }
+
+    /// Account for `count` omitted lines after the spill stopped taking bytes, in O(1).
+    pub(super) fn skip_lines(&mut self, count: usize) {
+        self.left += count;
+    }
+
     /// What was written, in the file now: for one read while the command still prints.
     pub(super) fn flush(&mut self) {
         if self.taking != Taking::Broken && self.file.flush().is_err() {

@@ -28,7 +28,7 @@ impl Names {
     /// The names of `text`, said at `place`, each counted `times`.
     pub(crate) fn meet(&mut self, text: &str, place: usize, times: usize) {
         let found: Vec<&str> = names(text).collect();
-        let each = times * POINTS * FEW / found.len().max(FEW);
+        let each = (times * POINTS * FEW / found.len().max(FEW)).max(1);
         for name in found {
             // Looked up as it is first: most were met before.
             let met = match self.0.get_mut(name) {
@@ -39,9 +39,17 @@ impl Names {
             met.1 = met.1.max(place);
         }
         if self.0.len() > MOST {
-            let mut kept = self.ranked(place);
-            kept.truncate(MOST / 2);
-            let kept: HashSet<String> = kept.into_iter().map(str::to_string).collect();
+            let keep = MOST / 2;
+            let worth = |(hits, last): (usize, usize)| hits * (EVER * place.max(1) + 10 * last);
+            let mut entries: Vec<(String, usize)> = (self.0.iter())
+                .map(|(name, met)| (name.clone(), worth(*met)))
+                .collect();
+            entries.select_nth_unstable_by(keep, |a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            let kept: HashSet<String> = entries
+                .into_iter()
+                .take(keep)
+                .map(|(name, _)| name)
+                .collect();
             self.0.retain(|name, _| kept.contains(name));
         }
     }

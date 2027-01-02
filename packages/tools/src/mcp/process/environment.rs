@@ -46,12 +46,17 @@ pub(super) fn give(
     }
     crate::shell::literal(command);
     // A plugin's `env` is the person's installed configuration and overlays the base whole
-    // (§9.1); an editor's may not reach the launcher or the model's credentials.
+    // (§9.1); an editor's may not reach the launcher or the active model's credentials.
     for var in env {
-        let kept = !hidden.contains(&var.name) && !reserved(&var.name);
+        let is_hidden = hidden.iter().any(|name| same_var(name, &var.name));
+        let kept = !is_hidden && !reserved(&var.name);
         if (plugin.is_some() || kept) && !plugged(&var.name) {
             command.env(&var.name, &var.value);
         }
+    }
+    // Keep the sandbox's scratch TMPDIR authoritative even if a plugin configured TMPDIR.
+    if let Some(scratch) = scratch {
+        command.env("TMPDIR", scratch);
     }
     if let Some(plugin) = plugin {
         command
@@ -60,18 +65,26 @@ pub(super) fn give(
     }
 }
 
+fn same_var(a: &str, b: &str) -> bool {
+    match cfg!(windows) {
+        true => a.eq_ignore_ascii_case(b),
+        false => a == b,
+    }
+}
+
 /// The plugin variables, which only llx sets (§9.1).
 fn plugged(name: &str) -> bool {
-    matches!(name, "PLUGIN_ROOT" | "PLUGIN_DATA")
+    same_var(name, "PLUGIN_ROOT") || same_var(name, "PLUGIN_DATA")
 }
 
 /// Names that change how the launcher or a shell starts, never taken from an editor's servers.
 pub(super) fn reserved(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
     ["DYLD_", "LD_", "BASH_FUNC_"]
         .iter()
-        .any(|prefix| name.starts_with(prefix))
+        .any(|prefix| upper.starts_with(prefix))
         || matches!(
-            name,
+            upper.as_str(),
             "TMPDIR" | "ENV" | "BASH_ENV" | "SHELLOPTS" | "BASHOPTS"
         )
 }

@@ -3,13 +3,15 @@
 
 use super::Composer;
 
-/// Edits kept to go back over.
+/// Edits kept to go back over, and total character budget across all snapshots.
 const KEPT: usize = 100;
+const MAX_CHARS: usize = 512 * 1024;
 
 /// The text and the cursor before each edit, the latest last.
 #[derive(Default)]
 pub(super) struct Undo {
     before: Vec<(Vec<char>, usize)>,
+    chars: usize,
     /// The last edit typed a character that the next one goes on from.
     typing: bool,
 }
@@ -24,9 +26,13 @@ impl Composer {
     /// The text as it is now, kept before it is changed.
     pub(super) fn keep(&mut self) {
         self.undo.typing = false;
-        if self.undo.before.len() == KEPT {
-            self.undo.before.remove(0);
+        while self.undo.before.len() >= KEPT
+            || (!self.undo.before.is_empty() && self.undo.chars + self.text.len() > MAX_CHARS)
+        {
+            let dropped = self.undo.before.remove(0);
+            self.undo.chars = self.undo.chars.saturating_sub(dropped.0.len());
         }
+        self.undo.chars += self.text.len();
         self.undo.before.push((self.text.clone(), self.at));
     }
 
@@ -42,6 +48,7 @@ impl Composer {
         self.undo.typing = false;
         self.anchor = None;
         if let Some((text, at)) = self.undo.before.pop() {
+            self.undo.chars = self.undo.chars.saturating_sub(text.len());
             (self.text, self.at) = (text, at);
         }
     }

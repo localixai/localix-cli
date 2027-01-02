@@ -153,10 +153,19 @@ impl AgentsTool<'_, '_> {
     /// Give each of the work's parts an agent as there is a place for one, and wait until all end.
     fn wait_out(&self, work: &mut Work) -> Result<Waited, ToolError> {
         loop {
+            if (self.kit.stopped)() {
+                return Err(ToolError::Failed(crate::gate::STOPPED.into()));
+            }
+            if (self.kit.output.ui()).is_some_and(crate::server::Ui::steering) {
+                return Ok(Waited::Steered);
+            }
             work.hear();
             while self.registry.working() < MAX_WORKING
                 && let Some(next) = work.left.pop_front()
             {
+                if (self.kit.stopped)() {
+                    return Err(ToolError::Failed(crate::gate::STOPPED.into()));
+                }
                 self.go(next, work);
             }
             // By the time there is a place for the rest, others have changed the files: their checks
@@ -166,7 +175,10 @@ impl AgentsTool<'_, '_> {
                     part.begins_late();
                 }
             }
-            let busy = working(&self.registry.lock(), &work.begun);
+            let (busy, asking_now) = {
+                let state = self.registry.lock();
+                (working(&state, &work.begun), state.asking)
+            };
             if busy == 0 && work.left.is_empty() && work.asking.is_none() {
                 return Ok(Waited::Out);
             }
@@ -176,7 +188,10 @@ impl AgentsTool<'_, '_> {
             if (self.kit.output.ui()).is_some_and(crate::server::Ui::steering) {
                 return Ok(Waited::Steered);
             }
-            (self.registry).wait_until(POLL, |state| working(state, &work.begun) < busy);
+            let waiting_ask = work.asking.is_some();
+            (self.registry).wait_until(POLL, |state| {
+                working(state, &work.begun) < busy || (waiting_ask && state.asking < asking_now)
+            });
         }
     }
 
@@ -217,7 +232,15 @@ impl AgentsTool<'_, '_> {
         };
         let mut pass = vec![];
         for (agent, check, limit) in owing {
+            if (self.kit.stopped)()
+                || (self.kit.output.ui()).is_some_and(crate::server::Ui::steering)
+            {
+                break;
+            }
             let said = self.checked(&check, limit);
+            if (self.kit.stopped)() {
+                break;
+            }
             if exit_code(&said) == Some(0) {
                 pass.push(agent.1);
                 continue;
@@ -246,7 +269,7 @@ impl AgentsTool<'_, '_> {
         let mut state = self.registry.lock();
         for child in &mut state.children {
             if begun.iter().any(|(id, _)| *id == child.session.id) {
-                child.open = child.working;
+                child.open = child.run.busy();
                 if let Some(assigned) = &mut child.part {
                     assigned.leaves = true;
                 }
@@ -301,5 +324,5 @@ fn ours<'a>(state: &'a State, begun: &'a [Begun]) -> impl Iterator<Item = &'a Ch
 
 /// How many of the parts `begun` are at work.
 fn working(state: &State, begun: &[Begun]) -> usize {
-    ours(state, begun).filter(|child| child.working).count()
+    ours(state, begun).filter(|child| child.run.busy()).count()
 }

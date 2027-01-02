@@ -85,15 +85,14 @@ impl Inputs {
     /// before did not get to read is the first thing given.
     pub(crate) fn next(&self, lane: &str) -> Option<Typed> {
         let mut lanes = self.lock();
-        let state = lanes.lanes.entry(lane.into()).or_default();
-        for entry in std::mem::take(&mut state.steered).into_iter().rev() {
-            state.queued.push_front(entry);
-        }
-        state.ready = true;
+        lanes.lanes.entry(lane.into()).or_default().ready = true;
         let mut told = false;
         loop {
             let left = lanes.left;
             let state = lanes.lanes.entry(lane.into()).or_default();
+            for entry in std::mem::take(&mut state.steered).into_iter().rev() {
+                state.queued.push_front(entry);
+            }
             let taken = match state.over || left {
                 true => Some(None),
                 false => state
@@ -135,7 +134,7 @@ impl Inputs {
             images: input.images,
         };
         self.change(&input.session, |state| {
-            match !input.later && busy && steerable(&entry) {
+            match !state.ready && !input.later && busy && steerable(&entry) {
                 true => state.steered.push(entry),
                 false => state.queued.push_back(entry),
             }

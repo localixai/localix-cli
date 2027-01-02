@@ -76,6 +76,12 @@ pub(crate) struct Rig<'a> {
     pub hidden: &'a Mutex<Vec<String>>,
     /// The session as it is written: each task, and what is made of it in the background.
     pub meta: crate::meta::Kept,
+    /// When true, the next task replaces an older workspace's persisted conversation with a fresh
+    /// WAL snapshot instead of appending a duplicate system prompt.
+    pub reset_wal: bool,
+    /// When true, restore repaired open calls or reordered results and the next task must write a
+    /// `Replace` snapshot before `TaskBegin` so the WAL matches memory without duplicates (P1-A).
+    pub snapshot_wal: bool,
     /// The threads asking for the session's title: the lane's, joined when it ends.
     pub titling: &'a mut Titling,
     pub offer: Offer<'a>,
@@ -117,7 +123,7 @@ pub(super) fn drive(
         // Dropped after the guard (made before it): the jobs and the agents are stopped first.
         let mut titling = Titling::new(base.namer.cloned());
         // Inside the scope: it is dropped while unwinding, before the scope waits for threads.
-        let _ending = Ending {
+        let _ending = super::Ending {
             jobs: lane.jobs,
             registry: lane.registry,
         };
@@ -137,7 +143,7 @@ pub(super) fn drive(
             scope,
         };
         if shared.asks && ui.as_ref().is_none_or(Ui::opens_idle_work) {
-            schedule(scope, base, lane);
+            super::schedule(scope, base, lane);
         }
         // The main agent's exchanges, kept for the agents it forks.
         let recording = Recording {
@@ -147,26 +153,20 @@ pub(super) fn drive(
         let rest: [&dyn Tool; 2] = [&agents, &jobs_tool];
         lane.tools.with_jobs(&shells, |own| {
             offers.with([own, &rest], |offer| {
-                let agent = Agent {
-                    chat: &recording,
-                    tools: offer.own(Rules::Full),
-                    rules: Rules::Full,
-                    context: context.get(),
-                    max_turns: lane.kit.max_turns,
-                    observer: base.output,
-                    schema: schema.as_ref().map(|schema| schema as &dyn Shape),
-                    inbox: Some(lane.inbox),
-                    window: 0,
-                    price: Price::Even,
-                    model: String::new(),
-                    strategy: lane.kit.strategy,
-                    hooks,
-                };
-                // Known since the context was read above.
                 if let Some(said) = context.left_out() {
                     log::warn!("{}", said.trim_end());
                     base.output.note(said);
                 }
+                let mut session = session;
+                let restored = restore(&mut session, shared.workspace.root());
+                let (agent, told) = make_agent(
+                    &recording,
+                    &offer,
+                    &context,
+                    (base, lane),
+                    (schema.as_ref(), hooks),
+                    (&session, restored.0.is_some()),
+                );
                 let mut rig = Rig {
                     agent,
                     shared,
@@ -176,14 +176,14 @@ pub(super) fn drive(
                     agents: lane.registry,
                     jobs: lane.jobs,
                     model: lane.kit.model,
-                    checkpoints: vec![],
+                    checkpoints: restored.1,
                     spent: contracts::chat::Spend::default(),
                     begun: std::time::Instant::now(),
                     session,
                     context: &context,
-                    conversation: None,
+                    conversation: restored.0,
                     mode: base.mode,
-                    told: shared.started.clone(),
+                    told,
                     ui,
                     attached: vec![],
                     opening: crate::plugins::Opening::New,
@@ -191,6 +191,8 @@ pub(super) fn drive(
                     live: base.live,
                     hidden: lane.hidden,
                     meta: crate::meta::Kept::new(record),
+                    reset_wal: restored.2,
+                    snapshot_wal: restored.3,
                     titling: &mut titling,
                     offer,
                 };
@@ -200,6 +202,84 @@ pub(super) fn drive(
             })
         })
     })
+}
+
+/// Build the lane's `Agent`, restoring saved `lean` rules/context and last-told mode on resume.
+fn make_agent<'a>(
+    chat: &'a Recording<'a>,
+    offer: &Offer<'a>,
+    context: &'a Late,
+    (base, lane): (&'a Base<'a>, &'a Lane<'a>),
+    (schema, hooks): (Option<&'a Checked>, Option<&'a dyn Hooks>),
+    (session, resumed): (&Session, bool),
+) -> (Agent<'a>, Mode) {
+    let lean = resumed && session.lean;
+    let rules = if lean { Rules::Lean } else { Rules::Full };
+    let agent = Agent {
+        chat,
+        tools: offer.own(rules),
+        rules,
+        context: if lean { context.plain() } else { context.get() },
+        max_turns: lane.kit.max_turns,
+        observer: base.output,
+        schema: schema.map(|schema| schema as &dyn Shape),
+        inbox: Some(lane.inbox),
+        window: 0,
+        price: Price::Even,
+        model: String::new(),
+        strategy: lane.kit.strategy,
+        hooks,
+    };
+    let told = resumed
+        .then(|| base.shared.modes.named(&session.mode))
+        .flatten()
+        .unwrap_or_else(|| base.shared.started.clone());
+    (agent, told)
+}
+
+type Restored = (
+    Option<Conversation>,
+    Vec<crate::checkpoints::Task>,
+    bool,
+    bool,
+);
+
+/// Restore a WAL session's full conversation and `/rewind` checkpoints when resuming in the same
+/// workspace (K8), moving `session.conversation` out to avoid holding two copies in memory.
+/// Resuming from a different workspace returns `reset_wal = true` when old messages existed so the
+/// next task writes a clean WAL snapshot instead of appending a second system prompt; repairing
+/// open calls or reordered parallel results returns `snapshot_wal = true` (P1-A).
+fn restore(session: &mut Session, root: &std::path::Path) -> Restored {
+    let place = session.conversation_place();
+    let same_place = place.is_empty() || place == root.display().to_string();
+    let messages = std::mem::take(&mut session.conversation);
+    if messages.is_empty() {
+        return (None, vec![], false, false);
+    }
+    if !same_place {
+        session.turn_places.fill(None);
+        return (None, vec![], true, false);
+    }
+    let prior = std::mem::take(&mut session.conversation_prior);
+    let (conversation, mutated) = agent::conversation::restore_session(
+        messages,
+        &session.conversation_places,
+        session.conversation_next_place,
+        session.conversation_note,
+        &prior,
+        "The previous run ended before this call's result was recorded; it may have already run \
+         or partially completed. Check current state before repeating it.",
+    );
+    let max_place = conversation.place();
+    let checkpoints = std::mem::take(&mut session.checkpoints)
+        .into_iter()
+        .filter(|cp| cp.at <= max_place)
+        .map(|cp| crate::checkpoints::Task {
+            goal: cp.goal,
+            at: cp.at,
+        })
+        .collect();
+    (Some(conversation), checkpoints, false, mutated)
 }
 
 /// The plugins' part of a lane (G1-G7) beside its servers: what did not load told, and the main
@@ -216,32 +296,6 @@ fn plugged<'a>(base: &Base<'a>, session: &Session) -> crate::plugins::Hooked<'a>
         who: crate::plugins::Who::Root,
         interrupt: base.interrupt,
         say: Box::new(|said| base.output.note(said)),
-    }
-}
-
-/// Ends the session's background work when it is dropped.
-struct Ending<'a> {
-    jobs: &'a Jobs<'a>,
-    registry: &'a Registry,
-}
-
-/// Starts the lane's scheduler thread; a session without one is told its schedules will not run.
-fn schedule<'scope>(
-    scope: &'scope std::thread::Scope<'scope, '_>,
-    base: &'scope Base,
-    lane: &'scope Lane,
-) {
-    let thread = std::thread::Builder::new().name("llx-scheduler".into());
-    if let Err(why) = thread.spawn_scoped(scope, || lane.jobs.tick()) {
-        let said = format!("llx: schedules will not run in this session (no thread: {why})");
-        base.output.note(&said);
-    }
-}
-
-impl Drop for Ending<'_> {
-    fn drop(&mut self) {
-        self.jobs.close();
-        self.registry.stop_all();
     }
 }
 
@@ -286,10 +340,18 @@ impl Rig<'_> {
     }
 
     /// The conversation the next task goes on from, told first when the mode changed since the
-    /// model last heard of it (in the context, or in an earlier note). Nothing is said when it
-    /// did not change, so the conversation's prefix stays the same for the prompt cache.
+    /// model last heard of it (in the context, or in an earlier note), or when `/rewind` cleared
+    /// the conversation while pre-conversation active turns remain (Round 5 P3 #1). Nothing is
+    /// said when unchanged, so the conversation's prefix stays the same for the prompt cache.
     pub(crate) fn told_of_mode(&mut self) -> Option<Conversation> {
-        let conversation = self.conversation.take();
+        let mut conversation = self.conversation.take();
+        if conversation.is_none()
+            && !self.agent.context.now.contains("<previous_session")
+            && let Some(block) =
+                crate::context::earlier_block(&self.session, self.shared.workspace.root())
+        {
+            conversation = Some(self.agent.tell(None, &block));
+        }
         let mode = self.mode.get();
         if mode == self.told {
             return conversation;

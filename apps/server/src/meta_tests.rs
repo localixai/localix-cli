@@ -15,6 +15,7 @@ fn turn(goal: &str) -> Turn {
         answer: String::new(),
         status: "done".into(),
         at: 1,
+        workspace: String::new(),
         steps: vec![],
     }
 }

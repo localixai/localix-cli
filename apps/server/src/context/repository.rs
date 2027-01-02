@@ -189,28 +189,28 @@ pub(crate) fn state(workspace: &Workspace, wait: Duration) -> String {
     let branch = rows.next().unwrap_or_default().trim_start_matches("## ");
     let changes: Vec<&str> = rows.collect();
     let commits = commits.filter(|log| !log.trim().is_empty());
-    let mut block = format!("<repository>\nBranch: {branch}\n");
+    let mut body = format!("Branch: {branch}\n");
     if changes.is_empty() {
-        block.push_str("Changes: none (as the session began)\n");
+        body.push_str("Changes: none (as the session began)\n");
     } else {
-        block.push_str("Changes (`git status --short`, as the session began):\n");
+        body.push_str("Changes (`git status --short`, as the session began):\n");
         for row in changes.iter().take(MOST_CHANGES) {
-            block.push_str(row);
-            block.push('\n');
+            body.push_str(row);
+            body.push('\n');
         }
         if changes.len() > MOST_CHANGES {
-            let _ = writeln!(block, "and {} more", changes.len() - MOST_CHANGES);
+            let _ = writeln!(body, "and {} more", changes.len() - MOST_CHANGES);
         }
     }
     // With no commit the branch line says so itself (`No commits yet on main`); a log that did
     // not answer in time says nothing, rather than that there is none.
     if let Some(log) = commits {
-        block.push_str("Last commits:\n");
-        block.push_str(log.trim_end());
-        block.push('\n');
+        body.push_str("Last commits:\n");
+        body.push_str(log.trim_end());
+        body.push('\n');
     }
-    block.push_str("</repository>");
-    block
+    let body = crate::printable::escape_close(&body, "repository");
+    format!("<repository>\n{body}</repository>")
 }
 
 #[cfg(test)]

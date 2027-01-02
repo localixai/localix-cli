@@ -13,6 +13,8 @@ use tools::workspace::Workspace;
 /// Lines of a check's output kept (its last), and characters of a line.
 const LINES: usize = 40;
 const LINE_CHARS: usize = 400;
+/// Maximum raw bytes buffered per output line before discarding the remainder until `\n` (R3).
+const LINE_BYTES: usize = LINE_CHARS * 4;
 /// How often the stop and the deadline are looked at.
 const TICK: Duration = Duration::from_millis(100);
 /// How long one check may run, at most: a check is a quick look, not a wait of its own.
@@ -25,7 +27,9 @@ pub(super) struct Watch<'a> {
     pub(super) command: &'a str,
     pub(super) scope: tools::shell::Scope,
     pub(super) workspace: &'a Workspace,
-    pub(super) hidden: &'a [String],
+    /// Fresh list of secret environment variables resolved before every spawned check so provider
+    /// switches mid-wait cannot expose the newly active provider's key.
+    pub(super) hidden: &'a (dyn Fn() -> Vec<String> + Sync),
     /// From one check's start to the next's.
     pub(super) every: Duration,
     pub(super) deadline: Instant,
@@ -131,18 +135,43 @@ enum Ran {
     Failed(String),
 }
 
-/// Read `stream` line by line on a thread of its own into `sent`, what is not UTF-8 replaced.
+/// Read `stream` line by line on a thread of its own into `sent`, capping per-line memory at
+/// [`LINE_BYTES`] so unbounded single-line output cannot exhaust RAM (R3).
 fn pump(stream: impl Read + Send + 'static, sent: mpsc::SyncSender<String>) {
     let reader = std::thread::Builder::new().name("llx-monitor".into());
     let started = reader.spawn(move || {
-        for line in BufReader::new(stream).split(b'\n').map_while(Result::ok) {
-            let line = line.strip_suffix(b"\r").unwrap_or(&line);
-            if sent
-                .send(String::from_utf8_lossy(line).into_owned())
-                .is_err()
-            {
-                return;
-            }
+        let mut reader = BufReader::new(stream);
+        let mut line = Vec::new();
+        loop {
+            let chunk = match reader.fill_buf() {
+                Ok([]) => break,
+                Ok(buf) => buf,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
+            let used = match chunk.iter().position(|&byte| byte == b'\n') {
+                Some(nl) => {
+                    let take = nl.min(LINE_BYTES.saturating_sub(line.len()));
+                    line.extend_from_slice(chunk.get(..take).unwrap_or_default());
+                    let trimmed = line.strip_suffix(b"\r").unwrap_or(&line);
+                    let text = String::from_utf8_lossy(trimmed).into_owned();
+                    line.clear();
+                    if sent.send(text).is_err() {
+                        return;
+                    }
+                    nl + 1
+                }
+                None => {
+                    let take = chunk.len().min(LINE_BYTES.saturating_sub(line.len()));
+                    line.extend_from_slice(chunk.get(..take).unwrap_or_default());
+                    chunk.len()
+                }
+            };
+            reader.consume(used);
+        }
+        if !line.is_empty() {
+            let trimmed = line.strip_suffix(b"\r").unwrap_or(&line);
+            let _ = sent.send(String::from_utf8_lossy(trimmed).into_owned());
         }
     });
     // No thread to read it: the stream is dropped with the closure, and the command sees it
@@ -157,13 +186,8 @@ fn run(watch: &Watch<'_>, stopped: &dyn Fn() -> bool) -> Ran {
     // inherited, and a confined one's scratch `TMPDIR`. Its environment is kept as it is: the
     // quiet variables of `bash` would change what a watched program prints.
     let quiet = tools::shell::Quiet::Off;
-    let made = tools::shell::scoped(
-        watch.command,
-        watch.scope,
-        watch.workspace,
-        watch.hidden,
-        quiet,
-    );
+    let hidden = (watch.hidden)();
+    let made = tools::shell::scoped(watch.command, watch.scope, watch.workspace, &hidden, quiet);
     let (mut shell, _held) = match made {
         Ok(made) => made,
         Err(error) => return Ran::Failed(format!("the command could not start: {error}")),
@@ -187,7 +211,7 @@ fn run(watch: &Watch<'_>, stopped: &dyn Fn() -> bool) -> Ran {
     }
     drop(sent);
     let started = Instant::now();
-    let limit = started + watch.every.min(MAX_CHECK);
+    let limit = (started + watch.every.min(MAX_CHECK)).min(watch.deadline);
     let mut kept: VecDeque<String> = VecDeque::new();
     let mut keep = |line: String| {
         if kept.len() == LINES {
@@ -212,7 +236,19 @@ fn run(watch: &Watch<'_>, stopped: &dyn Fn() -> bool) -> Ran {
             return Ran::Stopped;
         }
         match received.recv_timeout(TICK) {
-            Ok(line) => keep(line),
+            Ok(line) => {
+                keep(line);
+                for _ in 0..256 {
+                    match received.try_recv() {
+                        Ok(more) => keep(more),
+                        Err(mpsc::TryRecvError::Empty) => break,
+                        Err(mpsc::TryRecvError::Disconnected) => {
+                            closed = true;
+                            break;
+                        }
+                    }
+                }
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => closed = true,
         }

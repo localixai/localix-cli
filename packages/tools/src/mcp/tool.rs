@@ -105,6 +105,12 @@ impl Mcp<'_> {
         if cfg!(windows) {
             let mut engine = Command::new(self.llx);
             engine.arg(ENGINE);
+            engine.env_clear();
+            for name in ["SYSTEMROOT", "SYSTEMDRIVE", "TEMP", "TMP"] {
+                if let Some(value) = std::env::var_os(name) {
+                    engine.env(name, value);
+                }
+            }
             return Ok((engine, Held::default()));
         }
         // What keeps it from starting, or breaks it, comes where its own words do.
@@ -115,8 +121,18 @@ impl Mcp<'_> {
             false => Scope::Open,
         };
         let (workspace, hidden) = (self.servers.workspace, (self.servers.hidden)());
-        shell::scoped_writing(&script, scope, workspace, &hidden, Quiet::Off, &[])
-            .map_err(|_private| Failure::Broken("the program's engine could not be confined"))
+        let (mut command, held) =
+            shell::scoped_writing(&script, scope, workspace, &hidden, Quiet::Off, &[]).map_err(
+                |_private| Failure::Broken("the program's engine could not be confined"),
+            )?;
+        // The QuickJS engine never needs the caller's environment: clear everything except a
+        // minimal PATH for `sh` and its scratch TMPDIR.
+        command.env_clear();
+        command.env("PATH", "/usr/bin:/bin");
+        if let Some(scratch) = held.scratch() {
+            command.env("TMPDIR", scratch);
+        }
+        Ok((command, held))
     }
 }
 

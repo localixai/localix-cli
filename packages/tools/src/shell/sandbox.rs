@@ -134,7 +134,7 @@ pub(super) fn writable(root: &Path) -> Option<&Path> {
     // A home whose place cannot be told may be in it.
     let apart =
         |home: PathBuf| crate::workspace::real(&home).is_ok_and(|home| !home.starts_with(root));
-    crate::home().is_none_or(apart).then_some(root)
+    crate::home().is_some_and(apart).then_some(root)
 }
 
 /// Whether this system can confine a command at all: Windows cannot, nor can a Linux without
@@ -168,14 +168,13 @@ pub(super) fn confined(
     Ok((shell, held))
 }
 
-/// Landlock grants what it lets read and cannot take a path out of it: `kept` is left to the
-/// workspace's own check, and nothing is written but the scratch and the folders `also` (`writable`
-/// gives no place here).
+/// Landlock grants what it lets read and write: `kept` is excluded via ancestor-chain sibling
+/// read grants, and nothing is written except the scratch directory, `/dev/null`, and `also`.
 #[cfg(target_os = "linux")]
 pub(super) fn confined(
     command: &str,
     _writes: Option<&Path>,
-    _kept: &[PathBuf],
+    kept: &[PathBuf],
     also: &[PathBuf],
 ) -> io::Result<(Command, Held)> {
     let scratch = scratch()?;
@@ -184,7 +183,7 @@ pub(super) fn confined(
         scratch: Some(scratch.clone()),
         rules: None,
     };
-    let rules = linux::rules(&scratch, also)?;
+    let rules = linux::rules(&scratch, kept, also)?;
     let shell = linux::shell(command, &rules)?;
     held.rules = Some(rules);
     Ok((shell, held))

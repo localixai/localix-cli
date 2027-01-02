@@ -99,12 +99,26 @@ pub(crate) fn gather(environment: &Environment) -> Gathered {
     }
 }
 
+/// Build the `<previous_session>` summary block for `session` when resuming without a full
+/// same-workspace WAL conversation, or `None` when no summary block is needed. Avoids cloning
+/// `Session` or hydrated conversations inside [`late::Late::resumed`] (P2-10).
+pub(crate) fn earlier_block(session: &Session, root: &Path) -> Option<String> {
+    let here = root.display().to_string();
+    let place = session.conversation_place();
+    let has_full = !session.conversation.is_empty() && (place.is_empty() || place == here);
+    let active = session.active_turn_list();
+    (!active.is_empty() && !has_full).then(|| earlier(session, &active, root))
+}
+
 /// What is a session's own in the context, `fresh`, going on from `session` with what it did
-/// before: a resumed run, or a saved session opened in a lane of its own.
+/// before: a resumed run, or a saved session opened in a lane of its own. When the session carries
+/// its full WAL conversation in the same workspace, the restored conversation already holds every
+/// message and needs no summary block.
+#[cfg(test)]
 pub(crate) fn resumed(fresh: &str, session: &Session, root: &Path) -> String {
-    match session.turns.is_empty() {
-        true => fresh.to_string(),
-        false => format!("{fresh}\n\n{}", earlier(session, root)),
+    match earlier_block(session, root) {
+        None => fresh.to_string(),
+        Some(block) => format!("{fresh}\n\n{block}"),
     }
 }
 
@@ -198,18 +212,55 @@ const NONE_FOUND: &str = "No project instructions: no AGENTS.md or CLAUDE.md fro
     root down to the working directory.";
 
 /// What an earlier session asked and how each task ended, newest kept when it is long, and where
-/// it ran when that is not `root`.
-fn earlier(session: &Session, root: &Path) -> String {
+/// it ran when that is not `root`. Annotates per-turn workspaces when tasks spanned multiple
+/// directories (P2-07) and escapes the entire inner body against closing-tag injection.
+fn earlier<'a>(
+    session: &'a Session,
+    active: &[&'a contracts::history::Turn],
+    root: &Path,
+) -> String {
+    let fallback_place = session.turns_place();
+    let turn_place = |turn: &'a contracts::history::Turn| -> &'a str {
+        if !turn.workspace.is_empty() {
+            turn.workspace.as_str()
+        } else {
+            fallback_place
+        }
+    };
+    let mut distinct: Vec<&str> = Vec::new();
+    for turn in active {
+        let dir = turn_place(turn);
+        if !dir.is_empty() && !distinct.contains(&dir) {
+            distinct.push(dir);
+        }
+    }
+    let multi_workspace = distinct.len() > 1;
+    let here = root.display().to_string();
     let mut left = PREVIOUS_LIMIT;
     let mut turns = vec![];
-    for (number, turn) in session.turns.iter().enumerate().rev() {
+    for (number, turn) in active.iter().enumerate().rev() {
         let answer = cut(turn.answer.trim(), ANSWER_LIMIT);
-        let entry = format!(
-            "{}. Task: {}\n   Ended: {}\n   Answer: {answer}",
-            number + 1,
-            goal(&turn.goal),
-            turn.status
-        );
+        let entry = if multi_workspace {
+            let dir = turn_place(turn);
+            let note = if !dir.is_empty() && dir != here {
+                " (not in this workspace)"
+            } else {
+                ""
+            };
+            format!(
+                "{}. Task: {}\n   Workspace: {dir}{note}\n   Ended: {}\n   Answer: {answer}",
+                number + 1,
+                goal(&turn.goal),
+                turn.status
+            )
+        } else {
+            format!(
+                "{}. Task: {}\n   Ended: {}\n   Answer: {answer}",
+                number + 1,
+                goal(&turn.goal),
+                turn.status
+            )
+        };
         // Each entry is capped, so an older one may still fit after a newer did not.
         if entry.len() > left {
             continue;
@@ -218,20 +269,26 @@ fn earlier(session: &Session, root: &Path) -> String {
         turns.push(entry);
     }
     turns.reverse();
-    let here = root.display().to_string();
-    let place = match session.workspace.as_str() {
-        "" => String::new(),
-        dir if dir == here => format!("Its tasks ran in this workspace, {dir}.\n"),
-        dir => format!(
-            "Its tasks ran in {dir}, not in this workspace: what they changed is there, not here.\n"
-        ),
+    let place = if multi_workspace {
+        "Its tasks ran across multiple workspaces (noted per task below); what each changed is in \
+         its workspace.\n"
+            .to_string()
+    } else {
+        match distinct.first().copied().unwrap_or("") {
+            "" => String::new(),
+            dir if dir == here => format!("Its tasks ran in this workspace, {dir}.\n"),
+            dir => format!(
+                "Its tasks ran in {dir}, not in this workspace: what they changed is there, not here.\n"
+            ),
+        }
     };
+    let inner =
+        crate::printable::escape_close(&format!("{place}{}", turns.join("\n")), "previous_session");
+    let id = crate::printable::escape_attr(&session.id);
     format!(
-        "<previous_session id=\"{}\">\nThis continues an earlier session. Its conversation was \
+        "<previous_session id=\"{id}\">\nThis continues an earlier session. Its conversation was \
          not kept, only each task and how it ended; check the current state with the tools.\n\
-         {place}{}\n</previous_session>",
-        session.id,
-        turns.join("\n")
+         {inner}\n</previous_session>"
     )
 }
 

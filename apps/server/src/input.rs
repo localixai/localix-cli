@@ -109,7 +109,10 @@ fn assemble(arg: Option<&str>, stdin: Option<&str>) -> Result<String, Failure> {
                 "no prompt: llx exec \"<task>\", or pipe one in (stdin was empty)".into(),
             ));
         }
-        (Some(prompt), Some(text)) => format!("{}\n\n<stdin>\n{text}\n</stdin>", prompt.trim()),
+        (Some(prompt), Some(text)) => {
+            let safe = crate::printable::escape_close(text, "stdin");
+            format!("{}\n\n<stdin>\n{safe}\n</stdin>", prompt.trim())
+        }
         (Some(prompt), None) => prompt.trim().to_string(),
     };
     if text.trim().is_empty() {

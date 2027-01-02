@@ -249,8 +249,8 @@ fn offer_rows(app: &App, offers: &[Offer], width: usize) -> Vec<Line<'static>> {
             ])
         };
         let line = match offer {
-            Offer::Command(name, what) => row(format!("  /{name:<10}"), what),
-            Offer::Mode(name, what) => row(format!("  {name:<12}"), what),
+            Offer::Command(name, what) => row(format!("  /{:<10}", printable(name)), what),
+            Offer::Mode(name, what) => row(format!("  {:<12}", printable(name)), what),
             Offer::File(path) => Line::from(Span::styled(
                 format!("  {}", cut(&printable(path), width.saturating_sub(2))),
                 name_style,
@@ -271,7 +271,7 @@ fn command_context(text: &str, current: &str) -> Option<String> {
         None if alone => "enter to list",
         None => return None,
     };
-    Some(format!("mode  ›  current: {current} · {keys}"))
+    Some(format!("mode  ›  current: {} · {keys}", printable(current)))
 }
 
 /// An entry that waits: a key's by what it does, not the sequence it sent.
@@ -306,7 +306,7 @@ fn footer(app: &App, now: Instant) -> String {
     if app.escaped.is_some_and(window) && app.composer.is_empty() && app.busy().is_none() {
         return "esc again to rewind".into();
     }
-    let mode = format!("{} mode · shift+tab to cycle", app.lane().mode);
+    let mode = format!("{} mode · shift+tab to cycle", printable(&app.lane().mode));
     let mode = match running(app) {
         Some(running) => format!("{mode} · {running}"),
         None => mode,

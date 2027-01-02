@@ -16,8 +16,12 @@ use super::{live, style, terminal};
 
 /// How often the live area is redrawn while something runs (the spinner's frame).
 pub(super) const FRAME: Duration = Duration::from_millis(80);
-/// How long the interface waits for input while nothing runs.
+/// How long the interface waits for input while a short countdown or watch is active.
 const IDLE: Duration = Duration::from_secs(1);
+/// How long the interface waits when completely idle (no animation, no watch, no countdown).
+const DEEP_IDLE: Duration = Duration::from_secs(5);
+/// Maximum queued inputs drained per frame so floods never starve rendering or Ctrl-C.
+const MAX_BATCH: usize = 256;
 /// How long a command the person waits on may take.
 pub(super) const ANSWER: Duration = Duration::from_secs(5);
 /// Characters that came at once and are taken for a paste: a terminal that does not mark pastes
@@ -41,16 +45,26 @@ pub(super) fn draw(mut app: App, inbox: &Receiver<Input>, seat: &Seat) -> Vec<Li
     let mut over = false;
     let mut shown = None;
     while !over {
-        let wait = if app.moving() { FRAME } else { IDLE };
+        let wait = if app.moving() {
+            FRAME
+        } else if app.watching.is_some()
+            || app.quitting.is_some()
+            || app.escaped.is_some()
+            || app.settling.is_some()
+        {
+            IDLE
+        } else {
+            DEEP_IDLE
+        };
         let first = match inbox.recv_timeout(wait) {
             Ok(input) => Some(input),
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => break,
         };
-        // Everything that came at once is drawn once. Many characters at once are a paste from
-        // a terminal that does not mark pastes (a dropped file among them).
+        // Everything that came at once is drawn once (bounded per frame so floods never starve
+        // rendering or stop keys).
         let mut typed = 0;
-        for input in first.into_iter().chain(inbox.try_iter()) {
+        for input in first.into_iter().chain(inbox.try_iter()).take(MAX_BATCH) {
             if let Input::Key(key) = &input
                 && matches!(key.code, crossterm::event::KeyCode::Char(_))
             {
@@ -59,6 +73,9 @@ pub(super) fn draw(mut app: App, inbox: &Receiver<Input>, seat: &Seat) -> Vec<Li
             let action = app.input(input, Instant::now());
             over |= act(action, &mut app, &mut screen, &mut shown, seat);
             flush(&mut app, &seat.client);
+            if over {
+                break;
+            }
         }
         if typed >= BURST && app.questions.is_empty() {
             app.adopt_paths();
@@ -67,26 +84,47 @@ pub(super) fn draw(mut app: App, inbox: &Receiver<Input>, seat: &Seat) -> Vec<Li
         app.poll(now);
         app.write_frame(now);
         flush(&mut app, &seat.client);
-        if app.take_replay() {
-            let _ = screen.reset();
-        }
-        let history = app.take_history();
-        let drawn = match over {
-            true => (vec![], None),
-            false => live::render(&app, now),
-        };
-        // An idle tick or a key that changed nothing draws nothing.
-        if history.blocks.is_empty() && shown.as_ref() == Some(&drawn) {
-            continue;
-        }
-        let _ = screen.frame(history, &drawn.0, drawn.1, app.height, app.width);
-        shown = Some(drawn);
+        render_tick(&mut app, &mut screen, &mut shown, over, now);
     }
     let _ = screen.clear();
     match app.left {
         true => app.farewell(),
         false => vec![],
     }
+}
+
+/// Apply any pending viewport/full reset and draw one frame when history or live content changed.
+pub(crate) fn render_tick<W: io::Write>(
+    app: &mut App,
+    screen: &mut Screen<W>,
+    shown: &mut Option<(Vec<Line<'static>>, Option<super::screen::Cursor>)>,
+    over: bool,
+    now: Instant,
+) {
+    if let Some(clear_scrollback) = app.take_replay_clear() {
+        let _ = match clear_scrollback {
+            true => screen.reset(),
+            false => screen.reset_viewport(),
+        };
+        // The screen was cleared; force the live frame to redraw even if unchanged.
+        *shown = None;
+    }
+    let drawn = match over {
+        true => (vec![], None),
+        false => live::render(app, now),
+    };
+    let live_rows: usize = drawn
+        .0
+        .iter()
+        .map(|line| super::wrap::fit(line.clone(), app.width).len())
+        .sum();
+    let history = app.take_history_for(live_rows);
+    // An idle tick or a key that changed nothing draws nothing.
+    if history.blocks.is_empty() && shown.as_ref() == Some(&drawn) {
+        return;
+    }
+    let _ = screen.frame(history, &drawn.0, drawn.1, app.height, app.width);
+    *shown = Some(drawn);
 }
 
 /// What the person asked for that the interface cannot do itself; whether the session is over.
@@ -105,6 +143,12 @@ fn act(
             // Notepad ends its lines as Windows does.
             let text = super::composer::cleaned(&text);
             app.composer.set(text.trim_end_matches('\n'));
+            if let Ok((width, height)) = crossterm::terminal::size()
+                && width > 0
+                && height > 0
+            {
+                app.input(Input::Resize(width, height), Instant::now());
+            }
             *shown = None;
         }
         Some(Action::Suspend) => {

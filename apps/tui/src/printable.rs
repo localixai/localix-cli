@@ -25,16 +25,25 @@ pub(crate) fn is_printable(text: &str) -> bool {
     !text.contains(redraws)
 }
 
-/// Whether `c` could redraw what the person reads.
-fn redraws(c: char) -> bool {
+/// Whether `c` could redraw what the person reads or hide text from them.
+pub(crate) fn redraws(c: char) -> bool {
     c.is_control() || reorders(c)
 }
 
-/// The bidirectional marks and overrides that change the order text is shown in.
+/// The bidirectional marks, line separators and invisible spoofing characters that change or hide
+/// how text is shown.
 fn reorders(c: char) -> bool {
     matches!(
         c,
-        '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+        '\u{061c}'
+            | '\u{200b}'
+            | '\u{200e}'
+            | '\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{feff}'
+            | '\u{e0000}'..='\u{e007f}'
     )
 }
 

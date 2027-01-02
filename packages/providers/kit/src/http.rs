@@ -150,12 +150,16 @@ impl Web {
 
     /// `ask` on an agent of its own, ended once `wait` says nobody wants the answer.
     pub(crate) fn on_agent<T>(&self, wait: Wait<'_>, ask: impl FnOnce(&ureq::Agent) -> T) -> T {
+        const MAX_IDLE: usize = 8;
         let free = || self.free.lock().unwrap_or_else(PoisonError::into_inner);
         let kept = free().pop();
         let agent = kept.unwrap_or_else(|| agent(self.app, self.timeout));
         let (answer, ended) = wait.watched(&agent, || ask(&agent));
         if !ended {
-            free().push(agent);
+            let mut pool = free();
+            if pool.len() < MAX_IDLE {
+                pool.push(agent);
+            }
         }
         answer
     }

@@ -1,14 +1,15 @@
 //! The chat model a session thinks with, switchable between tasks: `/login` puts in the one it
 //! chose without rebuilding the agent, its tools or its conversation.
 
-use std::sync::RwLock;
+use std::sync::{Arc, Mutex};
 
 use contracts::chat::{Chat, ChatError, Completion, Request};
 
 use crate::choice::Choice;
 use crate::providers::{self, Provider};
+use crate::sync::lock;
 
-pub(crate) struct LiveChat(RwLock<Box<dyn Chat>>);
+pub(crate) struct LiveChat(Mutex<Arc<dyn Chat>>);
 
 impl LiveChat {
     /// The model of `choice` (one that asks to sign in, when there is no sign-in yet), its keys
@@ -22,18 +23,18 @@ impl LiveChat {
     }
 
     pub(crate) fn new(chat: Box<dyn Chat>) -> Self {
-        Self(RwLock::new(chat))
+        Self(Mutex::new(Arc::from(chat)))
     }
 
-    /// Think with `chat` from the next request on.
+    /// Think with `chat` from the next request on without blocking on an in-flight request (R6).
     pub(crate) fn set(&self, chat: Box<dyn Chat>) {
-        *self.0.write().unwrap_or_else(|poison| poison.into_inner()) = chat;
+        *lock(&self.0) = Arc::from(chat);
     }
 }
 
 impl Chat for LiveChat {
     fn complete(&self, request: Request) -> Result<Completion, ChatError> {
-        let chat = self.0.read().unwrap_or_else(|poison| poison.into_inner());
+        let chat = Arc::clone(&lock(&self.0));
         chat.complete(request)
     }
 }

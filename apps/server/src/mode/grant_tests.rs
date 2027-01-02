@@ -16,9 +16,11 @@ fn words(subject: Subject<'_>, summary: &str) -> String {
 #[test]
 fn the_choice_says_what_it_covers() {
     let command = |line| words(Subject::Command(line), line);
-    assert_eq!(command("npm install left-pad"), "npm install *");
+    assert_eq!(command("npm test unit"), "npm test *");
     assert_eq!(command("cargo test parser 2>&1"), "cargo test *");
     for exact in [
+        "npm install left-pad",
+        "cargo install ripgrep",
         "cargo run -- x",
         "git push origin main",
         "cargo test\nrm -rf x",
@@ -27,10 +29,10 @@ fn the_choice_says_what_it_covers() {
         // An option may name a program to run, and a glob or a quote may hide one.
         "cargo test -q",
         "go vet -vettool=./x",
-        "npm install \"--script-shell=./x\"",
-        "npm install *",
-        "pip install x <list",
-        "npm install x >log",
+        "npm test \"--script-shell=./x\"",
+        "npm test *",
+        "cargo test x <list",
+        "cargo test x >log",
     ] {
         assert_eq!(command(exact), "this command", "{exact}");
     }

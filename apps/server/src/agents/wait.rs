@@ -23,14 +23,23 @@ impl AgentsTool<'_, '_> {
         let ui = self.kit.output.ui();
         let until = Instant::now() + timeout;
         loop {
-            let state = self.registry.lock();
+            // Copy out state under `Registry::state` and release it before locking `Queue` (R6).
+            let (active_ids, working): (Vec<String>, Vec<String>) = {
+                let state = self.registry.lock();
+                let active = (state.children.iter())
+                    .filter(|c| c.run.busy())
+                    .map(|c| c.session.id.clone())
+                    .collect();
+                let names = (state.children.iter())
+                    .filter(|c| c.run.busy())
+                    .map(|c| format!("`{}`", c.session.name))
+                    .collect();
+                (active, names)
+            };
             let queue = &self.registry.queue;
             let targets: Vec<String> = match named.is_empty() {
-                true => state
-                    .children
-                    .iter()
-                    .filter(|c| c.working)
-                    .map(|c| c.session.id.clone())
+                true => active_ids
+                    .into_iter()
                     .chain(queue.keys(crate::arrivals::AGENT_RESULT))
                     .collect(),
                 false => named.clone(),
@@ -41,12 +50,6 @@ impl AgentsTool<'_, '_> {
                 .iter()
                 .map(|e| e.render())
                 .collect();
-            let working: Vec<String> = state
-                .children
-                .iter()
-                .filter(|c| c.working)
-                .map(|c| format!("`{}`", c.session.name))
-                .collect();
             let still = match working.is_empty() {
                 true => String::new(),
                 false => format!("\n\nStill working: {}.", working.join(", ")),
@@ -54,20 +57,6 @@ impl AgentsTool<'_, '_> {
             if !answers.is_empty() {
                 return Ok(ToolOutput::from(format!("{}{still}", answers.join("\n\n"))));
             }
-            let busy = state
-                .children
-                .iter()
-                .any(|c| c.working && targets.contains(&c.session.id));
-            if !busy {
-                return Ok(ToolOutput::showing(
-                    format!(
-                        "No agent you wait for is working, and none has an answer waiting: an \
-                         answer that came already is above, as an `<agent_result>` message.{still}"
-                    ),
-                    "None of them was working",
-                ));
-            }
-            drop(state);
             if (self.kit.stopped)() {
                 return Err(ToolError::Failed(crate::gate::STOPPED.into()));
             }
@@ -80,6 +69,33 @@ impl AgentsTool<'_, '_> {
                     "Ended early to read your message",
                 ));
             }
+            let busy_count = {
+                let state = self.registry.lock();
+                state
+                    .children
+                    .iter()
+                    .filter(|c| c.run.busy() && targets.contains(&c.session.id))
+                    .count()
+            };
+            if busy_count == 0 {
+                // One last check of the queue in case an agent posted between our first look and
+                // its transition to idle (R7).
+                let late: Vec<String> = queue
+                    .take_keyed(crate::arrivals::AGENT_RESULT, &keys)
+                    .iter()
+                    .map(|e| e.render())
+                    .collect();
+                if !late.is_empty() {
+                    return Ok(ToolOutput::from(format!("{}{still}", late.join("\n\n"))));
+                }
+                return Ok(ToolOutput::showing(
+                    format!(
+                        "No agent you wait for is working, and none has an answer waiting: an \
+                         answer that came already is above, as an `<agent_result>` message.{still}"
+                    ),
+                    "None of them was working",
+                ));
+            }
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return Ok(ToolOutput::from(format!(
@@ -87,7 +103,16 @@ impl AgentsTool<'_, '_> {
                     timeout.as_secs()
                 )));
             }
-            self.registry.wait_change(left.min(POLL));
+            // Wait under `Registry::state` checking the target busy count so a finish right after
+            // our look is never missed (R7).
+            self.registry.wait_until(left.min(POLL), |state| {
+                let now = state
+                    .children
+                    .iter()
+                    .filter(|c| c.run.busy() && targets.contains(&c.session.id))
+                    .count();
+                now < busy_count
+            });
         }
     }
 }

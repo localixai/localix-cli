@@ -1,6 +1,7 @@
 //! The agent's tool protocol: a tool says what it is for and what arguments it takes, and turns a
 //! call into text for the model. A tool knows nothing of the agent or the model that calls it.
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 /// How a tool is offered to the model.
@@ -150,14 +151,14 @@ pub struct Salvaged {
 }
 
 /// Something of a call's that the model sees: what the words beside it call it, and itself.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Seen {
     pub name: String,
     pub media: Media,
 }
 
 /// What a model takes beside text.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Media {
     Picture(Image),
     /// A PDF, in base64.
@@ -176,7 +177,7 @@ impl Media {
 }
 
 /// An encoded picture, as a model reads it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Image {
     /// `image/jpeg`, `image/png`.
     pub media_type: String,

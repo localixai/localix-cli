@@ -372,13 +372,20 @@ impl Term {
 
     /// One frame at `now`; the rows the terminal shows then, normalized.
     pub(crate) fn draw(&mut self, app: &mut App, now: Instant) -> String {
-        if app.take_replay() {
-            let reset = self.screen.reset();
+        if let Some(clear_scrollback) = app.take_replay_clear() {
+            let reset = match clear_scrollback {
+                true => self.screen.reset(),
+                false => self.screen.reset_viewport(),
+            };
             assert!(reset.is_ok(), "the terminal resets: {reset:?}");
         }
         app.write_frame(now);
-        let history = app.take_history();
         let (live, cursor) = live::render(app, now);
+        let live_rows: usize = live
+            .iter()
+            .map(|line| super::wrap::fit(line.clone(), app.width).len())
+            .sum();
+        let history = app.take_history_for(live_rows);
         let drawn = (self.screen).frame(history, &live, cursor, app.height, app.width);
         assert!(drawn.is_ok(), "the frame is drawn: {drawn:?}");
         self.contents()

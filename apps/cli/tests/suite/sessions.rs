@@ -164,3 +164,148 @@ fn a_list_that_leaves_older_sessions_out_says_how_many_and_where() {
     let stderr = text(&list.stderr);
     assert!(stderr.starts_with("… 1 older session in "), "{stderr}");
 }
+
+#[cfg(unix)]
+fn follow_while_locked(home: &Home, session_id: &str, stop_at: &str) -> String {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    let file = home.path().join(format!("sessions/{session_id}.jsonl"));
+    let holder = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&file)
+        .unwrap();
+    holder.lock().unwrap();
+    let mut follow_cmd = home.llx(&["resume", "--follow", session_id]);
+    follow_cmd
+        .current_dir(home.path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut follower = follow_cmd.spawn().unwrap();
+    let stdout = follower.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::sync_channel::<String>(64);
+    let reader_thread = std::thread::Builder::new()
+        .name("follow-reader".into())
+        .spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                if tx.send(std::mem::take(&mut line)).is_err() {
+                    break;
+                }
+            }
+        })
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut streamed = String::new();
+    while !streamed.contains(stop_at) {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        match rx.recv_timeout(left) {
+            Ok(line) => streamed.push_str(&line),
+            Err(_) => break,
+        }
+    }
+    let _ = follower.kill();
+    let _ = follower.wait();
+    let _ = reader_thread.join();
+    drop(holder);
+    streamed
+}
+
+#[cfg(unix)]
+#[test]
+fn sigkill_mid_run_recovers_completed_step_resumes_and_follow_streams_while_locked() {
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    use crate::common::eventually;
+    use crate::common::model::Reply;
+    use serde_json::json;
+
+    let home = Home::new();
+    let marker = home.path().join("step1.done");
+    let model = Model::start(vec![
+        Reply::call(
+            "bash",
+            json!({"command": format!("touch {}", marker.display())}),
+        ),
+        Reply::call("bash", json!({"command": "sleep 30"})),
+    ]);
+    let mut cmd = home.with_model(&model, &["exec", "-y", "do two steps"]);
+    cmd.current_dir(home.path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().unwrap();
+
+    let sessions_dir = home.path().join("sessions");
+    let session_id = eventually(Duration::from_secs(15), Duration::from_millis(50), || {
+        if !marker.exists() {
+            return None;
+        }
+        for entry in std::fs::read_dir(&sessions_dir).ok()?.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                continue;
+            }
+            let raw = std::fs::read_to_string(&path).ok()?;
+            // Wait specifically for the serialized `step_start` line of step 2 (`sleep 30`), not
+            // merely the earlier assistant message carrying the tool call arguments (P2-15).
+            let has_step2_start = raw
+                .lines()
+                .any(|line| line.contains("\"type\":\"step_start\"") && line.contains("sleep 30"));
+            if has_step2_start {
+                return path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .map(str::to_string);
+            }
+        }
+        None
+    })
+    .expect("session WAL should record step 1 and step 2 start before SIGKILL");
+
+    child.kill().unwrap();
+    let _ = child.wait();
+
+    let saved = home.session(&session_id);
+    assert_eq!(saved["turns"][0]["status"], "interrupted");
+    let steps = saved["turns"][0]["steps"].as_array().unwrap();
+    assert!(
+        steps
+            .iter()
+            .any(|s| s["what"] == "bash" && s["failed"] != json!(true)),
+        "completed step 1 must survive SIGKILL: {steps:?}"
+    );
+    assert!(
+        steps.iter().any(
+            |s| s["detail"].as_str().is_some_and(|d| d.contains("sleep 30"))
+                && s["failed"] == json!(true)
+        ),
+        "in-flight step 2 must be marked failed on SIGKILL: {steps:?}"
+    );
+
+    let model2 = Model::start(vec![Reply::done("Recovered cleanly.")]);
+    let mut resume_cmd = home.with_model(
+        &model2,
+        &["exec", "resume", &session_id, "finish after crash"],
+    );
+    let resumed = output(resume_cmd.current_dir(home.path()));
+    assert_eq!(resumed.status.code(), Some(0), "{}", text(&resumed.stderr));
+    let resumed_prompt = said(&model2, 0);
+    assert!(
+        resumed_prompt.contains("may have already run"),
+        "{resumed_prompt}"
+    );
+    assert!(
+        resumed_prompt.contains("finish after crash"),
+        "{resumed_prompt}"
+    );
+
+    let streamed = follow_while_locked(&home, &session_id, "Recovered cleanly.");
+    assert!(
+        streamed.contains("do two steps") && streamed.contains("Recovered cleanly."),
+        "follow must stream WAL events while session is held: {streamed:?}"
+    );
+}

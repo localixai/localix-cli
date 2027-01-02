@@ -7,20 +7,15 @@ use contracts::gate::{Effect, Needs, Subject};
 
 use crate::rules::bare_command;
 
-/// The programs whose second word names one thing they do, and the words of theirs that say
-/// enough to be allowed with any names after them. What an install brings in and a test runs is
-/// code: that is what was allowed. An option is not, as one may name another program to run (`go
-/// vet -vettool`, `cargo --config`, `npm --script-shell`): [`bare_command`] takes none.
-const SUBCOMMANDS: [(&str, &str); 6] = [
-    (
-        "cargo",
-        "add bench build check clippy doc fetch fmt install test update",
-    ),
-    ("npm pnpm yarn bun", "add ci install test"),
-    ("go", "build get test vet"),
-    ("pip pip3", "install"),
-    ("uv", "add sync"),
-    ("brew", "install"),
+/// The build/test subcommands that may be wildcarded with any target arguments. Package-install
+/// subcommands (`install`, `add`, `get`) are intentionally excluded so approving one package does
+/// not pre-approve installing arbitrary untrusted packages. An option is never wildcarded, as one
+/// may name another program to run (`go vet -vettool`, `cargo --config`): [`bare_command`] takes
+/// none.
+const SUBCOMMANDS: [(&str, &str); 3] = [
+    ("cargo", "bench build check clippy doc fmt test"),
+    ("npm pnpm yarn bun", "test"),
+    ("go", "build test vet"),
 ];
 
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -45,7 +40,8 @@ enum What {
         shown: String,
     },
     File(String),
-    /// An MCP server by its whole address, whatever is done there.
+    /// An MCP server by its address: covers its operations (`tools/list`, `tools/call`) on that
+    /// server alone, never another server or the shell.
     Server(String),
     /// Nothing to tell one call from another by (a schedule).
     Any,
@@ -65,7 +61,8 @@ impl Grant {
             Subject::Path(path) => What::File(path.to_string()),
             // The address holds no blank: what is done there follows the first.
             Subject::Address(address) => {
-                What::Server(address.split(' ').next().unwrap_or_default().to_string())
+                let server = address.split(' ').next().unwrap_or(address);
+                What::Server(server.to_string())
             }
             Subject::None => What::Any,
         };

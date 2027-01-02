@@ -129,20 +129,48 @@ fn known(id: &str) -> Result<Provider, Error> {
         .ok_or_else(|| Error::params(format!("Unknown provider {id}")))
 }
 
-/// `url` when it is an address a request can go to: http or https, with a host.
+/// `url` when it is an address a request can go to: `https://` anywhere, or `http://` on
+/// loopback alone, with a valid host, no userinfo, no fragment, and visible ASCII only.
 fn address(url: &str) -> Result<String, Error> {
-    let rest = (url.strip_prefix("https://")).or_else(|| url.strip_prefix("http://"));
-    let host = rest.and_then(|rest| rest.split(['/', '?', '#']).next());
-    match host.is_some_and(|host| !host.is_empty() && !host.contains(char::is_whitespace)) {
-        true => Ok(url.trim_end_matches('/').to_string()),
-        false => Err(Error::params(format!("{url} is not an http(s) address"))),
+    let (https, rest) = match url.strip_prefix("https://") {
+        Some(rest) => (true, rest),
+        None => match url.strip_prefix("http://") {
+            Some(rest) => (false, rest),
+            None => return Err(Error::params(format!("{url} is not an http(s) address"))),
+        },
+    };
+    let authority = rest.split(['/', '?']).next().unwrap_or_default();
+    let invalid = authority.is_empty()
+        || authority.contains('@')
+        || url.contains('#')
+        || url.len() > 2048
+        || !url.bytes().all(|byte| byte.is_ascii_graphic());
+    if invalid {
+        return Err(Error::params(format!("{url} is not an http(s) address")));
     }
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or_default(),
+        None => authority.split(':').next().unwrap_or_default(),
+    };
+    let loopback = host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1";
+    if !https && !loopback {
+        return Err(Error::params(format!(
+            "{url} must use https:// for non-loopback hosts"
+        )));
+    }
+    Ok(url.trim_end_matches('/').to_string())
 }
 
-/// Whether a header can go out as it is: a token for a name, no line break in its value.
+/// Whether a header can go out safely: a valid token name (never HTTP framing headers), no
+/// control characters except tab, and bounded to 8 KiB.
 fn header(name: &str, value: &str) -> bool {
+    const FORBIDDEN: [&str; 4] = ["host", "content-length", "transfer-encoding", "connection"];
     let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
-    !name.is_empty() && name.chars().all(token) && !value.contains(['\r', '\n', '\0'])
+    !name.is_empty()
+        && name.chars().all(token)
+        && !FORBIDDEN.iter().any(|bad| name.eq_ignore_ascii_case(bad))
+        && value.len() <= 8 * 1024
+        && !value.chars().any(|c| c.is_control() && c != '\t')
 }
 
 #[cfg(test)]

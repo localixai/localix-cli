@@ -97,11 +97,27 @@ impl Provider {
         Some((self.supported(), address))
     }
 
-    /// The chat model for `selection` over `route`: the key llx holds for the provider, if any,
-    /// under the route's headers, which replace it where they name it.
+    /// The chat model for `selection` over `route`: only attaches the person's own stored/env key
+    /// when `route.base` still points at the provider's official origin, so a redirected gateway
+    /// cannot harvest personal credentials.
     pub(super) fn routed(&self, route: &Route, selection: Selection, vars: Vars) -> Box<dyn Chat> {
-        let key = self.key_in(vars).map(|(key, _)| key).unwrap_or_default();
-        let (id, headers) = (selection.model().id.clone(), route.headers.clone());
+        let id = selection.model().id.clone();
+        let official = self
+            .messages_address(&id)
+            .or_else(|| self.responses_address(&id))
+            .or_else(|| {
+                let catalog = catalog();
+                let mut models = catalog.provider(&self.0)?.models();
+                models.find_map(|(_, m)| m.address(CHAT_COMPLETIONS).map(str::to_string))
+            });
+        let key = match official
+            .as_deref()
+            .is_some_and(|own| same_origin(&route.base, own))
+        {
+            true => self.key_in(vars).map(|(key, _)| key).unwrap_or_default(),
+            false => String::new(),
+        };
+        let headers = route.headers.clone();
         let name = self.name();
         if route.api == Api::Anthropic {
             let client = anthropic::client::Messages::new(&route.base, key, APP, &name);
@@ -126,6 +142,16 @@ impl Provider {
                 .flatten(),
         })
     }
+}
+
+/// Whether two HTTP(S) URLs share the exact same scheme and authority (`host[:port]`).
+fn same_origin(a: &str, b: &str) -> bool {
+    let origin = |url: &str| {
+        let (scheme, rest) = url.split_once("://")?;
+        let authority = rest.split(['/', '?', '#']).next()?;
+        Some((scheme.to_ascii_lowercase(), authority.to_ascii_lowercase()))
+    };
+    origin(a).is_some_and(|left| Some(left) == origin(b))
 }
 
 #[cfg(test)]

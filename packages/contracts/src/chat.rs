@@ -1,13 +1,14 @@
 //! The chat-model port: a conversation and the tools on offer in, the model's next message out.
 //! The conversation is typed here, not in any provider's wire format: an adapter maps it.
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::pace::{Pace, Rate};
 use crate::tool::{Image, Seen, ToolSpec};
 
 /// One message of a conversation.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Message {
     /// The standing instructions.
     System(String),
@@ -63,7 +64,7 @@ impl Message {
 }
 
 /// The model asking to use a tool.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolCall {
     pub id: String,
     pub name: String,

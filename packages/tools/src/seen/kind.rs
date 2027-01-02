@@ -11,13 +11,14 @@ pub(crate) enum Kind {
 }
 
 /// The first bytes of each kind; `?` stands for any byte (a file's length, which some begin with).
-const STARTS: [(&[u8], Kind); 14] = [
+const STARTS: [(&[u8], Kind); 15] = [
     (b"\x89PNG\r\n\x1a\n", Kind::Picture(ImageFormat::Png)),
     (b"\xff\xd8\xff", Kind::Picture(ImageFormat::Jpeg)),
     (b"GIF87a", Kind::Picture(ImageFormat::Gif)),
     (b"GIF89a", Kind::Picture(ImageFormat::Gif)),
     (b"RIFF????WEBP", Kind::Picture(ImageFormat::WebP)),
-    (b"%PDF-", Kind::Pdf),
+    (b"%PDF-1.", Kind::Pdf),
+    (b"%PDF-2.", Kind::Pdf),
     (b"RIFF????WAVE", Kind::Other("a sound (WAV)")),
     (b"ID3", Kind::Other("a sound (MP3)")),
     (b"OggS", Kind::Other("a sound (Ogg)")),

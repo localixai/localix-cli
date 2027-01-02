@@ -37,6 +37,33 @@ impl Messages {
         messages
     }
 
+    /// Restore messages with their original running `places`, `next_place`, and optional
+    /// `<taken_out>`/`<summary>` note index from a WAL journal so `/rewind` and subsequent
+    /// compactions behave identically to an uninterrupted in-memory session.
+    pub(super) fn of_placed_with_note(
+        all: Vec<Message>,
+        places: &[usize],
+        next_place: usize,
+        note_index: Option<usize>,
+    ) -> Self {
+        let mut messages = if places.is_empty() || places.len() != all.len() {
+            Self::of(all)
+        } else {
+            let mut built = Self::default();
+            for (message, &place) in all.into_iter().zip(places) {
+                built.keep(message, place);
+            }
+            built.said = next_place.max(places.last().map_or(0, |&p| p + 1));
+            built
+        };
+        if let Some(idx) = note_index
+            && let Some(mark) = messages.marks.get_mut(idx)
+        {
+            mark.note = true;
+        }
+        messages
+    }
+
     pub(super) fn push(&mut self, message: Message) {
         self.keep(message, self.said);
         self.said += 1;
@@ -82,9 +109,14 @@ impl Messages {
         self.said = place.max(1);
     }
 
+    /// Index of the `<taken_out>` / `<summary>` note message, if present.
+    pub(super) fn note_index(&self) -> Option<usize> {
+        self.marks.iter().position(|mark| mark.note)
+    }
+
     /// The message that tells what went, if there is one.
     pub(super) fn note(&self) -> Option<&Message> {
-        self.all.get(self.marks.iter().position(|mark| mark.note)?)
+        self.all.get(self.note_index()?)
     }
 
     pub(super) fn drop_note(&mut self) {
@@ -98,10 +130,15 @@ impl Messages {
     pub(super) fn set_note(&mut self, note: Message, place: usize) {
         self.drop_note();
         let at = self.step_at(self.index(place)).max(self.opening());
+        let floor = at
+            .checked_sub(1)
+            .and_then(|before| self.marks.get(before))
+            .map_or(0, |mark| mark.place);
         let mark = Mark {
             size: tokens(&note),
-            // Before the step it stands before: a rewind to that one keeps it.
-            place: self.place_of(at).saturating_sub(1),
+            // Before the step it stands before: a rewind to that one keeps it, while staying
+            // monotonically non-decreasing so binary search in `index()` remains valid.
+            place: self.place_of(at).saturating_sub(1).max(floor),
             note: true,
         };
         self.all.insert(at, note);
@@ -111,6 +148,11 @@ impl Messages {
     /// The place the next message will stand at.
     pub(super) fn next(&self) -> usize {
         self.said
+    }
+
+    /// Running place of every message currently kept, in order.
+    pub(super) fn places(&self) -> Vec<usize> {
+        self.marks.iter().map(|mark| mark.place).collect()
     }
 
     /// The tokens they all take, estimated.

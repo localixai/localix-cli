@@ -190,18 +190,19 @@ fn always_holds_only_for_what_was_asked() {
         asked.load(Ordering::SeqCst) > before
     };
     let run = |line: &str| asks(escalated(line, &format!("{line}  (outside the sandbox)")));
-    // A package manager's subcommand is held with any arguments.
-    assert!(run("npm install"));
-    assert!(!run("npm install left-pad"));
+    // A build/test subcommand is held with any arguments; installs stay command-specific.
+    assert!(run("cargo test"));
+    assert!(!run("cargo test parser"));
     for other in [
+        "npm install left-pad",
         "npm run deploy",
         "git push",
-        "npm install x && git push",
-        "npm install $(cat list)",
-        "LD_PRELOAD=x npm install",
-        "npm install x > ~/.zshrc",
-        "npm install x; git push",
-        "npm install --script-shell ./x",
+        "cargo test x && git push",
+        "cargo test $(cat list)",
+        "LD_PRELOAD=x cargo test",
+        "cargo test x > ~/.zshrc",
+        "cargo test x; git push",
+        "cargo test --config ./x",
     ] {
         assert!(run(other), "{other}");
     }
@@ -210,10 +211,10 @@ fn always_holds_only_for_what_was_asked() {
     assert!(!run("curl https://example.com/a"));
     assert!(run("curl https://example.com/b"));
     // Where it runs is part of what was asked; which agent asks is not.
-    let home = "npm install  (in ~, outside the workspace)  (outside the sandbox)";
-    assert!(asks(escalated("npm install", home)));
-    let agent = "[agent scout] npm install  (outside the sandbox)";
-    assert!(!asks(escalated("npm install", agent)));
+    let home = "cargo test  (in ~, outside the workspace)  (outside the sandbox)";
+    assert!(asks(escalated("cargo test", home)));
+    let agent = "[agent scout] cargo test  (outside the sandbox)";
+    assert!(!asks(escalated("cargo test", agent)));
     // A patch is held file by file.
     let patch = |path: &'static str| Effect {
         tool: "apply_patch",
@@ -240,7 +241,7 @@ fn always_said_to_one_mcp_server_opens_neither_the_shell_nor_another() {
     };
     gate.check(call("https://docs.test/mcp tools/list"));
     gate.check(call("https://docs.test/mcp tools/call search"));
-    assert_eq!(count(), 1, "the server is held, whatever is done there");
+    assert_eq!(count(), 1, "the same server's calls are covered");
     gate.check(call("https://other.test/mcp tools/call search"));
     gate.check(open("bash"));
     assert_eq!(count(), 3);

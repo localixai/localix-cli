@@ -288,7 +288,9 @@ impl Select {
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 return Some(Picked::Cancelled);
             }
-            KeyCode::Char(' ') if self.multiple && !self.choices[self.at].types => {
+            KeyCode::Char(' ')
+                if self.multiple && !self.rows().is_empty() && !self.choices[self.at].types =>
+            {
                 self.checked[self.at] = !self.checked[self.at];
             }
             KeyCode::Enter if self.multiple && self.checked.contains(&true) => {

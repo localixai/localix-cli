@@ -28,6 +28,7 @@ pub(super) fn in_process(root: &Workspace, front: &'static dyn Front) -> Result<
     let (peer, requests) = serving(incoming, out).map_err(|error| why(error.to_string()))?;
     let interface = front.attach(root.root(), to_server, from_server, offer());
     let held = interface.map_err(|Unready(error)| why(error))?;
+    crate::interrupt::quiet(true);
     // A newer model catalog, for the next session: nothing here waits on it.
     crate::providers::refresh_catalog();
     let ui = Ui::new(peer);
@@ -47,6 +48,7 @@ pub(crate) fn serving(
     )]
     let (desk, requests) = channel();
     let peer = Peer::new(out);
+    peer.set_desk(desk.clone());
     let served = Arc::clone(&peer);
     let server = std::thread::Builder::new().name("llx-serve".into());
     server.spawn(move || serve::serve(&incoming, &served, &desk))?;

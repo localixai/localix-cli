@@ -13,10 +13,11 @@ pub(super) const WRAPPERS: [&str; 10] = [
 /// whether they run it through a shell (`-s`, `-i`, `--login`); `None` for any other command.
 pub(super) fn privileged(command: &str) -> Option<(&str, bool)> {
     let (word, after) = words::first(command)?;
-    if !matches!(name(&word), "sudo" | "doas") {
+    let program = name(&word);
+    if !matches!(program.as_ref(), "sudo" | "doas") {
         return None;
     }
-    let (count, options) = own("sudo", after);
+    let (count, options) = own(program.as_ref(), after);
     let shell = (options.iter())
         .any(|option| ["-s", "-i", "--shell", "--login"].contains(&option.as_str()));
     Some((skip(after, count), shell))
@@ -58,7 +59,7 @@ pub(super) fn unwrapped(part: &str) -> (String, Before) {
     while let Some((word, after)) = words::first(rest) {
         let after = after.trim_start();
         let program = name(&word);
-        let count = match program {
+        let count = match program.as_ref() {
             _ if is_assignment(&word) => {
                 stop = true;
                 0
@@ -66,9 +67,9 @@ pub(super) fn unwrapped(part: &str) -> (String, Before) {
             _ if after.is_empty() => break,
             "command" if after.starts_with("-v") || after.starts_with("-V") => break,
             "nohup" | "builtin" | "noglob" => 0,
-            "timeout" | "nice" | "stdbuf" => own(program, after).0,
+            "timeout" | "nice" | "stdbuf" => own(program.as_ref(), after).0,
             "time" | "command" | "exec" | "env" | "xargs" => {
-                let (count, options) = own(program, after);
+                let (count, options) = own(program.as_ref(), after);
                 stop |= !options.is_empty() || program == "exec";
                 fed |= program == "xargs";
                 count
@@ -120,6 +121,7 @@ fn own(wrapper: &str, after: &str) -> (usize, Vec<String>) {
             "--max-procs",
             "--max-chars",
         ],
+        "doas" => &["-C", "-u"],
         "sudo" => &[
             "-u", "-g", "-C", "-D", "-h", "-p", "-R", "-T", "-U", "-r", "-t", "-a", "--user",
             "--group", "--chdir", "--host", "--prompt", "--chroot", "--role", "--type",
@@ -139,6 +141,10 @@ fn own(wrapper: &str, after: &str) -> (usize, Vec<String>) {
     let (mut at, mut options) = (0, vec![]);
     while let Some(word) = words.get(at).filter(|word| word.starts_with('-')) {
         at += 1;
+        if word == "--" {
+            options.push(word.clone());
+            break;
+        }
         if word.starts_with("--") || word.len() <= 2 {
             at += usize::from(valued.contains(&word.as_str()));
             options.push(word.clone());

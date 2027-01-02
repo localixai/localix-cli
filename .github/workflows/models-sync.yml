@@ -1,0 +1,366 @@
+name: models-sync
+
+# Weekly (and manual) sync of packages/providers/models/data/ from anomalyco/models.dev (branch
+# dev), opening or updating a pull request with a sight.rs vision-family diff report so new
+# models and any unreached FAMILIES rows are caught in review.
+#
+# Two-job split: `sync` holds read-only permissions while cloning upstream, building, testing,
+# and using the Rust cache; `publish` holds write permissions and only applies a patch verified
+# to stay inside packages/providers/models/data/. When verification fails (for example, an
+# unreached FAMILIES row in sight.rs), `publish` still opens a draft PR with the report and
+# failure log, then fails the job so maintainers are alerted. Third-party actions are pinned.
+
+on:
+  schedule:
+    # Mondays at 06:00 UTC.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      base_branch:
+        description: Target branch for the sync pull request (main or next; empty uses default branch)
+        required: false
+        type: string
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: models-sync
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  sync:
+    name: sync models.dev catalog
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.target.outputs.base }}
+      base_sha: ${{ steps.sync.outputs.base_sha }}
+      changed: ${{ steps.sync.outputs.changed }}
+      sha: ${{ steps.sync.outputs.sha }}
+      short_sha: ${{ steps.sync.outputs.short_sha }}
+      date: ${{ steps.sync.outputs.date }}
+      verified: ${{ steps.verify.outputs.ok }}
+      fidelity: ${{ steps.fidelity.outputs.note }}
+    steps:
+      - name: Resolve base branch
+        id: target
+        shell: bash
+        env:
+          INPUT_BASE: ${{ inputs.base_branch }}
+          DEFAULT_BASE: ${{ github.event.repository.default_branch || github.ref_name }}
+        run: |
+          set -euo pipefail
+          base="${INPUT_BASE:-$DEFAULT_BASE}"
+          case "$base" in
+            main|next) ;;
+            *)
+              echo "::error::unsupported base branch '$base' (expected 'main' or 'next')"
+              exit 1
+              ;;
+          esac
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.target.outputs.base }}
+          persist-credentials: false
+
+      - name: Snapshot current vision catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sync"
+          python3 scripts/sight_report.py --snapshot "$RUNNER_TEMP/sync/sight-before.json"
+
+      - name: Clone models.dev (dev) and sync built-in data
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          clone="$RUNNER_TEMP/models.dev"
+          rm -rf "$clone"
+          git clone --depth 1 --branch dev https://github.com/anomalyco/models.dev.git "$clone"
+          sha=$(git -C "$clone" rev-parse HEAD)
+          short_sha=$(git -C "$clone" rev-parse --short HEAD)
+          date=$(git -C "$clone" show -s --format=%cs HEAD)
+          python3 scripts/models_sync.py "$clone"
+          python3 scripts/sight_report.py \
+            --before "$RUNNER_TEMP/sync/sight-before.json" \
+            --markdown \
+            > "$RUNNER_TEMP/sync/sight-report.md"
+
+          git add -A -- packages/providers/models/data
+          if git diff --cached --quiet -- packages/providers/models/data; then
+            changed=false
+          else
+            changed=true
+            git diff --cached --full-index -- packages/providers/models/data \
+              > "$RUNNER_TEMP/sync/data.patch"
+          fi
+          base_sha=$(git rev-parse HEAD)
+          {
+            echo "base_sha=$base_sha"
+            echo "changed=$changed"
+            echo "sha=$sha"
+            echo "short_sha=$short_sha"
+            echo "date=$date"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## models.dev sync (\`${short_sha}\`, ${date})"
+            echo ""
+            if [ "$changed" = true ]; then
+              echo "Catalog changes detected in \`packages/providers/models/data/\`."
+            else
+              echo "Built-in catalog is already up to date."
+            fi
+            echo ""
+            cat "$RUNNER_TEMP/sync/sight-report.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # the stable branch, 2026-12-10
+        if: steps.sync.outputs.changed == 'true'
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.sync.outputs.changed == 'true'
+
+      - name: Verify models crate, server defaults, and repository rules
+        id: verify
+        if: steps.sync.outputs.changed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/sync/verify.log"
+          : > "$log"
+          if {
+            cargo test --locked -p models &&
+            cargo test --locked -p server --lib providers:: &&
+            cargo test --locked -p localix-cli --test all -- suite::repo::
+          } > "$log" 2>&1; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::models-sync verification failed; publish job will open a draft PR with logs"
+            tail -n 80 "$log" || true
+          fi
+
+      - name: Check fidelity against published v2 API (informational)
+        id: fidelity
+        if: steps.sync.outputs.changed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          api_json="$RUNNER_TEMP/models-dev-v2.json"
+          if curl --proto '=https' --tlsv1.2 -fsSL --retry 2 \
+            -o "$api_json" https://models.dev/experimental/v2.0/api.json; then
+            if MODELS_DEV_V2="$api_json" cargo test --locked -p models -- --ignored \
+              the_built_in_files_match_models_dev_s_own_resolution \
+              > "$RUNNER_TEMP/fidelity.log" 2>&1; then
+              echo "note=Passed against live models.dev v2 API." >> "$GITHUB_OUTPUT"
+            else
+              echo "note=Differed from live models.dev v2 API (expected when dev is ahead of deployment; see workflow logs)." >> "$GITHUB_OUTPUT"
+              tail -n 40 "$RUNNER_TEMP/fidelity.log" || true
+            fi
+          else
+            echo "note=Skipped (could not download models.dev v2 API)." >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload catalog patch, verification log, and vision report
+        if: steps.sync.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: models-sync
+          path: |
+            ${{ runner.temp }}/sync/data.patch
+            ${{ runner.temp }}/sync/sight-report.md
+            ${{ runner.temp }}/sync/verify.log
+          retention-days: 7
+
+  publish:
+    name: open or update sync pull request
+    needs: sync
+    if: ${{ needs.sync.outputs.changed == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.sync.outputs.base_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download catalog patch, verification log, and vision report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: models-sync
+          path: ${{ runner.temp }}/sync
+
+      - name: Apply catalog patch and open or update pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASE: ${{ needs.sync.outputs.base }}
+          UPSTREAM_SHA: ${{ needs.sync.outputs.sha }}
+          UPSTREAM_SHORT: ${{ needs.sync.outputs.short_sha }}
+          UPSTREAM_DATE: ${{ needs.sync.outputs.date }}
+          VERIFIED: ${{ needs.sync.outputs.verified }}
+          FIDELITY_NOTE: ${{ needs.sync.outputs.fidelity }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          patch="$RUNNER_TEMP/sync/data.patch"
+          report="$RUNNER_TEMP/sync/sight-report.md"
+          verify_log="$RUNNER_TEMP/sync/verify.log"
+          bot_email="41898282+github-actions[bot]@users.noreply.github.com"
+
+          git apply --index -- "$patch"
+          staged=$(git diff --cached --no-renames --name-only)
+          if [ -z "$staged" ]; then
+            echo "No staged changes after applying patch."
+            exit 0
+          fi
+          if grep -qv '^packages/providers/models/data/' <<<"$staged"; then
+            echo "::error::patch touches files outside packages/providers/models/data/"
+            exit 1
+          fi
+
+          branch="chore/models-sync"
+          if [ "$BASE" != "main" ]; then
+            branch="chore/models-sync-$BASE"
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "$bot_email"
+          git commit -q \
+            -m "chore(models): sync catalog from models.dev ($UPSTREAM_SHORT)" \
+            -m "Synced packages/providers/models/data from anomalyco/models.dev@$UPSTREAM_SHA ($UPSTREAM_DATE)."
+
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          # Filter out cross-repository (fork) PRs so a fork branch with the same name is never matched.
+          pr_info=$(gh pr list --base "$BASE" --head "$branch" --state open \
+            --json number,isCrossRepository,isDraft \
+            --jq '[.[] | select(.isCrossRepository | not)][0] | if . then "\(.number)\t\(.isDraft)" else "" end')
+          existing=""
+          existing_draft="false"
+          if [ -n "$pr_info" ]; then
+            IFS=$'\t' read -r existing existing_draft <<<"$pr_info"
+          fi
+
+          # Never overwrite manual reviewer commits pushed onto the sync branch; distinguish
+          # "branch does not exist yet" (ls-remote exit 2) from network/auth failures, and pin
+          # the push with --force-with-lease to the exact remote OID we just verified.
+          set +e
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null 2>&1
+          ls_rc=$?
+          set -e
+          if [ "$ls_rc" -eq 0 ]; then
+            GIT_CONFIG_COUNT=1 \
+              GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+              git fetch -q origin "refs/heads/$branch:refs/remotes/origin/$branch"
+            remote_oid=$(git rev-parse "refs/remotes/origin/$branch")
+            authors=$(git log --format=%ae "HEAD~1..$remote_oid")
+            if [ -n "$authors" ] && grep -Fxv "$bot_email" <<<"$authors" >/dev/null; then
+              echo "::warning::Branch '$branch' contains non-bot commits; refusing to push over reviewer edits."
+              exit 0
+            fi
+            if [ -n "$existing" ] \
+              && [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "${remote_oid}^{tree}")" ] \
+              && git merge-base --is-ancestor "HEAD~1" "$remote_oid"; then
+              echo "Open pull request #$existing already matches the synced catalog and base."
+              if [ "$VERIFIED" != "true" ]; then
+                if [ "$existing_draft" != "true" ]; then
+                  gh pr ready --undo "$existing"
+                fi
+                exit 1
+              fi
+              exit 0
+            fi
+            lease="refs/heads/$branch:$remote_oid"
+          elif [ "$ls_rc" -eq 2 ]; then
+            lease="refs/heads/$branch:"
+          else
+            echo "::error::Could not check remote branch '$branch' (git ls-remote exited $ls_rc); aborting instead of pushing."
+            exit 1
+          fi
+
+          # Convert an existing non-draft PR back to draft BEFORE pushing an unverified commit so
+          # a failing update is never briefly visible as ready-for-review (P2-11).
+          if [ "$VERIFIED" != "true" ] && [ -n "$existing" ] && [ "$existing_draft" != "true" ]; then
+            gh pr ready --undo "$existing"
+            existing_draft="true"
+          fi
+
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git push -q --force-with-lease="$lease" origin "HEAD:refs/heads/$branch"
+
+          stat=$(git diff --shortstat HEAD~1 HEAD -- packages/providers/models/data)
+          body_file="$RUNNER_TEMP/sync/pr-body.md"
+          {
+            echo "Automated sync of \`packages/providers/models/data/\` from [anomalyco/models.dev](https://github.com/anomalyco/models.dev/commit/$UPSTREAM_SHA) (\`$UPSTREAM_SHORT\`, $UPSTREAM_DATE)."
+            echo ""
+            echo "- Diff: \`${stat# }\`"
+            if [ "$VERIFIED" = "true" ]; then
+              echo "- Verification: passed (\`cargo test --locked -p models\`, \`cargo test --locked -p server --lib providers::\`, and \`suite::repo::\`)"
+            else
+              echo "- Verification: **FAILED** — opened as draft; inspect the failure below (e.g. an unreached \`FAMILIES\` row in \`sight.rs\` or a retired default model)."
+            fi
+            echo "- Live v2 fidelity check: $FIDELITY_NOTE"
+            echo ""
+            cat "$report"
+            if [ "$VERIFIED" != "true" ] && [ -s "$verify_log" ]; then
+              echo ""
+              echo "<details><summary>Verification failure log (last 60 lines)</summary>"
+              echo ""
+              echo '```text'
+              tail -n 60 "$verify_log"
+              echo '```'
+              echo ""
+              echo "</details>"
+            fi
+            echo ""
+            echo "<sub>Generated by [models-sync]($RUN_URL). Note: PRs opened with \`GITHUB_TOKEN\` do not trigger \`ci.yml\` automatically; push a commit or close/reopen to trigger CI.</sub>"
+          } > "$body_file"
+
+          title="chore(models): sync catalog from models.dev ($UPSTREAM_DATE)"
+          if [ "$VERIFIED" != "true" ]; then
+            title="chore(models): [needs fix] sync catalog from models.dev ($UPSTREAM_DATE)"
+          fi
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --title "$title" --body-file "$body_file"
+            if [ "$VERIFIED" != "true" ] && [ "$existing_draft" != "true" ]; then
+              gh pr ready --undo "$existing"
+            fi
+            echo "Updated pull request #$existing"
+          else
+            create_args=(--base "$BASE" --head "$branch" --title "$title" --body-file "$body_file")
+            if [ "$VERIFIED" != "true" ]; then
+              create_args+=(--draft)
+            fi
+            url=$(gh pr create "${create_args[@]}")
+            echo "Opened pull request: $url"
+          fi
+
+          if [ "$VERIFIED" != "true" ]; then
+            echo "::error::Verification failed; see the draft pull request and workflow logs."
+            exit 1
+          fi

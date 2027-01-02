@@ -12,10 +12,19 @@ fn thought(words: &str, now: Instant) -> Thought {
 }
 
 fn drawn_at(words: &str, now: Instant, width: usize) -> Thought {
+    drawn_as(words, now, width, true)
+}
+
+fn drawn_as(words: &str, now: Instant, width: usize, open: bool) -> Thought {
     let mut thought = Thought::new(now);
     thought.more(words);
     for frame in 0..40 {
-        thought.frame(now + super::super::drawing::FRAME * frame, width, ROOM);
+        thought.frame(
+            now + super::super::drawing::FRAME * frame,
+            width,
+            ROOM,
+            open,
+        );
     }
     thought
 }
@@ -25,7 +34,7 @@ const WORDS: &str = "**Weighing the layout**\n\nA card holds the sliders, and th
 #[test]
 fn folded_it_shows_its_heading_and_its_latest_rows() {
     let now = Instant::now();
-    let rows = thought(WORDS, now).live(
+    let rows = drawn_as(WORDS, now, 40, false).live(
         &Open::default(),
         ROOM,
         now + Duration::from_secs(4),
@@ -86,19 +95,19 @@ fn its_words_are_drawn_when_more_of_them_show_or_the_width_changes_and_only_then
     let later = now + super::super::drawing::FRAME * 50;
     let first = thought.words.as_ptr();
     for _ in 0..50 {
-        thought.frame(later, 40, ROOM);
+        thought.frame(later, 40, ROOM, true);
     }
     assert_eq!(
         thought.words.as_ptr(),
         first,
         "nothing new: not drawn again"
     );
-    thought.frame(later, 20, ROOM);
+    thought.frame(later, 20, ROOM, true);
     assert!(thought.words.iter().all(|row| row.width() <= 20));
     let shown = text(&thought.words).join("");
     thought.more("\n\nAnd one thing more.");
     for frame in 51..90 {
-        thought.frame(now + super::super::drawing::FRAME * frame, 20, ROOM);
+        thought.frame(now + super::super::drawing::FRAME * frame, 20, ROOM, true);
     }
     assert_ne!(text(&thought.words).join(""), shown);
 }

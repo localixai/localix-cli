@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use contracts::chat::Message;
-use contracts::tool::{Image, Seen};
+use contracts::tool::{Image, Seen, ToolError, ToolOutput};
 
 use crate::history as fit;
 
@@ -21,6 +21,9 @@ pub(crate) use going::Words;
 use gone::Gone;
 pub(crate) use messages::Messages;
 use place::Before;
+pub use place::{
+    persist_recovery, prior_snapshots, restore, restore_session, restore_with_prior, snapshot_meta,
+};
 
 /// Characters one tool result may take (about 22k tokens). A last resort only: each tool keeps its
 /// own output under this (a command's streams), so the model is never told it saw a whole output
@@ -49,12 +52,18 @@ pub struct Conversation {
     gone: Gone,
     /// What it was before it was summed up, for a rewind.
     before: Option<Before>,
+    /// Place up to which `gone.account` summarizes work (0 when no summary is held).
+    summarized_upto: usize,
+    /// Count of leading messages already persisted to the session WAL (K8).
+    persisted: usize,
 }
 
 impl Conversation {
     pub(crate) fn new(system: &str) -> Self {
-        // A system prompt alone leaves no call open.
-        Self::of(vec![Message::System(system.to_string())], "")
+        // A brand-new conversation has not been persisted yet.
+        let mut conversation = Self::of(vec![Message::System(system.to_string())], "");
+        conversation.persisted = 0;
+        conversation
     }
 
     /// Real tokens per estimated one, as last measured.
@@ -117,28 +126,31 @@ impl Conversation {
     }
 
     /// A conversation that goes on from `messages` (another's, as its last request sent them):
-    /// the calls they leave open are answered with `unanswered`, as results, not failures.
+    /// any calls left open are answered with `unanswered` in the model's call order, as results,
+    /// not failures. Callers persisting to a WAL use [`restore_session`] to learn when open calls
+    /// were repaired and flush a `Replace` snapshot before the next task.
     pub fn of(messages: Vec<Message>, unanswered: &str) -> Self {
-        let mut conversation = Self {
-            messages: Messages::of(messages),
-            ratio: 1.0,
-            settled: 0,
-            gone: Gone::default(),
-            before: None,
-        };
-        for id in conversation.open_calls() {
-            conversation.push(Message::ToolResult {
-                id,
-                content: unanswered.to_string(),
-                seen: vec![],
-                failed: false,
-            });
-        }
-        conversation
+        restore(messages, &[], 0, unanswered)
+    }
+
+    /// Number of leading messages already flushed to the session WAL.
+    pub fn persisted(&self) -> usize {
+        self.persisted
+    }
+
+    /// Record how many leading messages have been persisted to the session WAL.
+    pub fn set_persisted(&mut self, count: usize) {
+        self.persisted = count.min(self.messages().len());
     }
 
     pub fn messages(&self) -> &[Message] {
         self.messages.all()
+    }
+
+    /// Running places of each message currently kept in the conversation, paired with
+    /// [`Self::place`], so WAL snapshots preserve `/rewind` checkpoint coordinates across restarts.
+    pub fn places(&self) -> (Vec<usize>, usize) {
+        (self.messages.places(), self.messages.next())
     }
 
     /// The messages with their sizes and places.
@@ -298,6 +310,32 @@ impl Conversation {
             seen: vec![],
             failed: true,
         });
+    }
+}
+
+/// Build the [`Message::ToolResult`] representing `outcome` for call `id`, matching what
+/// [`Conversation::result`] / [`Conversation::failure`] record so incremental WAL writes match
+/// in-memory messages byte for byte.
+pub(crate) fn result_message(id: &str, outcome: &Result<ToolOutput, ToolError>) -> Message {
+    match outcome {
+        Ok(output) => Message::ToolResult {
+            id: id.to_string(),
+            content: shortened(&output.report),
+            seen: output.seen.clone(),
+            failed: false,
+        },
+        Err(error) => {
+            let seen = match error {
+                ToolError::Pictured(_, seen) => seen.clone(),
+                ToolError::Failed(_) | ToolError::Fatal(_) => vec![],
+            };
+            Message::ToolResult {
+                id: id.to_string(),
+                content: shortened(&error.to_string()),
+                seen,
+                failed: true,
+            }
+        }
     }
 }
 

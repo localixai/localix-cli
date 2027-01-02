@@ -161,6 +161,7 @@ impl App {
         };
         let width = self.width.max(20);
         let mut out = vec![heading("Sessions in this project", ""), Line::default()];
+        let max_name = NAME.min(width / 2);
         let names = (list.rows.iter())
             .filter_map(|row| match row {
                 Row::Live(id) => self
@@ -173,7 +174,7 @@ impl App {
             .map(super::wrap::width)
             .max()
             .unwrap_or(0)
-            .clamp(12, NAME.min(width / 2));
+            .clamp(12.min(max_name), max_name);
         let start = window_start(list.at, list.rows.len(), WINDOW);
         let mut earlier = false;
         for (at, row) in list.rows.iter().enumerate().skip(start).take(WINDOW) {

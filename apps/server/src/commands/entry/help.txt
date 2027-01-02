@@ -8,6 +8,7 @@ Type a task and press Enter; each one goes on from the last.
   /init             write an AGENTS.md for this project
   /copy             copy the last answer
   /usage            what the session spent (also /cost)
+  /fork             fork this session into a new one and switch to it
   /new              open a new session; this one goes on in the background (also /clear)
   /status           the model, the workspace, the mode, the session
   /help             this help (also /?)

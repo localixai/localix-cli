@@ -6,13 +6,24 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 
 use serde_json::{Map, Value};
 
 use crate::app::APP;
+use crate::sync::lock;
 
 /// What the file holds, by its fields' names.
 pub(crate) type Settings = Map<String, Value>;
+
+/// Last successfully parsed settings file, keyed by path, mtime, and byte length.
+type Cached = Option<(PathBuf, Option<SystemTime>, u64, Settings)>;
+
+fn cache() -> &'static Mutex<Cached> {
+    static CACHE: OnceLock<Mutex<Cached>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
 
 /// Where it is; `None` with no home directory.
 pub(crate) fn path() -> Option<PathBuf> {
@@ -46,6 +57,29 @@ pub(crate) fn save(change: impl FnOnce(&mut Settings)) -> io::Result<PathBuf> {
 }
 
 fn read_from(path: &Path) -> Result<Settings, String> {
+    let meta = match std::fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            invalidate(path);
+            return Ok(Settings::new());
+        }
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    let (modified, len) = (meta.modified().ok(), meta.len());
+    if modified.is_some()
+        && let Some((cached_path, cached_mod, cached_len, settings)) = lock(cache()).as_ref()
+        && cached_path == path
+        && *cached_mod == modified
+        && *cached_len == len
+    {
+        return Ok(settings.clone());
+    }
+    let settings = read_uncached(path)?;
+    *lock(cache()) = Some((path.to_path_buf(), modified, len, settings.clone()));
+    Ok(settings)
+}
+
+fn read_uncached(path: &Path) -> Result<Settings, String> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Settings::new()),
@@ -58,9 +92,17 @@ fn read_from(path: &Path) -> Result<Settings, String> {
         .map_err(|error| format!("{} is not a JSON object: {error}", path.display()))
 }
 
+fn invalidate(path: &Path) {
+    let mut slot = lock(cache());
+    if slot.as_ref().is_some_and(|(cached, ..)| cached == path) {
+        *slot = None;
+    }
+}
+
 fn save_to(path: &Path, change: impl FnOnce(&mut Settings)) -> io::Result<()> {
-    let mut settings = read_from(path).map_err(io::Error::other)?;
+    let mut settings = read_uncached(path).map_err(io::Error::other)?;
     change(&mut settings);
+    invalidate(path);
     provider_kit::store::save(path, &format!("{:#}\n", Value::Object(settings)))
 }
 

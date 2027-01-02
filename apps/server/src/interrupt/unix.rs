@@ -3,24 +3,31 @@
 
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use super::{NOTE, PROCESS, last};
+use super::{NOTE, PROCESS, is_quiet, last};
 
 /// The write end of the pipe that wakes the quitting thread, or -1 before [`install`].
 static QUIT_FD: AtomicI32 = AtomicI32::new(-1);
 
-/// Every command is killed first by a thread that can do what a signal handler cannot; this only
-/// wakes it.
-pub(super) fn quit_now() -> ! {
+/// Wake the quitting thread without pausing the calling thread: safe inside a signal handler,
+/// where pausing while holding a mutex (`LEADERS`, `stdout`) would deadlock `llx-quit`.
+fn wake_quitter() {
     let fd = QUIT_FD.load(Ordering::SeqCst);
     // SAFETY: write is async-signal-safe and reads one static byte.
     if fd >= 0 && unsafe { libc::write(fd, b"q".as_ptr().cast(), 1) } == 1 {
-        loop {
-            // SAFETY: pause only waits for a signal; the quitting thread ends the process.
-            unsafe { libc::pause() };
-        }
+        return;
     }
-    // SAFETY: _exit ends the process at once.
+    // SAFETY: _exit ends the process at once when no quitting thread is running.
     unsafe { libc::_exit(crate::exit::INTERRUPTED) }
+}
+
+/// Every command is killed first by a thread that can do what a signal handler cannot; this only
+/// wakes it.
+pub(super) fn quit_now() -> ! {
+    wake_quitter();
+    loop {
+        // SAFETY: pause only waits for a signal; the quitting thread ends the process.
+        unsafe { libc::pause() };
+    }
 }
 
 /// Start the thread that ends the process when [`quit_now`] wakes it. Without one (no pipe, no
@@ -49,12 +56,19 @@ fn reaper() {
 /// Handle SIGINT, SIGTERM and SIGHUP (the terminal gone) for the rest of the process.
 pub(super) fn install() {
     reaper();
-    extern "C" fn on_signal(_: libc::c_int) {
-        if PROCESS.stop() {
-            quit_now();
+    extern "C" fn on_signal(sig: libc::c_int) {
+        let quits = match sig {
+            libc::SIGTERM | libc::SIGHUP => PROCESS.terminate(),
+            _ => PROCESS.stop(),
+        };
+        if quits {
+            wake_quitter();
+            return;
         }
-        // SAFETY: write is async-signal-safe, and NOTE outlives the call.
-        unsafe { libc::write(2, NOTE.as_ptr().cast(), NOTE.len()) };
+        if !is_quiet() {
+            // SAFETY: write is async-signal-safe, and NOTE outlives the call.
+            unsafe { libc::write(2, NOTE.as_ptr().cast(), NOTE.len()) };
+        }
     }
     // SAFETY: a sigaction is integers, a mask and a handler's address: all zero is one, with
     // no handler, until it is set below.

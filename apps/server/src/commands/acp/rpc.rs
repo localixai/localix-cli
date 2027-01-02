@@ -79,6 +79,7 @@ fn invalid(id: Value) -> Incoming {
 
 pub(super) type Result<T = Value> = std::result::Result<T, Error>;
 
+#[derive(Debug)]
 pub(super) struct Error(Value);
 
 impl Error {

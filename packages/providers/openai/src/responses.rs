@@ -194,77 +194,82 @@ impl Chat for ChatModel {
         };
         // Of a stream cut or timed out nothing was acted on, and the backend stores nothing of it.
         retried(self.pause, wait, RESENDS, || {
-            let (bearer, account) = match &self.access {
-                Access::SignIn(signin) => match signin.tokens(Renew::IfStale, request.deadline) {
-                    Ok(tokens) => (format!("Bearer {}", tokens.access), Some(tokens.account)),
-                    Err(error) => return unsigned(error),
-                },
-                Access::Key(key) => (format!("Bearer {key}"), None),
-            };
-            let mut headers = vec![
-                ("Authorization", bearer.as_str()),
-                ("Content-Type", "application/json"),
-                ("Accept", "text/event-stream"),
-            ];
-            // The backend's own: the account, who calls, where the cache is, and the machine a
-            // task's first reply named (sticky routing).
-            let routed = account.as_ref().and_then(|_| self.routes.token(&task));
-            if let Some(account) = &account {
-                headers.extend([
-                    ("chatgpt-account-id", account.as_str()),
-                    ("originator", self.app.slug),
-                    ("session-id", name.as_str()),
-                ]);
-            }
-            if let Some(token) = &routed {
-                headers.push((route::HEADER, token));
-            }
-            let headers = provider_kit::http::over(&headers, &self.over);
-            reading.attempt();
-            let arrived = &mut |piece: &[u8]| reading.arrived(piece);
-            let posted = (self.http).post_reading(&address, &headers, &body, wait, arrived);
-            reading.ended();
-            let reply = match posted {
-                Ok(reply) => reply,
-                Err(HttpError::Unsent(why)) => {
-                    return Attempt::Again(ChatError::Unavailable(format!(
-                        "{host} is unreachable: {why}"
-                    )));
-                }
-                Err(HttpError::Unanswered(why)) => {
-                    let error = ChatError::Unavailable(format!("{host} did not answer: {why}"));
-                    return Attempt::Unanswered(error);
-                }
-            };
-            if reply.status == 200
-                && let Some(again) = broken(&reply.body, host)
-            {
-                return again;
-            }
-            if let (401, false, Access::SignIn(signin)) = (reply.status, renewed, &self.access) {
-                renewed = true;
-                return match signin.tokens(Renew::Now, request.deadline) {
-                    Ok(_) => Attempt::Again(ChatError::Unavailable(refusal(401, &reply.body))),
-                    Err(error) => unsigned(error),
+            loop {
+                let (bearer, account) = match &self.access {
+                    Access::SignIn(signin) => match signin.tokens(Renew::IfStale, request.deadline)
+                    {
+                        Ok(tokens) => (format!("Bearer {}", tokens.access), Some(tokens.account)),
+                        Err(error) => return unsigned(error),
+                    },
+                    Access::Key(key) => (format!("Bearer {key}"), None),
                 };
-            }
-            match reply.status {
-                200 => Attempt::Done({
-                    route::trace(&session, routed.as_deref(), &reply);
-                    self.routes.keep(&task, &reply);
-                    read(&reply.body, self.selection.model().id.as_str(), host).map(
-                        |mut completion| {
-                            completion.calls = (completion.calls.into_iter())
-                                .map(|call| offer.incoming(call))
-                                .collect();
-                            completion.usage.millis =
-                                u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                            completion.usage.clocked(reading.clock(), 0);
-                            completion
-                        },
-                    )
-                }),
-                _ => self.refused(&reply),
+                let mut headers = vec![
+                    ("Authorization", bearer.as_str()),
+                    ("Content-Type", "application/json"),
+                    ("Accept", "text/event-stream"),
+                ];
+                // The backend's own: the account, who calls, where the cache is, and the machine a
+                // task's first reply named (sticky routing).
+                let routed = account.as_ref().and_then(|_| self.routes.token(&task));
+                if let Some(account) = &account {
+                    headers.extend([
+                        ("chatgpt-account-id", account.as_str()),
+                        ("originator", self.app.slug),
+                        ("session-id", name.as_str()),
+                    ]);
+                }
+                if let Some(token) = &routed {
+                    headers.push((route::HEADER, token));
+                }
+                let headers = provider_kit::http::over(&headers, &self.over);
+                reading.attempt();
+                let arrived = &mut |piece: &[u8]| reading.arrived(piece);
+                let posted = (self.http).post_reading(&address, &headers, &body, wait, arrived);
+                reading.ended();
+                let reply = match posted {
+                    Ok(reply) => reply,
+                    Err(HttpError::Unsent(why)) => {
+                        return Attempt::Again(ChatError::Unavailable(format!(
+                            "{host} is unreachable: {why}"
+                        )));
+                    }
+                    Err(HttpError::Unanswered(why)) => {
+                        let error = ChatError::Unavailable(format!("{host} did not answer: {why}"));
+                        return Attempt::Unanswered(error);
+                    }
+                };
+                if reply.status == 200
+                    && let Some(again) = broken(&reply.body, host)
+                {
+                    return again;
+                }
+                if let (401, false, Access::SignIn(signin)) = (reply.status, renewed, &self.access)
+                {
+                    renewed = true;
+                    match signin.tokens(Renew::Now, request.deadline) {
+                        Ok(_) => continue,
+                        Err(error) => return unsigned(error),
+                    }
+                }
+                return match reply.status {
+                    200 => Attempt::Done({
+                        route::trace(&session, routed.as_deref(), &reply);
+                        self.routes.keep(&task, &reply);
+                        read(&reply.body, self.selection.model().id.as_str(), host).map(
+                            |mut completion| {
+                                completion.calls = (completion.calls.into_iter())
+                                    .map(|call| offer.incoming(call))
+                                    .collect();
+                                completion.usage.millis =
+                                    u64::try_from(started.elapsed().as_millis())
+                                        .unwrap_or(u64::MAX);
+                                completion.usage.clocked(reading.clock(), 0);
+                                completion
+                            },
+                        )
+                    }),
+                    _ => self.refused(&reply),
+                };
             }
         })
     }

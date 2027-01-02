@@ -51,26 +51,61 @@ impl Cron {
         })
     }
 
-    fn matches(&self, at: Local) -> bool {
+    fn day_matches(&self, at: Local) -> bool {
         let has = |set: u64, value: u32| set & (1 << value) != 0;
         let day = has(self.days, at.day);
         let weekday = has(self.weekdays, at.weekday);
-        let day_matches = match self.either_day {
+        match self.either_day {
             true => day || weekday,
             false => day && weekday,
-        };
+        }
+    }
+
+    #[cfg(test)]
+    fn matches(&self, at: Local) -> bool {
+        let has = |set: u64, value: u32| set & (1 << value) != 0;
         has(self.minutes, at.minute)
             && has(self.hours, at.hour)
             && has(self.months, at.month)
-            && day_matches
+            && self.day_matches(at)
     }
 
     /// The first minute after `after` (Unix seconds) the expression matches, within a year.
+    /// Non-matching days and hours are skipped in DST-safe jumps rather than testing every minute.
     pub(crate) fn next(&self, after: u64) -> Option<u64> {
-        let start = after / 60 * 60 + 60;
-        (0..366 * 24 * 60)
-            .map(|minute| start + minute * 60)
-            .find(|&at| self.matches(local(at)))
+        let mut at = after / 60 * 60 + 60;
+        let end = at + 366 * 24 * 60 * 60;
+        let has = |set: u64, value: u32| set & (1 << value) != 0;
+        while at < end {
+            let now = local(at);
+            if !has(self.months, now.month) || !self.day_matches(now) {
+                // Stay on the same calendar day even across a 2-hour DST shift, then step through
+                // the final hours in 30-minute increments.
+                let step = if now.hour < 21 {
+                    u64::from(21 - now.hour) * 3600
+                } else if now.minute < 30 {
+                    u64::from(30 - now.minute) * 60
+                } else {
+                    u64::from(60 - now.minute) * 60
+                };
+                at += step;
+                continue;
+            }
+            if !has(self.hours, now.hour) {
+                let step = if now.minute < 30 {
+                    u64::from(30 - now.minute) * 60
+                } else {
+                    u64::from(60 - now.minute) * 60
+                };
+                at += step;
+                continue;
+            }
+            if has(self.minutes, now.minute) {
+                return Some(at);
+            }
+            at += 60;
+        }
+        None
     }
 
     pub(crate) fn text(&self) -> &str {

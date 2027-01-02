@@ -2,6 +2,8 @@
 //! (`--receive'-pack'=x` is `--receive-pack=x`, `'sh'` is `sh`), a quoted text one word. What a
 //! rule must see is what runs, not how the model spelled it.
 
+use std::borrow::Cow;
+
 /// Whether `c` stands between words: a space, a tab or a line's end, and no other white space. To a
 /// shell a vertical tab or a no-break space is a character of its word, so `\u{b}#` is no comment.
 pub(super) const fn blank(c: char) -> bool {
@@ -110,12 +112,57 @@ pub(super) fn glob_first(text: &str) -> bool {
     scan(text).is_some_and(|(_, glob, _)| glob.is_some())
 }
 
-/// A program by its name, wherever it is: `/bin/sh` is `sh`.
-pub(super) fn name(word: &str) -> &str {
-    let name = word.rsplit('/').next().unwrap_or(word);
-    match cfg!(windows) {
-        // `git.exe` is `git`.
-        true => name.strip_suffix(".exe").unwrap_or(name),
-        false => name,
+/// A program by its name, wherever it is: `/bin/sh` is `sh`. On Windows, backslashes are
+/// directory separators too, names are normalized ASCII-case-insensitively, and any `.exe` suffix
+/// is stripped (`C:\Git\bin\GIT.EXE` is `git`).
+pub(super) fn name(word: &str) -> Cow<'_, str> {
+    name_for(word, cfg!(windows))
+}
+
+/// Platform-parameterized [`name`] so Windows case and `.exe` normalization are tested on Unix.
+pub(super) fn name_for(word: &str, windows: bool) -> Cow<'_, str> {
+    let base = match windows {
+        true => word.rsplit(['/', '\\']).next().unwrap_or(word),
+        false => word.rsplit('/').next().unwrap_or(word),
+    };
+    if !windows {
+        return Cow::Borrowed(base);
+    }
+    let lowered = base.to_ascii_lowercase();
+    Cow::Owned(lowered.strip_suffix(".exe").unwrap_or(&lowered).to_owned())
+}
+
+/// Split the leading executable token for Windows allow-rule matching without stripping raw
+/// Windows backslashes (unlike POSIX unquoting in [`first`], which consumes unquoted `\`).
+pub(super) fn first_executable(text: &str) -> Option<(String, &str)> {
+    let trimmed = text.trim_start_matches(blank);
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.starts_with(['\'', '"']) {
+        return first(trimmed);
+    }
+    let end = trimmed.find(blank).unwrap_or(trimmed.len());
+    let head = trimmed.get(..end).unwrap_or(trimmed).replace("\\\\", "\\");
+    let rest = trimmed.get(end..).unwrap_or("");
+    Some((head, rest))
+}
+
+/// Normalize a Windows executable for **allow** rules without dropping its directory prefix:
+/// replaces `\` with `/`, ASCII-lowercases the path, and strips `.exe` only from the final file
+/// name (`C:\Approved\Tool.EXE` -> `c:/approved/tool`, `GIT.EXE` -> `git`). Preserving the
+/// directory prevents directory-scoped allow rules from widening to bare names or other folders
+/// (P1-07).
+pub(super) fn allow_program_for(word: &str, windows: bool) -> Cow<'_, str> {
+    if !windows {
+        return Cow::Borrowed(word);
+    }
+    let slashed = word.replace('\\', "/").to_ascii_lowercase();
+    match slashed.rsplit_once('/') {
+        Some((dir, base)) => {
+            let base = base.strip_suffix(".exe").unwrap_or(base);
+            Cow::Owned(format!("{dir}/{base}"))
+        }
+        None => Cow::Owned(slashed.strip_suffix(".exe").unwrap_or(&slashed).to_owned()),
     }
 }

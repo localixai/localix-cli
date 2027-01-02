@@ -27,6 +27,8 @@ pub(crate) enum Entry {
     Reasoning(bool),
     /// `/rewind` (also `/undo`): back to before one of the conversation's tasks.
     Rewind,
+    /// `/fork`: branch this session into a new independent session and switch to it.
+    Fork,
     Diff,
     Copy,
     Usage,
@@ -56,6 +58,7 @@ pub(crate) fn commands() -> Vec<(String, String)> {
         ("init", "write an AGENTS.md for this project"),
         ("copy", "copy the last answer"),
         ("usage", "what the session spent"),
+        ("fork", "fork this session into a new one and switch to it"),
         ("new", "open a new session; this one goes on"),
         ("status", "the model, the workspace, the mode, the session"),
         ("exit", "quit"),
@@ -100,6 +103,7 @@ pub(crate) fn entry(text: &str) -> Option<Entry> {
         ("model" | "models", "") => Entry::Model,
         ("autocompact", size) => Entry::Autocompact(size.to_string()),
         ("rewind" | "undo" | "checkpoint", "") => Entry::Rewind,
+        ("fork", "") => Entry::Fork,
         ("diff", "") => Entry::Diff,
         ("copy", "") => Entry::Copy,
         ("usage" | "cost", "") => Entry::Usage,

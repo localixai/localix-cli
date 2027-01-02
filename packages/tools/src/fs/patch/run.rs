@@ -24,17 +24,26 @@ pub(super) fn run(
     gate: &dyn Gate,
     patch: &str,
 ) -> Result<ToolOutput, ToolError> {
-    // Whole or nothing: a failure always leaves the files as they were, and says so, so the model
-    // sends the whole patch again rather than the part it thinks is left.
-    let unchanged = |why: &str| {
+    // Whole or nothing when rollback succeeded; when rollback itself failed, report truthfully
+    // instead of claiming no file changed (P1-08).
+    let finish = |why: &str, rollback_failed: bool| {
         let why = why.trim_end().trim_end_matches('.');
-        format!("{why}. No file was changed.")
+        if rollback_failed {
+            format!("{why}. Rollback failed; some files may have been modified.")
+        } else {
+            format!("{why}. No file was changed.")
+        }
     };
-    carry_out(workspace, gate, patch).map_err(|error| error.told(unchanged))
+    carry_out(workspace, gate, patch)
+        .map_err(|(error, rollback_failed)| error.told(|why| finish(why, rollback_failed)))
 }
 
-fn carry_out(workspace: &Workspace, gate: &dyn Gate, patch: &str) -> Result<ToolOutput, ToolError> {
-    let hunks = parse(patch).map_err(ToolError::Failed)?;
+fn carry_out(
+    workspace: &Workspace,
+    gate: &dyn Gate,
+    patch: &str,
+) -> Result<ToolOutput, (ToolError, bool)> {
+    let hunks = parse(patch).map_err(|e| (ToolError::Failed(e), false))?;
     let (mut files, mut steps) = (vec![], vec![]);
     // Every hunk is tried, so each file whose lines do not match is named at once: a patch of
     // many files is mended in one retry, not one file a turn.
@@ -42,45 +51,77 @@ fn carry_out(workspace: &Workspace, gate: &dyn Gate, patch: &str) -> Result<Tool
     for hunk in hunks {
         match plan(workspace, &mut files, &mut steps, hunk) {
             Ok(()) => {}
-            Err(fatal @ ToolError::Fatal(_)) => return Err(fatal),
+            Err(fatal @ ToolError::Fatal(_)) => return Err((fatal, false)),
             Err(why) => missed.push(why.to_string().trim_end().to_owned()),
         }
     }
     if !missed.is_empty() {
-        return Err(ToolError::Failed(missed.join("\n\n")));
+        return Err((ToolError::Failed(missed.join("\n\n")), false));
     }
+    let root_in_git = workspace
+        .root()
+        .components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"));
+    let dot_git = workspace.root().join(".git");
+    let gitdir_result = crate::workspace::worktree_gitdir(workspace.root(), &dot_git);
+    let dot_git_real = crate::workspace::real(&dot_git).ok();
     for step in &steps {
-        // No sandbox keeps a change inside a `.git` safe, the workspace's or a nested
-        // repository's: a hook written there runs at the next commit (B3, B6). Any case: a
-        // macOS volume takes `.GIT` as `.git`.
-        let in_git = Path::new(&step.subject)
-            .components()
-            .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"));
-        let needs = match in_git {
+        let entry = files.iter().find(|file| file.shown == step.subject);
+        let matched = entry.filter(|file| file.link.is_none() && file.now.is_some());
+        // No sandbox keeps a change inside `.git` or a resolved `gitdir:` target safe (including
+        // when the workspace sits inside `.git` or when a worktree/submodule `.git` file points
+        // inside the workspace under another name, even for deletions, P1-10B/P3 #2), nor a
+        // hard-linked file whose other link may sit outside the workspace (B3, B6).
+        let in_gitdir = match (&gitdir_result, entry) {
+            (Err(_), _) => true,
+            (Ok(Some(gd)), Some(file)) => crate::workspace::path_starts_with(&file.path, gd),
+            (Ok(None), _) | (Ok(Some(_)), None) => false,
+        };
+        let in_dot_git_real = match (&dot_git_real, entry) {
+            (Some(real_git), Some(file)) => {
+                crate::workspace::path_starts_with(&file.path, real_git)
+            }
+            _ => false,
+        };
+        let in_git = root_in_git
+            || in_gitdir
+            || in_dot_git_real
+            || Path::new(&step.subject)
+                .components()
+                .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"));
+        let hard_linked = matched.is_some_and(|file| file.linked);
+        let needs = match in_git || hard_linked {
             true => Needs::Open,
             false => Needs::Sandbox,
+        };
+        let summary = match hard_linked {
+            true => format!("{} (hard-linked: changes every link)", step.summary),
+            false => step.summary.clone(),
         };
         let effect = Effect {
             tool: NAME,
             subject: Subject::Path(&step.subject),
-            summary: &step.summary,
+            summary: &summary,
             needs,
         };
         match gate.check(effect) {
             Verdict::Allow | Verdict::Workspace => {}
             // A read-only verdict runs a command in the sandbox; a file written cannot be (B5).
             Verdict::ReadOnly => {
-                return Err(ToolError::Failed(format!(
-                    "not allowed: {} is read-only here, and a patch changes files",
-                    step.subject
-                )));
+                return Err((
+                    ToolError::Failed(format!(
+                        "not allowed: {} is read-only here, and a patch changes files",
+                        step.subject
+                    )),
+                    false,
+                ));
             }
-            Verdict::Deny(reason) => return Err(crate::refused(&reason)),
+            Verdict::Deny(reason) => return Err((crate::refused(&reason), false)),
         }
     }
     let changed = disk::changed(&files);
     for file in &changed {
-        disk::unchanged(file)?;
+        disk::unchanged(file).map_err(|e| (e, false))?;
     }
     disk::write(&changed)?;
     // The model reads which files, in the words models know this tool by; the diff is for the

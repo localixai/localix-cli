@@ -15,7 +15,7 @@ use crate::error::Failure;
 
 /// Enough for a prompt carrying an inline picture, but not an unbounded line from the peer.
 const MAX_FRAME: u64 = 12 * 1024 * 1024;
-const MAILBOX: usize = 128;
+const MAILBOX: usize = 1024;
 
 pub(super) enum Input {
     Wire(Incoming),

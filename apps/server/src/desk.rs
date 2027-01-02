@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::thread::Scope;
 use std::time::Duration;
 
-use contracts::history::{History, Session};
+use contracts::history::History;
 use protocol::{Event, Target};
 
 use self::ending::{AllLanes, Lanes, Leaving};
@@ -30,6 +30,8 @@ const SAVED: usize = 20;
 pub(crate) enum Request {
     /// Open a lane, or show it when it is open already.
     Open(Target),
+    /// Open a newly created live `/fork` preserving the parent lane's active trusted mode name.
+    OpenFork { id: String, mode: String },
     /// This directory's saved sessions, for the list.
     List,
     /// "Exit and stop tasks": every lane is stopped, then the process ends.
@@ -102,6 +104,9 @@ pub(crate) fn run(
             let Ok(woke) = woken.recv() else { break };
             match woke {
                 Wake::Asked(Request::Open(target)) => desk.target(scope, target),
+                Wake::Asked(Request::OpenFork { id, mode }) => {
+                    desk.open_saved(scope, id, Some(&mode))
+                }
                 Wake::Asked(Request::List) => desk.list(),
                 Wake::Asked(Request::Quit) => lanes.quit(quit),
                 // The interface is gone: the work stops, as "Exit and stop tasks" does.
@@ -125,53 +130,71 @@ struct Desk<'e> {
 impl<'e> Desk<'e> {
     /// Open `target`; a session open already is shown, never opened twice.
     fn target<'s>(&self, scope: &'s Scope<'s, 'e>, target: Target) {
-        let (shared, ui) = (self.shared, self.ui);
-        if let Target::Saved(id) = &target
-            && self.lanes.has(id)
-        {
-            return ui.send(Event::Show(id.clone()));
-        }
-        // The interface closed one to make room: it may still be ending.
-        if !self
-            .lanes
-            .wait_until(Duration::from_secs(1), |open| open < MAX_LANES)
-        {
-            let said = format!("llx: {MAX_LANES} sessions are open: stop or quit one first");
-            return ui.send(Event::Error(said));
-        }
         match target {
-            Target::New => match shared.seat(shared.history.start(), Some(ui.clone())) {
-                Ok(seat) => self.open(scope, seat, None, false),
-                Err(why) => ui.send(Event::Error(format!("llx: {why}"))),
-            },
-            Target::Saved(id) => {
-                let seat = shared.history.load(&id);
-                match seat.and_then(|session| shared.seat(session, Some(ui.clone()))) {
-                    Ok(mut seat) => {
-                        let root = shared.workspace.root();
-                        seat.context = shared.fresh.resumed(&seat.session, root);
-                        self.open(scope, seat, None, false);
-                    }
-                    Err(why) => ui.send(Event::Error(format!("llx: {why}"))),
+            Target::New => {
+                if !self.room() {
+                    return;
+                }
+                match self
+                    .shared
+                    .seat(self.shared.history.start(), Some(self.ui.clone()))
+                {
+                    Ok(seat) => self.open(scope, seat, None, false),
+                    Err(why) => self.ui.send(Event::Error(format!("llx: {why}"))),
                 }
             }
+            Target::Saved(id) => self.open_saved(scope, id, None),
         }
     }
 
-    /// This directory's saved sessions for the list, newest first, without the agents'.
+    /// Open a saved session `id`, optionally inheriting `mode` from a trusted live `/fork`
+    /// (normal resume passes `None` so untrusted WAL data never escalates privileges).
+    fn open_saved<'s>(&self, scope: &'s Scope<'s, 'e>, id: String, mode: Option<&str>) {
+        if self.lanes.has(&id) {
+            return self.ui.send(Event::Show(id));
+        }
+        if !self.room() {
+            return;
+        }
+        let shared = self.shared;
+        match shared.seat_loaded(&id, mode, Some(self.ui.clone())) {
+            Ok(seat) => self.open(scope, seat, None, false),
+            Err(why) => self.ui.send(Event::Error(format!(
+                "llx: {}",
+                crate::commands::sessions::held_hint(&shared.history, &why)
+            ))),
+        }
+    }
+
+    /// Wait briefly for a free lane slot; send an error and return `false` if full.
+    fn room(&self) -> bool {
+        if self
+            .lanes
+            .wait_until(Duration::from_secs(1), |open| open < MAX_LANES)
+        {
+            return true;
+        }
+        let said = format!("llx: {MAX_LANES} sessions are open: stop or quit one first");
+        self.ui.send(Event::Error(said));
+        false
+    }
+
+    /// This directory's saved sessions for the list, newest first, without the agents', served
+    /// from cached index summaries without decoding conversations or blobs.
     fn list(&self) {
         let here = self.shared.workspace.root().display().to_string();
-        let wanted = |session: &Session| crate::commands::sessions::ran_in(session, &here);
-        let saved = self.shared.history.newest(SAVED, &wanted);
-        // Fewer than asked for are all there are: nothing to count.
-        let older = match saved.len() < SAVED {
-            true => 0,
-            false => self.shared.history.count(&wanted).saturating_sub(SAVED),
-        };
-        let rows = saved.iter().map(|session| {
-            let (title, meta) = crate::commands::sessions::brief(session);
+        let all: Vec<session::Summary> = self
+            .shared
+            .history
+            .summaries()
+            .into_iter()
+            .filter(|s| s.turns > 0 && s.workspace == here && !s.is_agent())
+            .collect();
+        let older = all.len().saturating_sub(SAVED);
+        let rows = all.iter().take(SAVED).map(|s| {
+            let (title, meta) = crate::commands::sessions::brief_summary(s);
             protocol::Saved {
-                id: session.id.clone(),
+                id: s.id.clone(),
                 title,
                 meta,
             }

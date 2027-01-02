@@ -33,6 +33,8 @@ pub(super) const REQUIRED: i32 = -32000;
 
 /// How long a browser sign-in may take before it is given up.
 const BROWSER_WAIT: Duration = Duration::from_secs(600);
+/// Maximum concurrent in-flight sign-in attempts per connection.
+const MAX_SIGNING: usize = 4;
 
 /// Whether the client can run a terminal sign-in: v1 says so with a boolean, v2 with an
 /// object.
@@ -92,6 +94,15 @@ impl Connection {
     /// A browser sign-in for request `id`: the address given to the client to open when it opens
     /// links (`linked`), else opened on this machine.
     fn sign_in_by_browser(&mut self, id: Value, provider: Provider, linked: bool) -> Served {
+        if self.signing.len() >= MAX_SIGNING {
+            return self.reply(
+                &id,
+                Err(Error::new(
+                    REQUIRED,
+                    "Too many sign-in attempts in progress",
+                )),
+            );
+        }
         let login = match provider.browser_login(None) {
             Some(Ok(login)) => login,
             Some(Err(why)) => return self.reply(&id, Err(Error::new(REQUIRED, why))),
@@ -133,6 +144,15 @@ impl Connection {
 
     /// A key for `provider` asked in the client's form, for request `id`.
     fn ask_key(&mut self, id: Value, provider: Provider) -> Served {
+        if self.signing.len() >= MAX_SIGNING {
+            return self.reply(
+                &id,
+                Err(Error::new(
+                    REQUIRED,
+                    "Too many sign-in attempts in progress",
+                )),
+            );
+        }
         let Some(form) = asking::key_form(&provider, &id) else {
             return self.reply(&id, Err(Error::params("A sign-in needs a request id")));
         };

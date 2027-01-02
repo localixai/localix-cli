@@ -1,9 +1,10 @@
 //! Writing a file whole or not at all: the content goes to a temporary file beside it, which then
 //! replaces it in one rename. A reader (a build, a test watcher) never sees half a file, and a
-//! failed write leaves the old one as it was.
+//! failed write leaves the old one as it was. Approved multi-link files are verified and written
+//! in place through a single pinned handle (`FileId`) without TOCTOU (P1-08).
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -12,6 +13,29 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const STEM: usize = 100;
 /// Temporary names tried before giving up: each one taken is skipped, never opened.
 const TRIES: usize = 16;
+
+/// Stable filesystem identity of a regular file object across approval and write (P1-08).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FileId {
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+    #[cfg(windows)]
+    volume: u32,
+    #[cfg(windows)]
+    index_high: u32,
+    #[cfg(windows)]
+    index_low: u32,
+}
+
+/// Identity, link count, and read-only status read from a single open file descriptor.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FileInfo {
+    pub(crate) id: FileId,
+    pub(crate) linked: bool,
+    pub(crate) readonly: bool,
+}
 
 /// Replace `path` with `content`, creating its parent directories; an existing file keeps its
 /// permissions (an executable script stays executable).
@@ -23,11 +47,27 @@ const TRIES: usize = 16;
 /// Not synced to disk: the rename already makes the change atomic for readers, and a sync per
 /// edit would cost more than a crash at that moment would.
 pub(crate) fn write(path: &Path, content: &[u8]) -> io::Result<()> {
+    let expected = file_info(path).ok().filter(|i| i.linked).map(|i| i.id);
+    write_checked(path, content, expected)
+}
+
+/// As [`write`], but only writes a multi-link file in place when `expected_in_place` matches the
+/// [`FileId`] read from the SAME open file handle before truncating it (closing the multi-link
+/// inode-swap TOCTOU window, P1-08). When `expected_in_place` is `None`, any existing multi-link
+/// file is refused instead of truncating every link in place.
+pub(crate) fn write_checked(
+    path: &Path,
+    content: &[u8],
+    expected_in_place: Option<FileId>,
+) -> io::Result<()> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no parent directory"))?;
     fs::create_dir_all(parent)?;
+    if let Some(expected) = expected_in_place {
+        return write_in_place_pinned(path, content, expected);
+    }
     let meta = fs::metadata(path).ok();
     if meta
         .as_ref()
@@ -38,12 +78,11 @@ pub(crate) fn write(path: &Path, content: &[u8]) -> io::Result<()> {
             "it is read-only",
         ));
     }
-    if meta.as_ref().is_some_and(|meta| linked(path, meta)) {
-        return OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .open(path)?
-            .write_all(content);
+    if file_info(path).is_ok_and(|info| info.linked) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "it gained hard links since approval",
+        ));
     }
     let (temporary, mut file) = create(|| temporary(path))?;
     let written = (|| {
@@ -60,27 +99,79 @@ pub(crate) fn write(path: &Path, content: &[u8]) -> io::Result<()> {
     written
 }
 
-/// Whether the file has names besides this one, which a rename would leave on the old content.
-#[cfg(unix)]
-fn linked(_path: &Path, meta: &fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    meta.nlink() > 1
+/// Open `path` without following symlinks and without truncating, verify its [`FileId`],
+/// link-count, and writable status on THAT open handle, and only then truncate and write through
+/// the same handle.
+fn write_in_place_pinned(path: &Path, content: &[u8], expected: FileId) -> io::Result<()> {
+    let mut opts = OpenOptions::new();
+    opts.read(true).write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut opts, libc::O_NOFOLLOW);
+    let mut file = opts.open(path)?;
+    let info = file_info_handle(&file)?;
+    if info.readonly {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "it is read-only",
+        ));
+    }
+    if !info.linked || info.id != expected {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "hard-linked file changed identity since approval",
+        ));
+    }
+    file.set_len(0)?;
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(content)
 }
 
-/// As above: Windows counts a file's names only by its handle.
+/// Read [`FileInfo`] for `path` through an open handle (refusing symlinks on Unix).
+pub(crate) fn file_info(path: &Path) -> io::Result<FileInfo> {
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut opts, libc::O_NOFOLLOW);
+    let file = opts.open(path)?;
+    file_info_handle(&file)
+}
+
+#[cfg(unix)]
+fn file_info_handle(file: &File) -> io::Result<FileInfo> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = file.metadata()?;
+    Ok(FileInfo {
+        id: FileId {
+            dev: meta.dev(),
+            ino: meta.ino(),
+        },
+        linked: meta.nlink() > 1,
+        readonly: meta.permissions().readonly(),
+    })
+}
+
 #[cfg(windows)]
-fn linked(path: &Path, _meta: &fs::Metadata) -> bool {
+fn file_info_handle(file: &File) -> io::Result<FileInfo> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
     };
-    let Ok(file) = File::open(path) else {
-        return false;
-    };
+    let meta = file.metadata()?;
     let mut held = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: the handle is open for the call, which writes only `held`.
     let read = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &raw mut held) };
-    read != 0 && held.nNumberOfLinks > 1
+    if read == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(FileInfo {
+        id: FileId {
+            volume: held.dwVolumeSerialNumber,
+            index_high: held.nFileIndexHigh,
+            index_low: held.nFileIndexLow,
+        },
+        linked: held.nNumberOfLinks > 1,
+        readonly: meta.permissions().readonly(),
+    })
 }
 
 /// A new temporary file at the first free name `next` gives. Each name is created, never opened

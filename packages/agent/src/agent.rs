@@ -27,9 +27,7 @@ use returned::Returned;
 use stalls::{stalled, unanswered};
 
 use contracts::catalog::Price;
-use contracts::chat::{
-    Calling, Chat, ChatError, Completion, Ending, Message, Request, Spend, TaskId,
-};
+use contracts::chat::{Chat, ChatError, Completion, Ending, Message, Spend, TaskId};
 use contracts::hooks::Hooks;
 use contracts::inbox::Inbox;
 use contracts::shape::Shape;
@@ -163,11 +161,12 @@ impl Agent<'_> {
             }
             conversation
         });
+        let before = conversation.as_ref().map_or(0, Conversation::persisted);
         let mut conversation = self.tell(conversation, &format!("{GOAL}{goal}"));
         for (name, image) in attached {
             conversation.attach(name, image.clone());
         }
-        self.reach(conversation)
+        self.reach(conversation, before)
     }
 
     /// Say `message` at the end of `conversation` (its open calls closed first), or open a new one
@@ -188,7 +187,27 @@ impl Agent<'_> {
         conversation
     }
 
-    fn reach(&self, conversation: Conversation) -> Run {
+    /// Flush newly appended messages to the observer for incremental persistence (K8), advancing
+    /// the durable cursor only past messages confirmed written and never masking an earlier
+    /// persistence hole (e.g. failed snapshot or partial parallel batch, P1-01).
+    pub(super) fn sync_new(&self, conversation: &mut Conversation, synced: &mut usize) {
+        let len = conversation.messages().len();
+        let before = (*synced).min(len);
+        let dirty = conversation.persisted() < before;
+        let mut done = before;
+        for message in &conversation.messages()[done..] {
+            if !self.observer.appended(message) {
+                break;
+            }
+            done += 1;
+        }
+        *synced = done;
+        if !dirty {
+            conversation.set_persisted(done);
+        }
+    }
+
+    fn reach(&self, conversation: Conversation, mut synced: usize) -> Run {
         let task = TaskId(TASKS.fetch_add(1, Ordering::Relaxed));
         // `result` among them from the first request: the tools are the start of every prompt,
         // and a list that changed at the data's request would cost the whole prompt cache.
@@ -196,59 +215,46 @@ impl Agent<'_> {
         specs.extend(self.schema.map(|shape| schema::spec(shape.schema())));
         (self.observer).offered(self.rules.text(), &self.context.whole(), &specs);
         let mut run = Run::begun(conversation);
+        self.sync_new(&mut run.conversation, &mut synced);
         let mut fit = Fit::new(self.window, &specs, &run.conversation);
         let (mut stalls, mut fixes, mut continuing) = (0, 0, false);
         for turn in 0..self.max_turns {
             if self.begin(turn, &mut run) {
-                self.conclude(&mut run, task, &specs);
+                self.sync_new(&mut run.conversation, &mut synced);
+                self.conclude(&mut fit, &mut run, task, &specs, &mut synced);
+                self.sync_new(&mut run.conversation, &mut synced);
                 return run;
             }
-            self.fit(&mut fit, &mut run, &specs, task);
-            let request = Request {
-                conversation: run.conversation.messages(),
-                tools: &specs,
-                calling: Calling::Any,
-                deadline: None,
-                task,
-                words: self.observer.words(),
-            };
-            let answered = self.chat.complete(request);
-            if matches!(answered, Err(ChatError::TooLong(_))) && fit.refused() {
-                continue;
-            }
-            // What a call showed goes with every request after it: each would be refused.
-            if matches!(answered, Err(ChatError::Refused(_))) && self.blinded(&mut run.conversation)
-            {
-                continue;
-            }
-            let Some(completion) = self.kept(answered, &mut run) else {
-                return run;
-            };
-            fit.answered(completion.usage.input_tokens, &mut run.conversation);
-            // A reply cut off with no call is not the answer: what it wrote stays, and the model
-            // goes on from it.
-            if completion.ending == Ending::Cut && completion.calls.is_empty() {
-                if stalled(&mut stalls, &completion, &mut run) {
+            self.fit_and_sync(&mut fit, &mut run, &specs, task, &mut synced);
+            let Some(completion) =
+                self.next_completion(&mut fit, &mut run, &specs, task, &mut synced)
+            else {
+                if !matches!(run.status, Status::Exhausted) {
                     return run;
                 }
-                self.say(&completion);
-                self.go_on(&completion, &mut run);
+                continue;
+            };
+            if self.continued_after_cut(&completion, &mut stalls, &mut run, &mut synced) {
+                if !matches!(run.status, Status::Exhausted) {
+                    return run;
+                }
                 continue;
             }
             let unanswered = unanswered(&completion);
             if completion.ending == Ending::Whole && !unanswered {
                 stalls = 0;
             }
-            // An answer waits for what is still to come (not on the last turn: then it stands).
             let mut shown = false;
             if turn + 1 < self.max_turns {
                 match self.awaited(&completion, &mut run) {
-                    Waited::Came => continue,
+                    Waited::Came => {
+                        self.sync_new(&mut run.conversation, &mut synced);
+                        continue;
+                    }
                     Waited::Said => shown = true,
                     Waited::No => {}
                 }
             }
-            // Taken for an answer, such a reply ends the task undone.
             if unanswered {
                 if stalled(&mut stalls, &completion, &mut run) {
                     return run;
@@ -257,26 +263,24 @@ impl Agent<'_> {
                     self.say(&completion);
                 }
                 self.go_on(&completion, &mut run);
+                self.sync_new(&mut run.conversation, &mut synced);
                 continue;
             }
-            let returned = self.returned(&completion, &mut fixes, &mut run);
+            let last_turn = turn + 1 >= self.max_turns;
+            let returned = self.returned(&completion, &mut fixes, last_turn, &mut run);
+            self.sync_new(&mut run.conversation, &mut synced);
             let returned_data = matches!(returned, Returned::Data { .. } | Returned::Failed);
             if completion.calls.is_empty() || returned_data {
-                // A message with no call is the answer: the task ends with it, as a person's
-                // final message ends their turn, unless the hooks hold an answer in words for one
-                // more turn (G5).
-                let answer = said(&completion).to_string();
-                if turn + 1 < self.max_turns
-                    && !returned_data
-                    && self.held(&mut continuing, &mut run)
-                {
+                if !last_turn && !returned_data && self.held(&mut continuing, &mut run) {
+                    self.sync_new(&mut run.conversation, &mut synced);
                     continue;
                 }
                 run.status = Status::Done;
-                run.answer = answer;
+                run.answer = said(&completion).to_string();
                 run.shown = shown || returned == Returned::Data { said: true };
                 if !returned_data {
-                    self.conclude(&mut run, task, &specs);
+                    self.conclude(&mut fit, &mut run, task, &specs, &mut synced);
+                    self.sync_new(&mut run.conversation, &mut synced);
                 }
                 return run;
             }
@@ -284,10 +288,11 @@ impl Agent<'_> {
                 continue;
             };
             self.say(&completion);
-            match self.handle_all(&rest, ending, &specs, &mut run) {
+            let came = self.handle_all(&rest, ending, &specs, &mut run, &mut synced);
+            self.sync_new(&mut run.conversation, &mut synced);
+            match came {
                 Came::Ended => return run,
                 Came::Did => stalls = 0,
-                // A cut reply that did nothing counts as one with no call does.
                 Came::Nothing if completion.ending == Ending::Cut => {
                     if stalled(&mut stalls, &completion, &mut run) {
                         return run;
@@ -299,9 +304,33 @@ impl Agent<'_> {
         run
     }
 
+    /// Handle a reply cut off at the output limit with no call: returns `true` when the turn is
+    /// already handled (either stalled to an error or continued).
+    fn continued_after_cut(
+        &self,
+        completion: &Completion,
+        stalls: &mut usize,
+        run: &mut Run,
+        synced: &mut usize,
+    ) -> bool {
+        if completion.ending != Ending::Cut || !completion.calls.is_empty() {
+            return false;
+        }
+        if !stalled(stalls, completion, run) {
+            self.say(completion);
+            self.go_on(completion, run);
+            self.sync_new(&mut run.conversation, synced);
+        }
+        true
+    }
+
     /// A request's answer counted and kept in the conversation. `None` when the model could not
     /// be reached: the run has ended with the error.
-    fn kept(&self, answered: Result<Completion, ChatError>, run: &mut Run) -> Option<Completion> {
+    pub(super) fn kept(
+        &self,
+        answered: Result<Completion, ChatError>,
+        run: &mut Run,
+    ) -> Option<Completion> {
         let mut completion = match answered {
             Ok(completion) => completion,
             Err(error) => {

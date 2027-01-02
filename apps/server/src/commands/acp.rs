@@ -78,26 +78,41 @@ pub(super) fn run(options: RunOptions) -> Result<i32, Failure> {
     Ok(crate::exit::OK)
 }
 
-/// The sessions' peer: its frames go to the connection's mailbox, a reply's words left out. They
-/// come many times a second, and would take the places of the frames a client needs (R3).
+/// The sessions' peer: only frames ACP actually handles enter the connection's mailbox so
+/// high-frequency TUI presentation events never starve or overflow the queue (R3).
 fn posting(mail: Mail) -> Arc<Peer> {
     Peer::stream(move |frame| {
-        if !is_writing(&frame) {
+        if acp_relevant(&frame) {
             mail.post(Input::Frame(frame));
         }
     })
 }
 
-/// Whether `frame` is a reply as it is written, which no ACP session or subagent is told of
-/// ([`Connection::event`] says why).
-fn is_writing(frame: &ToClient) -> bool {
-    matches!(
-        frame,
+/// Whether `frame` carries state ACP translates into protocol updates or replies.
+fn acp_relevant(frame: &ToClient) -> bool {
+    match frame {
+        ToClient::Ask { .. } | ToClient::Resolved { .. } => true,
+        ToClient::Done { .. } | ToClient::Event { session: None, .. } => false,
         ToClient::Event {
-            event: Event::Writing(_),
-            ..
+            session: Some(_),
+            event,
+        } => {
+            matches!(
+                event,
+                Event::Answer(text) if !text.is_empty()
+            ) || matches!(
+                event,
+                Event::Call { .. }
+                    | Event::Result { .. }
+                    | Event::Error(_)
+                    | Event::TaskStarted(_)
+                    | Event::TaskEnded(_)
+                    | Event::Started { .. }
+                    | Event::Updated(_)
+                    | Event::Closed
+            )
         }
-    )
+    }
 }
 
 pub(super) type Served = Result<(), Failure>;

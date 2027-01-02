@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
@@ -21,7 +22,8 @@ const PROFILE: &str = include_str!("read-only.sb");
 const WORKSPACE: &str = include_str!("workspace.sb");
 
 pub(super) fn available() -> bool {
-    Path::new(SANDBOX_EXEC).is_file()
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| Path::new(SANDBOX_EXEC).is_file())
 }
 
 /// `sh -c command` under the profile, the scratch directory `scratch`, `writes` and the folders
@@ -45,19 +47,30 @@ pub(super) fn shell(
     shell.arg(format!("-DSCRATCH={}", scratch.display()));
     if let Some(root) = writes {
         profile.push_str(WORKSPACE);
-        let git = crate::workspace::real(&root.join(".git")).map_err(|error| {
+        let dot_git = root.join(".git");
+        let git = crate::workspace::real(&dot_git).map_err(|error| {
             let why = format!("where the workspace's .git leads cannot be told: {error}");
             io::Error::new(error.kind(), why)
         })?;
         shell.arg(format!("-DROOT={}", root.display()));
         shell.arg(format!("-DGIT={}", git.display()));
+        if let Some(gitdir) =
+            crate::workspace::worktree_gitdir(root, &dot_git).map_err(|error| {
+                let why = format!("where the workspace's gitdir leads cannot be told: {error}");
+                io::Error::new(error.kind(), why)
+            })?
+        {
+            let _ = writeln!(profile, "(deny file-write* (subpath (param \"GITDIR\")))");
+            shell.arg(format!("-DGITDIR={}", gitdir.display()));
+        }
     }
     for (at, path) in also.iter().enumerate() {
+        let canonical = crate::workspace::real(path).unwrap_or_else(|_| path.clone());
         let _ = writeln!(
             profile,
             "(allow file-write* (subpath (param \"ALSO{at}\")))"
         );
-        shell.arg(format!("-DALSO{at}={}", path.display()));
+        shell.arg(format!("-DALSO{at}={}", canonical.display()));
     }
     for (at, path) in kept.iter().enumerate() {
         let _ = writeln!(

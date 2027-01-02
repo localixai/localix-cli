@@ -68,6 +68,32 @@ pub(super) fn all(
     })
 }
 
+/// API-key environment variables of all 18 built-in LLM providers stripped from plugin hook
+/// handlers without decoding the model catalog or stripping non-LLM developer tokens
+/// (`GITLAB_TOKEN`, `HF_TOKEN`, etc.).
+pub(crate) const HIDDEN_KEYS: &[&str] = &[
+    openrouter::auth::KEY_VARIABLE,
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GOOGLE_API_KEY",
+    "GOOGLE_GENERATIVE_AI_API_KEY",
+    "GEMINI_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "XAI_API_KEY",
+    "MISTRAL_API_KEY",
+    "GROQ_API_KEY",
+    "DASHSCOPE_API_KEY",
+    "CEREBRAS_API_KEY",
+    "DEEPINFRA_API_KEY",
+    "FIREWORKS_API_KEY",
+    "MOONSHOT_API_KEY",
+    "NVIDIA_API_KEY",
+    "OLLAMA_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "TOGETHER_API_KEY",
+    "ZHIPU_API_KEY",
+];
+
 /// `handler` of `plugin` run with `input`: what it answered.
 fn one(
     (plugin, handler): (&Plugin, &Handler),
@@ -83,6 +109,9 @@ fn one(
     let ran = tools::shell::led(program, &handler.args)
         .map_err(Unanswered::Start)
         .and_then(|mut command| {
+            for secret in HIDDEN_KEYS {
+                command.env_remove(secret);
+            }
             command
                 .current_dir(&plugin.root)
                 .env("PLUGIN_ROOT", &plugin.root)

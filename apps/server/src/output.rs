@@ -12,17 +12,21 @@ mod json;
 pub(crate) mod logged;
 mod observer;
 mod record;
+mod recorded;
+mod runner;
 mod spent;
 mod writing;
+pub(crate) use observer::FailedStep;
+pub(crate) use runner::Runner;
 pub(crate) use writing::Written;
 
-use std::borrow::Cow;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use contracts::chat::Spend;
+use contracts::history::Record;
 use contracts::tool::{ToolError, ToolOutput};
 use serde_json::Value;
 
@@ -84,6 +88,7 @@ pub(crate) struct Summary<'a> {
     pub session: &'a str,
 }
 
+/// What a run shows as it goes and how it ends.
 pub(crate) struct Output {
     /// JSON lines on stdout.
     json: bool,
@@ -115,48 +120,14 @@ pub(crate) struct Output {
     session: Mutex<Arc<str>>,
     /// The words of the reply being written, sent to the interface (`writing.rs`).
     written: Written,
-}
-
-/// What reads the trace.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Runner {
-    Plain,
-    /// GitHub Actions takes a line that begins `::` or `##[` as a workflow command, on either
-    /// stream. Only the trace on stderr is guarded: a file or an answer quoted in it must not be
-    /// one, as a runner reads such a line as a command. Stdout is the answer and the `--json`
-    /// data, byte-exact for pipes: a caller that lets it reach the runner's log writes it to a
-    /// file instead.
-    GitHub,
-}
-
-impl Runner {
-    fn here() -> Self {
-        match std::env::var("GITHUB_ACTIONS").as_deref() {
-            Ok("true") => Self::GitHub,
-            _ => Self::Plain,
-        }
-    }
-
-    /// `text` as this runner may read it: on GitHub, a zero-width space breaks each command's
-    /// opening, which leaves what a person reads the same.
-    fn inert(self, text: &str) -> Cow<'_, str> {
-        match self {
-            Self::Plain => Cow::Borrowed(text),
-            Self::GitHub => text
-                .split_inclusive('\n')
-                .map(|line| {
-                    let body = line.trim_start();
-                    let (indent, _) = line.split_at(line.len() - body.len());
-                    if body.starts_with("::") || body.starts_with("##[") {
-                        let (first, rest) = body.split_at(1);
-                        format!("{indent}{first}\u{200b}{rest}")
-                    } else {
-                        line.to_string()
-                    }
-                })
-                .collect(),
-        }
-    }
+    /// Active WAL session writer for the task running, so every step and message hits disk as it
+    /// happens (K8).
+    journal: Mutex<Option<(u64, Arc<dyn Record>)>>,
+    /// First incremental WAL write failure recorded during the active task so commit can recover
+    /// via a full snapshot or refuse to write a misleading `TaskEnd`.
+    journal_error: Mutex<Option<String>>,
+    /// Failed incremental step writes queued for replay during WAL recovery before `TaskEnd`.
+    failed_steps: Mutex<Vec<FailedStep>>,
 }
 
 impl Output {
@@ -194,6 +165,9 @@ impl Output {
             runner: Runner::Plain,
             session: Mutex::default(),
             written: Written::default(),
+            journal: Mutex::default(),
+            journal_error: Mutex::default(),
+            failed_steps: Mutex::default(),
         }
     }
 

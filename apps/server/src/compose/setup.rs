@@ -84,4 +84,29 @@ impl Shared {
             mode: None,
         })
     }
+
+    /// Lock and load an existing saved session in one pass (`hold_loaded`) so no writes slip in
+    /// between reading and taking the writer lock (P2 #17, High-Impact #1). When `mode` is given
+    /// (trusted live `/fork`), pins the lane's `ModeCell` to that mode.
+    pub(crate) fn seat_loaded(
+        &self,
+        id: &str,
+        mode: Option<&str>,
+        ui: Option<Ui>,
+    ) -> Result<Seat, HistoryError> {
+        let (session, record) = self.history.hold_loaded(id)?;
+        let context = self.fresh.resumed(&session, self.workspace.root());
+        let mode = mode
+            .and_then(|name| self.modes.named(name))
+            .map(|chosen| std::sync::Arc::new(crate::mode::ModeCell::new(chosen)));
+        Ok(Seat {
+            context,
+            session,
+            record,
+            ui,
+            schema: None,
+            mcp: None,
+            mode,
+        })
+    }
 }

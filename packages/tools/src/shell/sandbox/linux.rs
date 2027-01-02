@@ -5,12 +5,14 @@
 //! `io_uring`, which can open one). Both are set between fork and exec, after `no_new_privs` (so
 //! no setuid program lifts them), and everything the command starts inherits them.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 // From <linux/landlock.h>.
 /// The oldest ABI that can keep a command from changing any file.
@@ -18,6 +20,8 @@ const MIN_ABI: i64 = 3;
 const CREATE_RULESET_VERSION: u32 = 1;
 const RULE_PATH_BENEATH: u32 = 1;
 const WRITE_FILE: u64 = 1 << 1;
+const READ_FILE: u64 = 1 << 2;
+const READ_DIR: u64 = 1 << 3;
 /// Every right that changes the file system, as ABI 1 has them: writing a file, removing one or a
 /// directory, making any kind of file.
 const CHANGES: u64 = WRITE_FILE | (0x1FF << 4);
@@ -25,6 +29,8 @@ const CHANGES: u64 = WRITE_FILE | (0x1FF << 4);
 const REFER: u64 = 1 << 13;
 /// ABI 3: truncating a file.
 const TRUNCATE: u64 = 1 << 14;
+/// ABI 5: device ioctl control.
+const IOCTL_DEV: u64 = 1 << 15;
 /// ABI 4: binding and connecting TCP sockets (the seccomp filter refuses every socket already).
 const TCP: u64 = 0b11;
 /// ABI 6: abstract unix sockets and signals stay inside the domain.
@@ -43,34 +49,42 @@ struct PathBeneath {
     parent_fd: RawFd,
 }
 
-/// This kernel's Landlock ABI; negative when it has none.
+/// This kernel's Landlock ABI; negative when it has none. Cached for the process lifetime.
 fn abi() -> i64 {
-    let none = std::ptr::null::<RulesetAttr>();
-    // SAFETY: with the version flag the call reads no attribute; it returns the ABI's version.
-    unsafe {
-        libc::syscall(
-            libc::SYS_landlock_create_ruleset,
-            none,
-            0usize,
-            CREATE_RULESET_VERSION,
-        )
-    }
+    static ABI: OnceLock<i64> = OnceLock::new();
+    *ABI.get_or_init(|| {
+        let none = std::ptr::null::<RulesetAttr>();
+        // SAFETY: with the version flag the call reads no attribute; it returns the ABI's version.
+        unsafe {
+            libc::syscall(
+                libc::SYS_landlock_create_ruleset,
+                none,
+                0usize,
+                CREATE_RULESET_VERSION,
+            )
+        }
+    })
 }
 
 pub(super) fn available() -> bool {
     supported(abi()).is_ok()
 }
 
-/// The rules for a command that writes only `scratch`, the folders `also` and `/dev/null`, as a
-/// Landlock ruleset the child takes on before it starts. An error when the kernel has no Landlock.
-pub(super) fn rules(scratch: &Path, also: &[PathBuf]) -> io::Result<OwnedFd> {
+/// The rules for a command that writes only `scratch`, the folders `also` and `/dev/null`, and
+/// cannot read `kept`, as a Landlock ruleset the child takes on before it starts.
+pub(super) fn rules(scratch: &Path, kept: &[PathBuf], also: &[PathBuf]) -> io::Result<OwnedFd> {
     let abi = abi();
     supported(abi)?;
     let since = |version: i64, rights: u64| if abi >= version { rights } else { 0 };
     // ABI 3 is required, so renames across directories and truncation are always handled.
     let changes = CHANGES | REFER | TRUNCATE;
+    let reads = if kept.is_empty() {
+        0
+    } else {
+        READ_FILE | READ_DIR
+    };
     let attr = RulesetAttr {
-        handled_access_fs: changes,
+        handled_access_fs: changes | reads | since(5, IOCTL_DEV),
         handled_access_net: since(4, TCP),
         scoped: since(6, SCOPED),
     };
@@ -95,12 +109,110 @@ pub(super) fn rules(scratch: &Path, also: &[PathBuf]) -> io::Result<OwnedFd> {
         .ok_or_else(io::Error::last_os_error)?;
     // SAFETY: a descriptor the call just opened, owned here alone.
     let rules = unsafe { OwnedFd::from_raw_fd(fd) };
-    grant(&rules, Path::new("/dev/null"), WRITE_FILE | TRUNCATE)?;
-    grant(&rules, scratch, changes)?;
+    let null_access = WRITE_FILE | TRUNCATE | if reads != 0 { READ_FILE } else { 0 };
+    grant(&rules, Path::new("/dev/null"), null_access)?;
+    grant(&rules, scratch, changes | reads)?;
     for path in also {
-        grant(&rules, path, changes)?;
+        grant(&rules, path, changes | reads)?;
+    }
+    if !kept.is_empty() {
+        grant_except(&rules, kept)?;
     }
     Ok(rules)
+}
+
+/// Grant `READ_DIR` on `/` (so listing common parents like `/`, `~`, `~/.config`, and a
+/// home-directory workspace works, while file contents under `kept` remain unreadable) and grant
+/// `READ_FILE` on every sibling along the ancestor chains of `kept` without granting `kept`
+/// itself or any subtree under it (O(depth) `read_dir` calls).
+fn grant_except(rules: &OwnedFd, kept: &[PathBuf]) -> io::Result<()> {
+    grant(rules, Path::new("/"), READ_DIR)?;
+    let mut ancestors = BTreeSet::new();
+    let mut blocked = BTreeSet::new();
+    for path in kept {
+        let resolved = crate::workspace::real(path).unwrap_or_else(|_| path.clone());
+        blocked.insert(resolved.clone());
+        for parent in resolved.ancestors().skip(1) {
+            ancestors.insert(parent.to_path_buf());
+            blocked.insert(parent.to_path_buf());
+        }
+    }
+    for dir in ancestors {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+                ) =>
+            {
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        for entry in entries.flatten() {
+            let child = entry.path();
+            if blocked.contains(&child) || kept.iter().any(|k| child.starts_with(k)) {
+                continue;
+            }
+            grant_sibling(rules, &child, &blocked, kept);
+        }
+    }
+    Ok(())
+}
+
+/// Open `child` once with `O_PATH | O_CLOEXEC | O_NOFOLLOW`, verify its file type on that pinned
+/// descriptor via `fstat`, and grant Landlock access on THAT same descriptor (closing the
+/// check-then-reopen race, P1-10C). Symlinks are resolved, re-checked against `blocked`/`kept`,
+/// and opened with `O_NOFOLLOW` on their final canonical target.
+fn grant_sibling(rules: &OwnedFd, child: &Path, blocked: &BTreeSet<PathBuf>, kept: &[PathBuf]) {
+    let Ok(place) = open_path_nofollow(child) else {
+        return;
+    };
+    let Some(mode) = fstat_mode(place.as_raw_fd()) else {
+        return;
+    };
+    let (pinned, pinned_mode) = if (mode & libc::S_IFMT) == libc::S_IFLNK {
+        let Ok(real) = dunce::canonicalize(child) else {
+            return;
+        };
+        if blocked.contains(&real) || kept.iter().any(|k| real.starts_with(k)) {
+            return;
+        }
+        let Ok(target) = open_path_nofollow(&real) else {
+            return;
+        };
+        let Some(tmode) = fstat_mode(target.as_raw_fd()) else {
+            return;
+        };
+        if (tmode & libc::S_IFMT) == libc::S_IFLNK {
+            return;
+        }
+        (target, tmode)
+    } else {
+        (place, mode)
+    };
+    let access = if (pinned_mode & libc::S_IFMT) == libc::S_IFDIR {
+        READ_FILE | READ_DIR
+    } else {
+        READ_FILE
+    };
+    let _ = grant_fd(rules, pinned.as_raw_fd(), access);
+}
+
+fn open_path_nofollow(path: &Path) -> io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_PATH | libc::O_CLOEXEC | libc::O_NOFOLLOW)
+        .open(path)
+}
+
+fn fstat_mode(fd: RawFd) -> Option<libc::mode_t> {
+    let mut stat = std::mem::MaybeUninit::<libc::stat>::zeroed();
+    // SAFETY: `fd` is an open file descriptor and `stat` is valid writable storage.
+    let ok = unsafe { libc::fstat(fd, stat.as_mut_ptr()) } == 0;
+    // SAFETY: `fstat` initialized `stat` when it returned 0.
+    ok.then(|| unsafe { stat.assume_init().st_mode })
 }
 
 /// Whether a kernel at Landlock ABI `abi` (negative: none) can confine a command to reading. Below
@@ -121,11 +233,15 @@ fn supported(abi: i64) -> io::Result<()> {
 fn grant(rules: &OwnedFd, path: &Path, access: u64) -> io::Result<()> {
     let place = std::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_PATH)
+        .custom_flags(libc::O_PATH | libc::O_CLOEXEC)
         .open(path)?;
+    grant_fd(rules, place.as_raw_fd(), access)
+}
+
+fn grant_fd(rules: &OwnedFd, parent_fd: RawFd, access: u64) -> io::Result<()> {
     let beneath = PathBeneath {
         allowed_access: access,
-        parent_fd: place.as_raw_fd(),
+        parent_fd,
     };
     // SAFETY: `beneath` lives through the call; both descriptors are open.
     let added = unsafe {

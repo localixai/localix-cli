@@ -40,6 +40,18 @@ pub(super) struct Gone {
     pub(super) shelf: Option<Shelf>,
     /// The model's own account of the work, where it was asked for one.
     pub(super) account: String,
+    /// Counts `(calls, outputs, said)` restored from a persisted `<taken_out>` note so repeated
+    /// resumes merge into one bounded note instead of stacking blocks (P2-1).
+    pub(super) prior_counts: (usize, usize, usize),
+    /// Extra changed-file count from a prior `"and N more"` suffix (P3 #8).
+    pub(super) prior_changed_more: usize,
+    /// Most recent shelf path restored across a restart (capped to one path, P2-1).
+    pub(super) prior_shelf: Option<String>,
+    /// True once an older shelf path has been evicted across 2+ restarts so wording stays truthful.
+    pub(super) prior_evicted: bool,
+    /// Long-output index entries restored from a prior `<taken_out>` note paired with their exact
+    /// source shelf path so ranges never point into the wrong file (Round 5 P2).
+    pub(super) prior_outputs: Vec<(String, String)>,
 }
 
 /// Where on the shelf a text is.

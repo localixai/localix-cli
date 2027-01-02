@@ -1,6 +1,6 @@
 use clap::Parser;
 use contracts::chat::Completion;
-use contracts::history::History;
+use contracts::history::{History, Session};
 use serde_json::{Value, json};
 
 use super::*;

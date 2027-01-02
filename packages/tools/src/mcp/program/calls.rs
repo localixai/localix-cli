@@ -1,6 +1,7 @@
 //! What a program asks for, done: a call of a server's tool, a command, what is known of the tools.
 
-use std::fmt::Write as _;
+mod types;
+
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
 
@@ -9,12 +10,11 @@ use contracts::gate::{Effect, Gate, Verdict};
 use contracts::tool::{ToolError, ToolOutput};
 use serde_json::{Map, Value, json};
 
-use super::ahead::{Noted, Read, Slot};
+use super::ahead::{Noted, Prefetched, Read, Slot};
 use super::data::{data, fault, numbered};
 use super::{Program, What};
 use crate::mcp::Servers;
-use crate::mcp::known::Known;
-use crate::mcp::pool::{Entry, ROOM};
+use crate::mcp::pool::Entry;
 use crate::mcp::reply::MARK;
 use crate::mcp::tool::NAME;
 use crate::shell::{self, Undone};
@@ -74,8 +74,24 @@ impl Program<'_> {
         };
         let arguments = Value::Object(read.arguments.clone());
         let call = || {
-            let gave = self.call(&servers, &read.server, &read.tool, arguments);
-            gave.inspect(|data| self.gave(read, slot.turn, data))
+            let mut deferred = Vec::new();
+            let gave = self.call_with(
+                &servers,
+                &read.server,
+                &read.tool,
+                arguments,
+                Some(&mut deferred),
+            );
+            gave.map(|(data, raw, redacted)| {
+                self.gave(read, slot.turn, &data);
+                Prefetched {
+                    data,
+                    raw,
+                    label: format!("{}.{}", read.server, read.tool),
+                    added: deferred,
+                    redacted,
+                }
+            })
         };
         // Whatever becomes of it, who waits for it is told (W8).
         let gave = match catch_unwind(AssertUnwindSafe(call)) {
@@ -116,7 +132,16 @@ impl Program<'_> {
                 let made = noted.and_then(|(_, noted)| noted.made.as_ref());
                 let made = made.and_then(|slot| slot.wait(&|| self.todo.closed()));
                 let answer = match made {
-                    Some(data) => Ok(data),
+                    Some(prefetched) => {
+                        if prefetched.redacted {
+                            crate::lock(&self.made).redacted();
+                        }
+                        for added in &prefetched.added {
+                            crate::lock(&self.made).added(added);
+                        }
+                        crate::lock(&self.mcp.places).came(&prefetched.label, &prefetched.raw);
+                        Ok(prefetched.data)
+                    }
                     None => {
                         let gave = self.call(&self.mcp.servers, &server, &tool, arguments);
                         if let (Ok(data), Some((read, noted))) = (&gave, noted) {
@@ -153,6 +178,22 @@ impl Program<'_> {
         called: &str,
         arguments: Value,
     ) -> Result<Value, Undone> {
+        let (data, result, redacted) = self.call_with(servers, alias, called, arguments, None)?;
+        if redacted {
+            crate::lock(&self.made).redacted();
+        }
+        crate::lock(&self.mcp.places).came(&format!("{alias}.{called}"), &result);
+        Ok(data)
+    }
+
+    fn call_with(
+        &self,
+        servers: &Servers<'_>,
+        alias: &str,
+        called: &str,
+        arguments: Value,
+        mut deferred: Option<&mut Vec<String>>,
+    ) -> Result<(Value, Value, bool), Undone> {
         let failed = |why: String| Undone::Failed(why);
         let entry =
             (servers.pool.called(alias)).ok_or_else(|| failed("there is no such server".into()))?;
@@ -160,16 +201,13 @@ impl Program<'_> {
             let takes = "takes its arguments as one object";
             return Err(failed(format!("{alias}.{called} {takes}")));
         };
-        let tool = self.tool(servers, &entry, called)?;
+        let tool = self.tool(servers, &entry, called, deferred.as_deref_mut())?;
         entry.known(|known| numbered(&mut arguments, known.takes(&tool)));
-        let result = self.asks(servers, &entry, &tool, &arguments)?;
-        if result.to_string().contains(MARK) {
-            crate::lock(&self.made).redacted();
-        }
-        crate::lock(&self.mcp.places).came(&format!("{alias}.{called}"), &result);
-        let data = data(result);
+        let result = self.asks(servers, &entry, &tool, &arguments, deferred)?;
+        let redacted = result.to_string().contains(MARK);
+        let data = data(result.clone());
         entry.gave(&tool, &data);
-        Ok(data)
+        Ok((data, result, redacted))
     }
 
     /// What the server a program calls `alias` has at `uri`, a link it gave.
@@ -178,7 +216,13 @@ impl Program<'_> {
         let gone = || Undone::Failed("there is no such server".into());
         let entry = servers.pool.called(alias).ok_or_else(gone)?;
         let call = json!({"server": entry.server.name, "resource": uri});
-        self.hooked(NAME, call, &|| servers.read(&entry, uri), &Value::to_string)
+        self.hooked(
+            NAME,
+            call,
+            &|| servers.read(&entry, uri),
+            &Value::to_string,
+            None,
+        )
     }
 
     /// What `tool` of `entry`'s server answers; one that says it failed says why in its own words.
@@ -188,10 +232,11 @@ impl Program<'_> {
         entry: &Entry,
         tool: &str,
         arguments: &Map<String, Value>,
+        deferred: Option<&mut Vec<String>>,
     ) -> Result<Value, Undone> {
         let call = json!({"server": entry.server.name, "tool": tool, "arguments": arguments});
         let run = || servers.ask(entry, tool, arguments);
-        let answer = self.hooked(NAME, call, &run, &Value::to_string);
+        let answer = self.hooked(NAME, call, &run, &Value::to_string, deferred);
         answer.map_err(|why| match why {
             Undone::Failed(why) => Undone::Failed(match serde_json::from_str::<Value>(&why) {
                 Ok(result) if result.is_object() => fault(result),
@@ -201,30 +246,10 @@ impl Program<'_> {
         })
     }
 
-    /// The tool of `entry`'s server a program calls `called`. One not known may be new, or a name the
-    /// model made up: the server says, and one that does not list its tools is called by it all the
-    /// same.
-    fn tool(&self, servers: &Servers<'_>, entry: &Entry, called: &str) -> Result<String, Undone> {
-        let named = || entry.known(|known| known.tool(called).map(str::to_owned));
-        if let Some(tool) = named() {
-            return Ok(tool);
-        }
-        match self.list(servers, entry) {
-            Ok(()) => {}
-            Err(why @ Undone::Refused(_)) => return Err(why),
-            Err(Undone::Failed(_) | Undone::Unknown(_)) => return Ok(called.to_owned()),
-        }
-        let alias = &entry.alias;
-        named().ok_or_else(|| {
-            let tools = entry.known(|known| known.told(alias, ROOM));
-            Undone::Failed(format!("{alias} has no tool {called}. It has:\n{tools}"))
-        })
-    }
-
     fn sh(&self, command: &str, input: Option<&str>) -> Result<Value, Undone> {
         let call = json!({"command": shell::whole(command, input)});
         let run = || self.mcp.shell.ran(command, input);
-        let ran = self.hooked("bash", call, &run, &|ran| ran.report())?;
+        let ran = self.hooked("bash", call, &run, &|ran| ran.report(), None)?;
         // One that failed is thrown with all it said; the program is not told of the rest.
         if ran.code == 0 {
             crate::lock(&self.made).aside(command, &ran.err);
@@ -232,67 +257,16 @@ impl Program<'_> {
         Ok(json!({"code": ran.code, "stdout": ran.out, "stderr": ran.err}))
     }
 
-    /// The tools of the server `of` names as they are now, every server's for none; or all there is
-    /// on the one tool it names (`server.tool`), which may be known without asking.
-    fn types(&self, of: &str) -> Result<String, Undone> {
-        let (alias, tool) = match of.split_once('.') {
-            Some((alias, tool)) => (alias, Some(tool)),
-            None => (of, None),
-        };
-        let entries = self.mcp.servers.pool.entries();
-        if let (Some(entry), Some(tool)) = (entries.iter().find(|it| it.alias == alias), tool) {
-            let named = match entry.known(|known| known.explained(alias, tool)) {
-                Some(known) => return Ok(known),
-                None => self.tool(&self.mcp.servers, entry, tool)?,
-            };
-            let known = entry.known(|known| known.explained(alias, &named));
-            return known.ok_or_else(|| Undone::Failed(format!("nothing is known of {of}")));
-        }
-        let asked: Vec<_> = (entries.iter())
-            .filter(|entry| alias.is_empty() || entry.alias == alias)
-            .collect();
-        if asked.is_empty() {
-            let there: Vec<&str> = entries.iter().map(|entry| entry.alias.as_str()).collect();
-            let there = there.join(", ");
-            let why = format!("there is no server {alias}: there are {there}");
-            return Err(Undone::Failed(why));
-        }
-        let one = asked.len() == 1;
-        let mut said = String::new();
-        for entry in asked {
-            let alias = &entry.alias;
-            let known = !entry.known(Known::is_empty);
-            match self.list(&self.mcp.servers, entry) {
-                Ok(()) => {}
-                Err(why) if one && !known => return Err(why),
-                Err(why) if known => {
-                    let _ = writeln!(said, "({alias} could not be asked now: {why}. As it was:)");
-                }
-                Err(why) => {
-                    let _ = writeln!(said, "({alias} could not be asked: {why})");
-                    continue;
-                }
-            }
-            said.push_str(&entry.known(|known| known.told(alias, usize::MAX)));
-        }
-        Ok(said)
-    }
-
-    /// `entry`'s server asked for its tools, which may start it: a call of its own to the hooks.
-    fn list(&self, servers: &Servers<'_>, entry: &Entry) -> Result<(), Undone> {
-        let run = || servers.list(entry);
-        let call = json!({"server": entry.server.name});
-        self.hooked(NAME, call, &run, &Value::to_string).map(drop)
-    }
-
     /// `run` done through the hooks, as the call of `name` with `arguments` that it is (G5): what it
-    /// gave, told them by `report`; what they add for the model is kept for the end of the program.
+    /// gave, told them by `report`; what they add for the model is kept for the end of the program
+    /// (or buffered in `deferred` for speculative prefetch calls).
     fn hooked<T>(
         &self,
         name: &str,
         arguments: Value,
         run: &dyn Fn() -> Result<T, Undone>,
         report: &dyn Fn(&T) -> String,
+        deferred: Option<&mut Vec<String>>,
     ) -> Result<T, Undone> {
         let call = ToolCall {
             id: self.id.clone(),
@@ -324,7 +298,12 @@ impl Program<'_> {
             return Err(Undone::Refused(said));
         };
         let added = said.strip_prefix(&told).unwrap_or_default();
-        crate::lock(&self.made).added(added);
+        if !added.is_empty() {
+            match deferred {
+                Some(buf) => buf.push(added.to_owned()),
+                None => crate::lock(&self.made).added(added),
+            }
+        }
         ran
     }
 }

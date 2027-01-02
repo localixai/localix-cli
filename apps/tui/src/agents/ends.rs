@@ -57,6 +57,11 @@ impl App {
                 tool_cell::declined(&label, &said, width)
             });
         }
+        let mut outcome = outcome;
+        // The TUI never draws inline image bytes; drop them so view history stays lean.
+        match &mut outcome {
+            Outcome::Done { pictures, .. } | Outcome::Failed { pictures, .. } => pictures.clear(),
+        }
         let took = (started.map(|started| elapsed_ms(now, started)))
             .filter(|took| *took >= TOOK)
             .map(cells::duration);

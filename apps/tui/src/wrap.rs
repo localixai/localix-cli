@@ -6,7 +6,7 @@
 
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use unicode_width::UnicodeWidthChar;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// A space a row is not broken at while a row holds what it joins: the spaces of code. Drawn as
 /// a space, so what is copied from the screen is what was written.
@@ -25,7 +25,7 @@ enum After {
 
 /// The columns `text` takes.
 pub(crate) fn width(text: &str) -> usize {
-    text.chars().map(|c| c.width().unwrap_or(0)).sum()
+    text.width()
 }
 
 pub(crate) fn line_width(line: &Line) -> usize {
@@ -217,7 +217,7 @@ pub(crate) fn fit(line: Line<'static>, columns: usize) -> Vec<Line<'static>> {
         let mut text = String::new();
         for c in span.content.chars() {
             let w = c.width().unwrap_or(0);
-            if used + w > columns {
+            if used + w > columns && used > 0 {
                 if let Some(row) = rows.last_mut() {
                     row.spans
                         .push(Span::styled(std::mem::take(&mut text), style));

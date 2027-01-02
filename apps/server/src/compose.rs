@@ -168,7 +168,7 @@ fn equip(base: &Base, seat: Seat, work: impl FnOnce(&mut Rig) -> i32) -> i32 {
         gate: base.gate,
         hidden: &hidden,
         stopped: base.stopped,
-        context: fresh.get(),
+        context: fresh,
         max_turns: options.max_turns.unwrap_or(usize::MAX),
         model: &model,
         sight: &sight,
@@ -269,6 +269,32 @@ struct Lane<'a> {
     jobs: &'a Jobs<'a>,
     inbox: &'a MainInbox<'a>,
     hidden: &'a Mutex<Vec<String>>,
+}
+
+/// Ends the session's background work when it is dropped.
+struct Ending<'a> {
+    jobs: &'a Jobs<'a>,
+    registry: &'a Registry,
+}
+
+impl Drop for Ending<'_> {
+    fn drop(&mut self) {
+        self.jobs.close();
+        self.registry.stop_all();
+    }
+}
+
+/// Starts the lane's scheduler thread; a session without one is told its schedules will not run.
+fn schedule<'scope>(
+    scope: &'scope std::thread::Scope<'scope, '_>,
+    base: &'scope Base,
+    lane: &'scope Lane,
+) {
+    let thread = std::thread::Builder::new().name("llx-scheduler".into());
+    if let Err(why) = thread.spawn_scoped(scope, || lane.jobs.tick()) {
+        let said = format!("llx: schedules will not run in this session (no thread: {why})");
+        base.output.note(&said);
+    }
 }
 
 /// Who answers with no interface (`exec`, where `ask` is not offered anyway): nobody.

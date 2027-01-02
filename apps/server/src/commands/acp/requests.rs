@@ -213,6 +213,9 @@ impl Connection {
                 "Too many active sessions; close one before opening another",
             ));
         }
+        if let Some(id) = resumed {
+            self.peer.reopen(id);
+        }
         let (id, lane) = Lane::open(
             &self.common,
             place,
@@ -221,6 +224,7 @@ impl Connection {
             self.pipe.mail(),
             client.form,
         )?;
+        self.peer.reopen(&id);
         self.lanes.insert(id.clone(), lane);
         Ok(id)
     }

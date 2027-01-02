@@ -46,6 +46,7 @@ fn a_resumed_session_begins_from_what_its_tasks_spent_and_grows_with_each_turn()
         answer: String::new(),
         status: "done".into(),
         at: 0,
+        workspace: String::new(),
         steps: vec![
             step("model", spent(10_000, 8_000, 200, 0.01)),
             step("bash", Spent::default()),

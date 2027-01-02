@@ -20,12 +20,18 @@ impl Composer {
     ) -> (Vec<Line<'static>>, (usize, usize)) {
         let indent = columns(&prompt.content);
         let room = width.saturating_sub(indent).max(1);
-        let drawn = |c: &char| if *c == '\t' { ' ' } else { *c };
+        let drawn = |c: &char| match *c {
+            '\n' => '\n',
+            _ if self.masked => '•',
+            '\t' => ' ',
+            c if crate::printable::redraws(c) => '\u{fffd}',
+            c => c,
+        };
         let text: Vec<char> = self.text.iter().map(drawn).collect();
         let (places, end) = places(&text, room);
         let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new(); end.0 + 1];
         let selection = self.selection();
-        for (index, (c, place)) in text.iter().zip(&places).enumerate() {
+        for (index, (&character, place)) in text.iter().zip(&places).enumerate() {
             let Place::Shown(row, _) = *place else {
                 continue;
             };
@@ -34,7 +40,6 @@ impl Composer {
                 true => Style::default().add_modifier(Modifier::REVERSED),
                 false => Style::default(),
             };
-            let character = if self.masked { '•' } else { *c };
             let row = &mut rows[row];
             if let Some(last) = row.last_mut().filter(|span| span.style == appearance) {
                 last.content.to_mut().push(character);

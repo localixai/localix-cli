@@ -300,16 +300,25 @@ impl<W: Write> Screen<W> {
         self.out.flush()
     }
 
-    /// Clears the screen and its scrollback, the cursor at the top: another session's
-    /// transcript is drawn from the start.
+    /// Clears the screen and its scrollback, cursor at top: another session's transcript is drawn
+    /// cleanly from the start without interleaving lanes.
     pub(crate) fn reset(&mut self) -> io::Result<()> {
+        self.reset_with(b"\x1b[?2026h\x1b[H\x1b[2J\x1b[3J\x1b[?2026l")
+    }
+
+    /// Clears only the visible viewport, preserving terminal scrollback: used on window resize
+    /// when reprinting only the visible tail.
+    pub(crate) fn reset_viewport(&mut self) -> io::Result<()> {
+        self.reset_with(b"\x1b[?2026h\x1b[H\x1b[2J\x1b[?2026l")
+    }
+
+    fn reset_with(&mut self, seq: &[u8]) -> io::Result<()> {
         self.cursor = 0;
         self.group = None;
         self.gap = false;
         self.drawn.clear();
         self.shown = None;
-        self.out
-            .write_all(b"\x1b[?2026h\x1b[H\x1b[2J\x1b[3J\x1b[?2026l")?;
+        self.out.write_all(seq)?;
         self.out.flush()
     }
 

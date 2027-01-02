@@ -34,8 +34,29 @@ impl Conversation {
     /// how many were.
     pub(crate) fn elide(&mut self, at: usize, desk: &Desk) -> usize {
         let place = self.messages.place_of(at);
-        let failed = failed(self.messages().get(at..).unwrap_or_default());
-        let titled = titled(self.messages(), at, desk);
+        let (titled, failed) = match self.messages().get(at) {
+            Some(Message::ToolResult { .. }) => (titled(self.messages(), at, desk), Vec::new()),
+            Some(Message::Assistant { calls, .. }) => {
+                let tail = self.messages().get(at + 1..).unwrap_or_default();
+                let ids: Vec<String> = tail
+                    .iter()
+                    .filter_map(|message| match message {
+                        Message::ToolResult {
+                            id, failed: true, ..
+                        } if calls.iter().any(|call| call.id == *id) => Some(id.clone()),
+                        Message::ToolResult { .. }
+                        | Message::System(_)
+                        | Message::User(_)
+                        | Message::Assistant { .. }
+                        | Message::Image { .. } => None,
+                    })
+                    .collect();
+                (String::new(), ids)
+            }
+            Some(Message::System(_) | Message::User(_) | Message::Image { .. }) | None => {
+                return 0;
+            }
+        };
         let gone = &mut self.gone;
         let went = self.messages.change(at, |message| match message {
             Message::ToolResult {
@@ -48,7 +69,7 @@ impl Conversation {
             Message::Assistant { calls, .. } => {
                 let mut went = 0;
                 for call in calls {
-                    gone.did(call, failed.contains(&call.id), desk);
+                    gone.did(call, failed.iter().any(|id| id == &call.id), desk);
                     let head = title(call, desk);
                     for text in cut::texts(&mut call.arguments).filter(|text| worth(text)) {
                         let shelved = gone.take((place, WROTE), &head, text, desk);
@@ -115,13 +136,17 @@ impl Conversation {
             messages: self.messages.clone(),
             gone: self.gone.clone(),
             before: self.before.take(),
+            summarized_upto: self.summarized_upto,
             ratio: self.ratio,
             settled: self.settled,
+            persisted: self.persisted,
         };
         self.before = Some(Before {
             upto,
             whole: Box::new(whole),
         });
+        self.summarized_upto = upto;
+        super::place::trim_depth(&mut self.before);
         self.untell();
         let went = self.fold(upto, Words::Go, kept, desk);
         let account = account.trim();

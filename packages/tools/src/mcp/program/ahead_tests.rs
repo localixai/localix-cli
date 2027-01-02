@@ -204,8 +204,14 @@ fn a_call_nobody_began_is_the_programs_to_make_and_one_begun_is_waited_for() {
             .name("waits".into())
             .spawn_scoped(scope, || slot.wait(&|| false))
             .unwrap();
-        slot.fill(Some(json!(7)));
-        assert_eq!(waits.join().unwrap(), Some(json!(7)));
+        slot.fill(Some(Prefetched {
+            data: json!(7),
+            raw: json!(7),
+            label: String::new(),
+            added: vec![],
+            redacted: false,
+        }));
+        assert_eq!(waits.join().unwrap().map(|p| p.data), Some(json!(7)));
     });
     let given_up = Slot::default();
     assert!(given_up.begin());

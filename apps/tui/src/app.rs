@@ -71,6 +71,8 @@ pub(crate) struct App {
     pub(super) height: usize,
     /// Finished blocks not printed yet.
     pub(super) pending: Vec<Block>,
+    /// Newly settled chunks from the live streaming answer, flushed after any scheduled redraw.
+    pub(super) streamed: Vec<Block>,
     /// The main session and its agents, each a transcript, and the one shown.
     pub(crate) views: Views,
     pub(super) composer: Composer,
@@ -125,6 +127,7 @@ impl App {
             width,
             height,
             pending: vec![],
+            streamed: vec![],
             views: Views::default(),
             composer: Composer::default(),
             commands,
@@ -153,7 +156,14 @@ impl App {
 
     /// The finished blocks to print, and whether a question is open; they are printed once.
     pub(crate) fn take_history(&mut self) -> History {
-        self.redrawn();
+        self.take_history_for(5)
+    }
+
+    /// As [`Self::take_history`], sizing any viewport-only resize tail to leave `live_rows` for
+    /// the live area so nothing overflows into scrollback.
+    pub(crate) fn take_history_for(&mut self, live_rows: usize) -> History {
+        self.redrawn(live_rows);
+        self.pending.append(&mut self.streamed);
         self.print_tall();
         History {
             blocks: std::mem::take(&mut self.pending),
@@ -199,12 +209,15 @@ impl App {
             Input::Key(key) => self.key(key, now),
             Input::Paste(text) => self.paste(&text),
             Input::Resize(width, height) => {
-                let was = self.width;
+                if width == 0 || height == 0 {
+                    return None;
+                }
+                let (was_w, was_h) = (self.width, self.height);
                 (self.width, self.height) = (usize::from(width), usize::from(height));
-                // The terminal reflows what it shows at a new width, so the rows above the
-                // cursor are no longer the rows drawn: the transcript is drawn again at it.
-                if self.width != was {
-                    self.redraw();
+                // Reflow only the visible tail on width change or vertical shrink so scrollback
+                // is preserved and never flooded with transcript copies.
+                if self.width != was_w || self.height < was_h {
+                    self.redraw_tail();
                 }
                 None
             }
@@ -243,9 +256,24 @@ impl App {
     }
 
     /// The server asks the person, for `session`'s task: an approval and the model's questions
-    /// wait their turn; a choice of the lane's own waits until it is shown.
+    /// wait their turn; a choice of the lane's own waits until it is shown. Unknown/closed
+    /// sessions are declined immediately instead of hijacking the active lane.
     pub(crate) fn asked(&mut self, id: u64, session: &str, asked: protocol::Asked, now: Instant) {
-        let at = (self.views.find(session)).unwrap_or_else(|| self.views.home());
+        let Some(at) = self.views.find(session) else {
+            let reply = match asked {
+                protocol::Asked::Approve { .. } => {
+                    protocol::Reply::Approval(protocol::Approval::No(None))
+                }
+                protocol::Asked::Question { .. } => protocol::Reply::Question(None),
+                protocol::Asked::Choose { .. } => protocol::Reply::Choice(None),
+                protocol::Asked::ChooseAdjustable { .. } | protocol::Asked::Scale { .. } => {
+                    protocol::Reply::Adjusted(None)
+                }
+                protocol::Asked::Line { .. } => protocol::Reply::Line(None),
+            };
+            self.outbox.push(Out::Reply(id, reply));
+            return;
+        };
         let lane = self.views.lane_of(at);
         let label = self.label(lane);
         match asked {

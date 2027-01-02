@@ -6,6 +6,7 @@
 //! command is killed by the shell tool itself, and the gate approves nothing more.)
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use contracts::chat::{Chat, ChatError, Completion, Request, Words};
@@ -82,6 +83,8 @@ pub(crate) struct Brake<'a> {
     /// One lock for the task's bounds and why it stopped, so a check and its halt are one act
     /// (R7).
     armed: Mutex<Armed>,
+    /// Fast lock-free mirror of budget exhaustion so concurrent sibling streams abort at once.
+    over_budget: AtomicBool,
 }
 
 /// A task's bounds, what it spent, and why it was stopped.
@@ -134,12 +137,15 @@ impl<'a> Brake<'a> {
             closed,
             stopped,
             armed: Mutex::default(),
+            over_budget: AtomicBool::new(false),
         }
     }
 
     /// Start a task within `limits`; what it spent before is forgotten.
     pub(crate) fn arm(&self, limits: Limits) {
-        *lock(&self.armed) = Armed {
+        let mut armed = lock(&self.armed);
+        self.over_budget.store(false, Ordering::Release);
+        *armed = Armed {
             deadline: (limits.time).and_then(|time| Instant::now().checked_add(time)),
             budget: limits.budget,
             spent: 0.0,
@@ -163,9 +169,13 @@ impl<'a> Brake<'a> {
         lock(&self.armed).due().is_some()
     }
 
-    /// Count `cost`, a completion's, toward the budget.
+    /// Count `cost`, a completion's, toward the budget, aborting sibling streams once exhausted.
     fn charge(&self, cost: f64) {
-        lock(&self.armed).spent += cost;
+        let mut armed = lock(&self.armed);
+        armed.spent += cost;
+        if armed.budget.is_some_and(|most| armed.spent >= most) {
+            self.over_budget.store(true, Ordering::Release);
+        }
     }
 
     /// Why the last task was stopped, if it was: a stop that came after its last turn (Ctrl-C
@@ -242,7 +252,7 @@ impl Chat for Brake<'_> {
         }
         // The request is not waited for past the task's time (C2: a value, not a timer).
         let deadline = [request.deadline, until].into_iter().flatten().min();
-        let unwanted = || stop().is_some();
+        let unwanted = || stop().is_some() || self.over_budget.load(Ordering::Acquire);
         let words = Wanted::new(request.words, &unwanted);
         match self.chat.complete(Request {
             deadline,
@@ -253,8 +263,8 @@ impl Chat for Brake<'_> {
                 self.charge(done.usage.cost);
                 Ok(done)
             }
-            // A request a stop or the time limit cut off: the task was stopped, or ran out of
-            // time, whatever the host's words for the cut were, and ends so, not as a failure.
+            // A request a stop, budget exhaustion, or the time limit cut off ends as halted,
+            // whatever the host's words for the cut were, not as an unexpected failure.
             Err(error) => {
                 let stop = stop();
                 let halt = {
@@ -263,10 +273,13 @@ impl Chat for Brake<'_> {
                     stop.or_else(|| armed.due())
                 };
                 match halt {
-                    Some(halt @ (Halt::TimedOut | Halt::Closed | Halt::Interrupted)) => {
-                        Err(halted(halt, lock(&words.said).split_off(0)))
-                    }
-                    Some(Halt::OverBudget) | None => Err(error),
+                    Some(
+                        halt @ (Halt::TimedOut
+                        | Halt::Closed
+                        | Halt::Interrupted
+                        | Halt::OverBudget),
+                    ) => Err(halted(halt, lock(&words.said).split_off(0))),
+                    None => Err(error),
                 }
             }
         }

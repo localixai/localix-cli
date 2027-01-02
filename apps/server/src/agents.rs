@@ -68,7 +68,24 @@ struct State {
     children: Vec<Child>,
     /// The interface lists agents of it, let go or not.
     listed: bool,
+    /// Active split-question threads (`look.rs`) waited for by [`Registry::settle`].
+    asking: usize,
     spent: Spend,
+}
+
+/// Lifecycle of an agent's task thread (P4): `Finishing` covers the window after `letters.take()`
+/// and before the thread exits so `send` never strands a message in an idle agent's mailbox.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RunState {
+    Idle,
+    Working,
+    Finishing,
+}
+
+impl RunState {
+    fn busy(self) -> bool {
+        matches!(self, Self::Working | Self::Finishing)
+    }
 }
 
 /// A part of a split, given to an agent.
@@ -94,7 +111,7 @@ struct Child {
     /// How its last task ended.
     status: String,
     open: bool,
-    working: bool,
+    run: RunState,
     stop: Arc<AtomicBool>,
     /// Its stop, known to the interface's keys while it is listed.
     _known: crate::interrupt::Known,
@@ -109,7 +126,7 @@ impl Registry {
 
     /// How many agents work now.
     fn working(&self) -> usize {
-        self.lock().children.iter().filter(|c| c.working).count()
+        self.lock().children.iter().filter(|c| c.run.busy()).count()
     }
 
     /// Stop every agent: the session ends.
@@ -128,12 +145,6 @@ impl Registry {
             said: Mutex::default(),
             split: AtomicBool::new(false),
         }
-    }
-
-    /// Wait up to `timeout` for an agent to end a task.
-    fn wait_change(&self, timeout: Duration) {
-        let state = self.lock();
-        let _ = self.changed.wait_timeout(state, timeout);
     }
 
     /// Wait up to `timeout`, or until `over` says so of the agents: asked again as each ends a task.
@@ -177,14 +188,14 @@ impl Registry {
     /// by its kind).
     pub(crate) fn settle(&self) {
         let state = self.lock();
-        for child in state.children.iter().filter(|c| c.working) {
+        for child in state.children.iter().filter(|c| c.run.busy()) {
             child.stop.store(true, Ordering::SeqCst);
         }
-        // Looked at and waited on under one lock: an agent that ends in between is not missed
-        // (R7). Each ends by its stop, and says so on `changed`.
-        let working = |state: &mut State| state.children.iter().any(|c| c.working);
-        let state =
-            (self.changed.wait_while(state, working)).unwrap_or_else(PoisonError::into_inner);
+        // Looked at and waited on under one lock: an agent or split-question thread that ends in
+        // between is not missed (R7).
+        let busy =
+            |state: &mut State| state.asking > 0 || state.children.iter().any(|c| c.run.busy());
+        let state = (self.changed.wait_while(state, busy)).unwrap_or_else(PoisonError::into_inner);
         drop(state);
         lock(&self.said).clear();
         self.split.store(false, Ordering::SeqCst);

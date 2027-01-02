@@ -234,10 +234,21 @@ The server's package is `server`, its library `llx`: the log's targets (`llx::se
 - **K8**: a session has one writer. The store hands it out (`History::hold`, a `Record`) and
   keeps it the process's for as long as it lives, with a lock the operating system lets go when
   the process ends however it ends (on Windows a lock would shut readers out too, so the file is
-  opened as one others may read and not write: `session::held`); a second, in this process or
-  another, is refused (`HistoryError::Held`), and the session is not opened there. A session is
-  written as it goes, each change appended (JSON Lines: its header, then each task and each fact), never rewritten
-  whole; a line a crash cut short is left out when it is read.
+  opened as one others may read and not write: `session::held`); on Unix an inode check after
+  locking ensures a renamed or unlinked file is never locked apart from its path, and a new
+  session creates its file lazily on its first task so an empty run leaves no file and needs no
+  unlink on drop. A second writer, in this process or another, is refused (`HistoryError::Held`)
+  with the holder's details where known; another process may still read or live-follow the file
+  without locking it, or fork a new session from its latest committed sequence. A session is
+  written incrementally as a write-ahead JSON Lines log (`0600` in a `0700` folder; `fdatasync`
+  at task boundaries): its header, then each task's start, each step as it runs, conversation
+  checkpoints (large payloads stored once in content-addressed `blobs/<sha256>`), each task's
+  end and its title, each serialized under the writer's own lock with a monotonic sequence number
+  so incremental delta sync can advance by cursor and fork deterministically on offline divergence.
+  A line a crash cut short is truncated under the lock when reopened and ignored when read; a task
+  whose end was never written is recovered with every step it completed and its conversation up to
+  its last whole message. A lightweight index caches session metadata by file length and modified
+  time so listing stays fast without decoding every session.
 - **K9** _checked_: pieces of a job that need nothing of each other's text are done at the same
   time. A model writes one word after another, so pieces written in one reply take as long as all
   of them together. Which pieces there are only the model can tell, and it names them in one call
@@ -325,7 +336,7 @@ command is cut.
 - **B3**: a confined command runs in the operating system's sandbox, never a check of its text:
   on macOS Seatbelt (`sandbox-exec`, closed by default), on Linux Landlock with a seccomp filter.
   It reads every file but the app's own (the workspace's denied paths: its keys and sessions; on
-  macOS only, as Landlock cannot take a path out of what it lets read), opens no network or local
+  Linux by granting read access only to non-denied ancestor siblings), opens no network or local
   socket and reaches no other process (no Apple events, no launchd). What it
   writes is the verdict's: a read-only command (a `read-only` mode's, K5; `Verdict::ReadOnly`)
   writes only `/dev/null` and a temporary directory of its own; a workspace command (a

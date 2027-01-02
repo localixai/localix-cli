@@ -66,14 +66,23 @@ impl Composer {
         let text = self.text();
         self.remember(&text);
         self.walking = None;
+        // Retain attachment mappings still referenced in remembered entries so Ctrl-C + ↑
+        // restores `[image: ...]` attachments instead of losing their paths.
+        self.attached
+            .retain(|(mark, _)| self.earlier.iter().any(|entry| entry.contains(mark)));
+        self.pastes.clear();
         self.clear();
     }
 
     /// `entry`, as the person would see it again, among the earlier entries unless it is blank
-    /// or the last one.
+    /// or the last one (capped so long sessions stay bounded in memory).
     fn remember(&mut self, entry: &str) {
+        const MAX_EARLIER: usize = 200;
         let remembered = unpasted(entry, &self.pastes);
         if !remembered.trim().is_empty() && self.earlier.last() != Some(&remembered) {
+            if self.earlier.len() >= MAX_EARLIER {
+                self.earlier.remove(0);
+            }
             self.earlier.push(remembered);
         }
     }

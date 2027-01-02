@@ -76,7 +76,11 @@ impl Forks {
     fn of(exchange: Exchange) -> Option<Conversation> {
         let mut messages = exchange.asked;
         messages.extend(exchange.reply);
-        (!messages.is_empty()).then(|| Conversation::of(messages, BRANCHED))
+        (!messages.is_empty()).then(|| {
+            let mut conv = Conversation::of(messages, BRANCHED);
+            conv.set_persisted(0);
+            conv
+        })
     }
 }
 

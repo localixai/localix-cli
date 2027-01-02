@@ -2,9 +2,14 @@
 //! names, each component and block of logic drawn by `widgets`, which draws the Markdown inside
 //! them with this renderer again, each `{value}` written as its text where it stands.
 
+use std::sync::LazyLock;
+
 use flowdown::{Kind, Node};
 use flowdown_widgets::{Catalog, Sections};
 use ratatui::text::Line;
+
+/// Cached widget catalog: avoids rebuilding the full component catalog on every render frame.
+static CATALOG: LazyLock<Catalog> = LazyLock::new(|| Catalog::new(Sections::all()));
 
 use super::inline::{self, Lines};
 use super::{Renderer, Start, Under};
@@ -94,8 +99,7 @@ pub(crate) struct Drawn {
 /// `text` drawn with its components, every part of Generative Markdown read, with `w`'s state.
 /// The frame's controls are `w`'s once it is drawn.
 pub(crate) fn drawn(text: &str, width: usize, w: &mut Widgets) -> Drawn {
-    let catalog = Catalog::new(Sections::all());
-    let doc = flowdown::parse_widgets(text, &catalog.widgets());
+    let doc = flowdown::parse_widgets(text, &CATALOG.widgets());
     w.begin();
     let mut out = Renderer::new(width.max(8), w);
     out.blocks(doc.root(), Under::Blocks);
@@ -121,8 +125,7 @@ pub(crate) fn drawn(text: &str, width: usize, w: &mut Widgets) -> Drawn {
 /// read whole: what stands before a block says where it begins (a fence, a list) and what it names
 /// (a link's address).
 pub(crate) fn latest(text: &str, width: usize, least: usize) -> Rows {
-    let catalog = Catalog::new(Sections::all());
-    let doc = flowdown::parse_widgets(text, &catalog.widgets());
+    let doc = flowdown::parse_widgets(text, &CATALOG.widgets());
     let blocks: Vec<Node<'_>> = doc.blocks().collect();
     let component = |block: &Node<'_>| matches!(block.kind(), Kind::Component | Kind::Logic);
     // A component's values may be set by any block before it.

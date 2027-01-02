@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use contracts::history::{History, HistoryError, Session};
+use contracts::history::{History, HistoryError};
 use serde_json::{Value, json};
 
 use super::Common;
@@ -91,19 +91,7 @@ impl Lane {
         let mode = modes
             .choose(options.mode.as_deref(), options.yes)
             .map_err(Error::internal)?;
-        let mut session = history.start();
-        session.workspace = cwd.to_string_lossy().into_owned();
-        let journal = if let Some(id) = resumed {
-            session.id = id.to_string();
-            session = load(&history, session)?;
-            Some(Journal::open(&history.dir, id)?)
-        } else {
-            None
-        };
-        let record = history.hold(&session).map_err(Error::internal)?;
-        if resumed.is_some() {
-            session = load(&history, session)?;
-        }
+        let (session, record, journal) = open_session(&history, &cwd, resumed)?;
         let path = std::env::var_os("PATH").unwrap_or_default();
         let plugins = crate::plugins::Plugins::loaded(&options.plugin_dirs);
         let described = crate::mode::describe(&mode, true, form);
@@ -214,29 +202,40 @@ impl Lane {
             };
             let message_id = held.keyed_id.unwrap_or_else(|| self.journal.id("user"));
             let update = prompt::message("user_message", &message_id, &held.content);
-            match self.journal.insert(&update) {
-                Ok(()) => {
-                    let turn = Turn::start(version, pipe, held.ids, &message_id)?;
-                    self.active = Some(Active {
-                        cancelled: Arc::clone(&held.work.cancelled),
-                        turn,
-                        error: None,
-                        waiting: false,
-                    });
-                    // v1 clients already display their own prompt; replay it only on load.
-                    if version == Version::V2 {
-                        version.update(pipe, id, &update)?;
-                    }
-                    self.state(pipe, version, id)?;
-                    self.worker.run(held.work)?;
+            // Persist `user_message` durably first, dispatch to the worker BEFORE acknowledging
+            // `messageId`, and record the dispatched state so a dispatch failure or pre-dispatch
+            // crash never sends a false ACK or poisons the idempotency key (P2-01).
+            if let Err(error) = self.journal.insert_pending(&update) {
+                let error = error.into_value();
+                for request in &held.ids {
+                    pipe.write(&json!({"jsonrpc":"2.0","id":request,"error":error}))?;
                 }
-                Err(error) => {
-                    let error = error.into_value();
-                    for request in &held.ids {
-                        pipe.write(&json!({"jsonrpc":"2.0","id":request,"error":error}))?;
-                    }
-                }
+                continue;
             }
+            let cancelled = Arc::clone(&held.work.cancelled);
+            if let Err(error) = self.worker.run(held.work) {
+                let _ = self.journal.mark_dispatch_failed(&message_id);
+                let rpc_err = Error::internal(error).into_value();
+                for request in &held.ids {
+                    pipe.write(&json!({"jsonrpc":"2.0","id":request,"error":rpc_err}))?;
+                }
+                continue;
+            }
+            if let Err(error) = self.journal.mark_dispatched(&message_id) {
+                log::warn!("ACP dispatched state not saved: {}", error.into_value());
+            }
+            let turn = Turn::start(version, pipe, held.ids, &message_id)?;
+            self.active = Some(Active {
+                cancelled,
+                turn,
+                error: None,
+                waiting: false,
+            });
+            // v1 clients already display their own prompt; replay it only on load.
+            if version == Version::V2 {
+                version.update(pipe, id, &update)?;
+            }
+            self.state(pipe, version, id)?;
         }
         Ok(())
     }
@@ -292,17 +291,36 @@ impl Lane {
     }
 }
 
-fn load(history: &session::Sessions, stub: Session) -> rpc::Result<Session> {
-    match history.load(&stub.id) {
-        Ok(session) => Ok(session),
-        // A never-prompted ACP session has a replay header but no native turns yet.
-        Err(HistoryError::NotFound(_)) => Ok(stub),
-        Err(
-            error @ (HistoryError::Empty
-            | HistoryError::Unreadable { .. }
-            | HistoryError::Corrupt { .. }
-            | HistoryError::Write(_)
-            | HistoryError::Held(_)),
-        ) => Err(Error::internal(error)),
-    }
+type Opened = (
+    contracts::history::Session,
+    Box<dyn contracts::history::Record>,
+    Option<Journal>,
+);
+
+/// Acquire the native `.jsonl` writer lock first in a single pass via `hold_loaded` so resumed
+/// sessions are neither double-loaded nor raced before `.acp` opens (K8, P2-10).
+fn open_session(
+    history: &session::Sessions,
+    cwd: &std::path::Path,
+    resumed: Option<&str>,
+) -> rpc::Result<Opened> {
+    let start_stub = |id: Option<&str>| {
+        let mut s = history.start();
+        if let Some(id) = id {
+            s.id = id.to_string();
+        }
+        s.workspace = cwd.to_string_lossy().into_owned();
+        let record = history.hold(&s).map_err(Error::internal)?;
+        Ok((s, record))
+    };
+    let Some(id) = resumed else {
+        let (session, record) = start_stub(None)?;
+        return Ok((session, record, None));
+    };
+    let (session, record) = match history.hold_loaded(id) {
+        Ok(pair) => pair,
+        Err(HistoryError::NotFound(_)) => start_stub(Some(id))?,
+        Err(error) => return Err(Error::internal(error)),
+    };
+    Ok((session, record, Some(Journal::open(&history.dir, id)?)))
 }

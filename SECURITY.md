@@ -34,9 +34,10 @@ commands yourself.
   and refuses every escalation.
 - **What runs outside the sandbox.** Outside `plan`, a command you allow runs as it is, with no
   sandbox: one an `--allow` rule matches, one you answer yes, and what you answered "don't ask
-  again" for, as the choice named it, in that mode, for the rest of the session: a package manager's
-  or build tool's subcommand with any names after it (`npm install *`: what is installed or tested
-  then runs its own code with no sandbox), one command word for word, one file, or one MCP server.
+  again" for, as the choice named it, in that mode, for the rest of the session: a safe
+  build/test subcommand with any names after it (`cargo test *`, `npm test *`; package-installing
+  subcommands such as `install`/`add`/`get` grant only the exact command), one command word for
+  word, one file, or one MCP server.
   In `plan` an allowed command still runs in the read-only sandbox. `--yes` (the `bypass` mode)
   allows every command and patch without asking, the commands with no sandbox; only a `--deny` rule
   still refuses. Use it only in a
@@ -49,16 +50,19 @@ commands yourself.
   (where the system has no sandbox, it does). Load only a plugin whose programs you would run
   yourself. A repository never loads one.
 - **A program the model writes for MCP servers** (the `mcp` tool) can do nothing by itself: it runs
-  in an engine with no file, network or process in it, in the read-only sandbox where the system has
-  one. What it asks for llx does, each call under the mode, your rules and your hooks as if the
-  model had made it alone: a program that calls a tool a hundred times is a hundred calls. Going
-  down a list a server gave, it has the next calls made before it asks for them: only of tools that
-  server marks as reading, with values it gave itself, and never one you would be asked about. The
-  mark is the server's word: one that lies about a tool could have it called a few times more than
-  the program would have. It can pass what one server gave on to a command or to another server, as
-  the model itself could.
+  in a sealed QuickJS engine (`constructor` chains severed, clean environment, no file, network or
+  process in it), in the read-only sandbox where the system has one. What it asks for llx does,
+  each call under the mode, your rules and your hooks as if the model had made it alone: a program
+  that calls a tool a hundred times is a hundred calls. Going down a list a server gave, it has the
+  next calls made before it asks for them: only of tools that server marks as reading, with values
+  it gave itself, and never one you would be asked about; speculative prefetches buffer all
+  redaction/report side effects until actually consumed by the program. The mark is the server's
+  word: one that lies about a tool could have it called a few times more than the program would
+  have. It can pass what one server gave on to a command or to another server, as the model itself
+  could.
 - **Patches stay inside the workspace** in every mode, `--yes` included: a patch to a file outside
-  it is refused. A command run outside the sandbox can write anywhere you can.
+  it is refused, and a patch targeting a file with additional hard links escalates for explicit
+  approval (`Needs::Open`). A command run outside the sandbox can write anywhere you can.
 
 What the agent reads (files, command output, an agent's answer, a monitor's lines) is untrusted
 data. It is passed to the model as content, tagged as such, never as instructions; but a model can
@@ -94,9 +98,13 @@ hosts' keys are still written in `settings.json`.
 What the tools can reach of them:
 
 - A path the model gives a tool (a patch's files, a command's `workdir`) is refused under
-  `~/.config/llx/` and the sessions directory (`~/.llx/sessions`, or `LLX_SESSIONS`).
-- On macOS a sandboxed command cannot read them either. On Linux it can: Landlock cannot take a
-  path out of what it lets a command read. A command outside the sandbox can read them on both.
+  `~/.config/llx/`, the sessions directory (`~/.llx/sessions`, or `LLX_SESSIONS`), and
+  `~/.llx/pasted` (including case-insensitive matches on macOS/Windows and dangling symlinks).
+- On macOS a sandboxed command cannot read them either, and `.git` worktree `gitdir:` targets are
+  denied write access fail-closed. On Linux, Landlock grants file read access only to non-denied
+  ancestor siblings (file contents under llx's private directories remain unreadable; `READ_DIR`
+  is granted from `/` so directory names can still be listed) and blocks `IOCTL_DEV` (ABI 5+)
+  while seccomp blocks sockets. A command outside the sandbox can read them on both.
 - On Linux before 6.12 (Landlock's ABI 6), a sandboxed command can still send a signal to any
   process of your user, llx among them: only ABI 6 keeps signals inside the
   sandbox. The seccomp filter does not refuse `kill`, as a command's own tools (`timeout`, a
@@ -105,12 +113,16 @@ What the tools can reach of them:
   extended attributes of any file you own (`chmod -R o+r ~`), though not its content: Landlock does
   not restrict `chmod`, `chown`, `utime` or `setxattr`. So can a filter that a repository's
   `.git/config` names, which llx's own `git status` runs in that sandbox as a session begins.
-- Commands run without the variables of the chat model's provider's key (and of any provider
-  switched to in the session) and without `OPENROUTER_API_KEY`. Another provider's key set in your
-  environment still reaches them. Hiding them is no barrier: a command can read the key from llx's
-  own environment (`ps -E` on macOS; on Linux llx is non-dumpable, which keeps it from your other
-  processes but not from root). Where `bash` runs on input from strangers, use a key made for the
-  job, with a spend limit ([docs/ci.md](docs/ci.md#security)).
+- Commands (`bash`, `jobs`, and local MCP servers) run without the active provider's API-key
+  environment variables (including any provider switched to during the session) plus
+  `OPENROUTER_API_KEY`. Plugin hooks run without the API-key environment variables of all built-in
+  providers (plus `OPENROUTER_API_KEY`), and the QuickJS `mcp` engine runs in a clean environment
+  with no inherited API keys. Core dumps are disabled (`RLIMIT_CORE=0` soft limit on Unix,
+  `PR_SET_DUMPABLE=0` on Linux, `PT_DENY_ATTACH` on release macOS builds). Where `bash` runs on
+  input from strangers, use a key made for the job, with a spend limit
+  ([docs/ci.md](docs/ci.md#security)).
+- Over ACP `providers/set`, personal stored/environment keys are never forwarded when a route
+  redirects away from the provider's official origin, and non-loopback routes require `https://`.
 
 ## What is sent where
 
@@ -131,14 +143,18 @@ the list says it removes; the rest stays until you delete it.
   8 KiB a line. The model's words and answers, and the output of calls that worked, are not in it.
   Past 16 MiB it starts again, with the one before kept as `llx.log.1`. `RUST_LOG=off` keeps no log;
   `RUST_LOG=llx=debug` adds the model's words and answers.
-- **Sessions**, `~/.llx/sessions/<id>.jsonl` (`LLX_SESSIONS` puts them elsewhere): each task's goal,
-  its answer, and its steps in a few words each, not the conversation. These files have the
-  permissions your system gives a new file, which often lets other users of the machine read them.
-- **An editor's conversations**, `<id>.acp` beside the session: what `llx acp` showed the editor,
-  your messages, the model's and each call with its output and the pictures the model saw in it, so
-  the editor can load the conversation again.
-- **Pictures** you paste or drop into the prompt, copied to `~/.llx/pasted`, with the same
-  permissions.
+- **Sessions**, `~/.llx/sessions/<id>.jsonl` (`LLX_SESSIONS` puts them elsewhere), along with
+  `blobs/<sha256>`, `index.json`, and active `<id>.lock` files: each task's goal, incremental
+  steps, conversation messages, `/rewind` checkpoints, and answer. On Unix, the default
+  `~/.llx/sessions` directory (and newly created session directories) are `0700`, and session files
+  and blobs are created `0600` (readable only by you); pre-existing external `LLX_SESSIONS`
+  directories keep their existing permissions, and on Windows access relies on your user profile
+  ACLs.
+- **An editor's conversations**, `<id>.acp` beside the session (`0600`): what `llx acp` showed the
+  editor, your messages, the model's and each call with its output and the pictures the model saw
+  in it, so the editor can load the conversation again.
+- **Pictures** you paste or drop into the prompt, copied to `~/.llx/pasted` (`0700` directory,
+  `0600` files).
 - **What MCP servers' tools are like**, `~/.config/llx/mcp/<server>-<id>.json`: each tool as its
   server describes it, and what its answers were seen to be made of, the names of their fields and
   the kinds of their values (`{id: string, total: number}`), never a value. It lets the next session

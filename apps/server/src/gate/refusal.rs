@@ -19,12 +19,18 @@ impl Refusal {
         lock(&self.0).clone()
     }
 
-    /// `run`, a call of the program it is of, made on this thread.
+    /// `run`, a call of the program it is of, made on this thread. Always clears the TLS slot on
+    /// exit, even if `run` unwinds.
     pub(crate) fn over<T>(&self, run: impl FnOnce() -> T) -> T {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                SHARED.with(|shared| *lock(shared) = None);
+            }
+        }
         SHARED.with(|shared| *lock(shared) = Some(self.clone()));
-        let ran = run();
-        SHARED.with(|shared| *lock(shared) = None);
-        ran
+        let _reset = Reset;
+        run()
     }
 }
 

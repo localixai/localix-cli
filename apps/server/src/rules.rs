@@ -97,7 +97,7 @@ impl Rules {
                 parts.iter().any(|part| command::matches(pattern, part))
             }
             (Some(pattern), Subject::None | Subject::Path(_) | Subject::Address(_)) => {
-                names(pattern, subject)
+                names_deny(pattern, subject)
             }
         };
         if let Some((at, rule)) = deny.find(denies) {
@@ -195,6 +195,16 @@ fn names(pattern: &str, subject: Subject<'_>) -> bool {
     }
 }
 
+/// Like [`names`], for deny rules: unreadable paths fail closed.
+fn names_deny(pattern: &str, subject: Subject<'_>) -> bool {
+    match subject {
+        Subject::Path(path) if !path.is_empty() => path::matches_deny(pattern, path),
+        Subject::None | Subject::Command(_) | Subject::Path(_) | Subject::Address(_) => {
+            names(pattern, subject)
+        }
+    }
+}
+
 /// Whether `tool` acting on `subject` is allowed: by a rule on the whole tool, or by its patterns;
 /// a command only when each of its parts is, by any of them, and none hides another.
 fn allows(rules: &[Rule], tool: &str, subject: Subject<'_>) -> bool {
@@ -206,8 +216,9 @@ fn allows(rules: &[Rule], tool: &str, subject: Subject<'_>) -> bool {
     match subject {
         Subject::Command(line) if !line.is_empty() && !patterns.is_empty() => command::sure(line)
             .is_some_and(|parts| {
-                (parts.iter())
-                    .all(|part| (patterns.iter()).any(|pattern| command::matches(pattern, part)))
+                (parts.iter()).all(|part| {
+                    (patterns.iter()).any(|pattern| command::matches_allow(pattern, part))
+                })
             }),
         Subject::None | Subject::Command(_) | Subject::Path(_) | Subject::Address(_) => {
             (patterns.iter()).any(|pattern| names(pattern, subject))

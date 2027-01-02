@@ -49,12 +49,43 @@ pub(super) fn files(text: &str, mut put: impl FnMut(&File<'_>) -> String) -> Str
     out
 }
 
-/// The file `text` is, where it is nothing else.
+/// The file `text` is, where it is nothing else (either raw base64 or a valid
+/// `data:<media-type>;base64,<payload>` URI whose payload decodes to a valid picture or PDF).
 pub(super) fn file(text: &str) -> Option<Kind> {
-    let data = text.split_once(";base64,").map_or(text, |(_, data)| data);
+    let data = match text.strip_prefix("data:") {
+        Some(rest) => {
+            let (meta, payload) = rest.split_once(";base64,")?;
+            let valid_meta = meta.len() < LEAST
+                && meta
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"/+-.;= ".contains(&b));
+            if !valid_meta {
+                return None;
+            }
+            payload
+        }
+        None => text,
+    };
     let run = run(data.as_bytes(), 0)?;
     let whole = run.start == 0 && data.get(run.end..)?.trim_matches('=').is_empty();
-    whole.then(|| head(data)).flatten()
+    if !whole {
+        return None;
+    }
+    let kind = head(data)?;
+    let bytes = decoded(data)?;
+    let valid = match kind {
+        // Use the bounded picture decoder so MCP base64 probes enforce the 320 MiB memory cap
+        // (B13, P2-14).
+        Kind::Picture(format) => super::picture::decoded(&bytes, format).is_some(),
+        Kind::Pdf => {
+            let tail = bytes
+                .get(bytes.len().saturating_sub(1024)..)
+                .unwrap_or(&bytes);
+            tail.windows(5).any(|w| w == b"%%EOF")
+        }
+        Kind::Other(_) => false,
+    };
+    valid.then_some(kind)
 }
 
 fn letter(byte: u8) -> bool {

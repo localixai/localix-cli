@@ -32,6 +32,10 @@ fn a_command_of_an_agents_is_said_to_have_run_once_it_did() {
         name: "scout",
         written: Written::default(),
         patches: AtomicUsize::new(0),
+        journal: None,
+        call_started: Mutex::default(),
+        wal_error: Mutex::default(),
+        failed_steps: Mutex::default(),
     };
     let call = ToolCall {
         id: "c1".into(),

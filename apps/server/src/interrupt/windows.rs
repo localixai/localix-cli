@@ -36,9 +36,15 @@ pub(super) fn install() {
 
 /// Whether the event was handled: each is.
 unsafe extern "system" fn on_event(event: u32) -> BOOL {
-    let quits = PROCESS.stop();
-    if matches!(event, CTRL_C_EVENT | CTRL_BREAK_EVENT) && !quits {
-        let _ = std::io::stderr().write_all(NOTE);
+    let ctrl = matches!(event, CTRL_C_EVENT | CTRL_BREAK_EVENT);
+    let quits = match ctrl {
+        true => PROCESS.stop(),
+        false => PROCESS.terminate(),
+    };
+    if ctrl && !quits {
+        if !super::is_quiet() {
+            let _ = std::io::stderr().write_all(NOTE);
+        }
         return 1;
     }
     // The console is going: the main thread ends the process once its task has ended, and this one

@@ -22,16 +22,19 @@ pub(super) enum Came {
 }
 
 impl Agent<'_> {
-    /// Carry out a turn's calls, those that may run together at once. Once a call fails, the
-    /// turn's later calls are answered unrun: they were written expecting it to succeed (a check
-    /// after a change that did not apply would test the old files). The last call of a reply the
-    /// output limit cut off is never run as it stands: only what its tool can tell is whole (B7).
+    /// Carry out a turn's calls, those that may run together at once, persisting each call's
+    /// result to the observer as soon as it finishes so a kill mid-turn never reports completed
+    /// calls as unrun. Once a call fails, the turn's later calls are answered unrun: they were
+    /// written expecting it to succeed (a check after a change that did not apply would test the
+    /// old files). The last call of a reply the output limit cut off is never run as it stands:
+    /// only what its tool can tell is whole (B7).
     pub(super) fn handle_all(
         &self,
         calls: &[ToolCall],
         ending: Ending,
         specs: &[ToolSpec],
         run: &mut Run,
+        synced: &mut usize,
     ) -> Came {
         let (whole, cut) = match (ending, calls.split_last()) {
             (Ending::Cut, Some((last, rest))) => (rest, Some(last)),
@@ -43,15 +46,30 @@ impl Agent<'_> {
         while start < whole.len() && !ends && !failed {
             let end = calls::batch_end(whole, start, parallel);
             let batch = &whole[start..end];
-            let outcomes = if end - start == 1 {
-                vec![self.handle(&whole[start], specs)]
-            } else {
-                calls::together(batch, self.tools, specs, self.hooks, self.observer)
-            };
-            for (call, outcome) in batch.iter().zip(outcomes) {
+            if end - start == 1 {
+                let outcome = self.handle(&whole[start], specs);
                 failed |= outcome.is_err();
                 did |= outcome.is_ok();
-                ends |= Self::record(call, outcome, run);
+                ends |= Self::record(&whole[start], outcome, run);
+                self.sync_new(&mut run.conversation, synced);
+            } else {
+                // `calls::together` persists each call's ToolResult as soon as it finishes so
+                // completed calls survive a mid-batch kill. Advance `synced` past the batch so
+                // already-written results are never duplicated by `sync_new()`, while only
+                // advancing `persisted` when every result succeeded (otherwise task commit runs
+                // full snapshot recovery).
+                let (outcomes, persisted) =
+                    calls::together(batch, self.tools, specs, self.hooks, self.observer);
+                for (call, outcome) in batch.iter().zip(outcomes) {
+                    failed |= outcome.is_err();
+                    did |= outcome.is_ok();
+                    ends |= Self::record(call, outcome, run);
+                }
+                let dirty = run.conversation.persisted() < *synced;
+                *synced = run.conversation.messages().len();
+                if persisted && !dirty {
+                    run.conversation.set_persisted(*synced);
+                }
             }
             start = end;
         }
@@ -59,6 +77,7 @@ impl Agent<'_> {
             let outcome = self.salvage(call, specs);
             did |= outcome.is_ok();
             ends |= Self::record(call, outcome, run);
+            self.sync_new(&mut run.conversation, synced);
             start = calls.len();
         }
         if ends {
@@ -71,9 +90,29 @@ impl Agent<'_> {
                 Some(_) | None => NOT_RUN,
             };
             self.refuse(call, why, run);
+            self.sync_new(&mut run.conversation, synced);
         }
-        if stalls::looping(run) {
-            return Came::Ended;
+        match stalls::looping(run) {
+            stalls::Looping::Ended => return Came::Ended,
+            stalls::Looping::Nudged => {
+                // Persist the in-place nudge on the last `ToolResult` so resume keeps the exact
+                // prompt-cache prefix and shows the nudge to the model (P3 #5, Round 5 P3 #8).
+                let (places, next_place) = run.conversation.places();
+                let (_, note) = crate::conversation::snapshot_meta(&run.conversation);
+                if self.observer.compacted(
+                    run.conversation.messages(),
+                    &places,
+                    next_place,
+                    None,
+                    note,
+                ) {
+                    *synced = run.conversation.messages().len();
+                    run.conversation.set_persisted(*synced);
+                } else {
+                    run.conversation.set_persisted(0);
+                }
+            }
+            stalls::Looping::Ok => {}
         }
         if did { Came::Did } else { Came::Nothing }
     }

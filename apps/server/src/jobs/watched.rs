@@ -39,12 +39,11 @@ impl Watched {
             lock(&self.last).clone_from(&check.output);
             jobs.show();
         };
-        let hidden = (kit.hidden)();
         let watch = monitor::Watch {
             command: &self.command,
             scope: self.scope,
             workspace: kit.workspace,
-            hidden: &hidden,
+            hidden: kit.hidden,
             every: self.every,
             deadline: self.until,
         };

@@ -15,11 +15,12 @@ use contracts::chat::{Calling, Chat as _, Ending, Request, Spend, Unread};
 use tools::shell::exit_code;
 
 use super::MAX_WORKING;
+use super::Registry;
 use super::asked::Part;
-use super::child::Stoppable;
 use super::kit::{Kit, Tools};
 use super::part::PATIENCE_MS;
 use super::tool::AgentsTool;
+use super::watch::Stoppable;
 use crate::sync::lock;
 
 /// Who asks, in the record of what was spent.
@@ -45,6 +46,19 @@ impl Asking {
 impl Drop for Asking {
     fn drop(&mut self) {
         self.over.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Tracks an in-flight `llx-question` thread in `Registry::state.asking` so `settle()` waits
+/// for it and `split::wait_out` wakes the instant it finishes (R7).
+struct InFlight<'a>(&'a Registry);
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.lock();
+        state.asking = state.asking.saturating_sub(1);
+        drop(state);
+        self.0.changed.notify_all();
     }
 }
 
@@ -94,8 +108,11 @@ impl AgentsTool<'_, '_> {
         let (kit, registry, asked) = (self.kit, self.registry, right.clone());
         let over = Arc::new(AtomicBool::new(false));
         let let_go = Arc::clone(&over);
+        registry.lock().asking += 1;
+        let tracked = InFlight(registry);
         let named = thread::Builder::new().name("llx-question".into());
         let asking = named.spawn_scoped(self.scope, move || {
+            let _tracked = tracked;
             let stop = || (kit.stopped)() || let_go.load(Ordering::SeqCst);
             let said = more(kit, &asked, &stop, |spent| {
                 registry.lock().spent.absorb(spent)

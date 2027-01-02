@@ -135,12 +135,14 @@ pub(crate) enum Command {
     /// automated agent?" --expect no`;
     /// `git diff --cached | llx decide "Does this add a credential or debug output?" --expect no`.
     Decide(Box<DecideArgs>),
-    /// Go on with a saved session, at the terminal.
-    ///
-    /// Its conversation is not kept, only each task and how it ended: the agent starts a new
-    /// conversation that is told them, and records into the same session.
+    /// Go on with a saved session, at the terminal (full conversation, checkpoints and history
+    /// restored from its WAL journal), or watch a running session read-only with `--follow`.
     #[command(group(ArgGroup::new("which").args(["id", "last"]).required(true).multiple(true)))]
     Resume(Box<ResumeArgs>),
+    /// Fork a saved session into a new independent session (preserving its full conversation and
+    /// history) and open it at the terminal. Works even while the original session is open.
+    #[command(group(ArgGroup::new("which").args(["id", "last"]).required(true).multiple(true)))]
+    Fork(Box<ResumeArgs>),
     /// List saved sessions, newest first.
     Sessions,
     /// What a session spent: by task, by agent and by model, the prompt cache's misses and their
@@ -234,6 +236,10 @@ pub(crate) struct ResumeArgs {
     /// Continue the newest session; the first argument is then the prompt.
     #[arg(long)]
     pub last: bool,
+    /// Watch a session read-only as another `llx` writes to it, streaming tasks, steps and
+    /// answers without taking the write lock (Ctrl-C to stop).
+    #[arg(long)]
+    pub follow: bool,
     /// The next message; with `exec resume`, the task. Quotes are optional.
     #[arg(value_name = "PROMPT", num_args = 1..)]
     pub prompt: Vec<String>,

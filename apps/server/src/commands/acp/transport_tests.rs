@@ -45,3 +45,41 @@ fn a_reply_as_it_is_written_takes_no_place_in_a_mailbox_nobody_reads() {
         heard.len()
     );
 }
+
+#[test]
+fn acp_history_undispatched_and_failed_keys_are_not_deduplicated_on_reopen() {
+    // Astra P2-01: only durably dispatched keyed prompts remain deduplicated after reopen; a
+    // pre-dispatch crash (pending) or dispatch failure never poisons the idempotency key.
+    let scratch = crate::testing::Scratch::new();
+    let dir = scratch.path();
+    let id = "acp-p2-01";
+    let mut j = super::super::history::Journal::new(dir, id, dir).unwrap();
+    let msg_ok = serde_json::json!({
+        "sessionUpdate": "user_message",
+        "messageId": "key-ok",
+        "content": []
+    });
+    j.insert_pending(&msg_ok).unwrap();
+    j.mark_dispatched("key-ok").unwrap();
+
+    let msg_fail = serde_json::json!({
+        "sessionUpdate": "user_message",
+        "messageId": "key-failed",
+        "content": []
+    });
+    j.insert_pending(&msg_fail).unwrap();
+    j.mark_dispatch_failed("key-failed").unwrap();
+
+    let msg_crash = serde_json::json!({
+        "sessionUpdate": "user_message",
+        "messageId": "key-crashed-before-dispatch",
+        "content": []
+    });
+    j.insert_pending(&msg_crash).unwrap();
+    drop(j);
+
+    let reopened = super::super::history::Journal::open(dir, id).unwrap();
+    assert!(reopened.contains_user("key-ok"));
+    assert!(!reopened.contains_user("key-failed"));
+    assert!(!reopened.contains_user("key-crashed-before-dispatch"));
+}

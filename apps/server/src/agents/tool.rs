@@ -13,7 +13,9 @@ use super::asked::{self, Action, Context};
 use super::kit::Kit;
 use super::spec::Splits;
 use super::wait::find;
-use super::{Assigned, Child, MAX_OPEN, MAX_WORKING, Registry, brief, child, spec, unique};
+use super::{
+    Assigned, Child, MAX_OPEN, MAX_WORKING, Registry, RunState, brief, child, spec, unique,
+};
 use protocol::Event;
 
 /// What the person reads of an agent given a task: its row under the prompt says the rest.
@@ -76,24 +78,33 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
             }
             Context::Fresh => (None, self.kit.started.clone()),
         };
+        let besides = part.as_ref().and_then(|_| self.kit.forks.besides());
+        let fresh_session = self.kit.history.start();
+        let workspace = self.kit.workspace.root().display().to_string();
         let (id, name, past) = {
             let mut state = self.registry.lock();
             // A closed agent that has stopped is let go: its session stays saved, and the
             // registry holds only what can still act.
-            state.children.retain(|child| child.open || child.working);
+            state
+                .children
+                .retain(|child| child.open || child.run.busy());
             let past = state.children.is_empty() && state.listed;
             state.listed = true;
-            let working = state.children.iter().filter(|child| child.working).count();
+            let working = state
+                .children
+                .iter()
+                .filter(|child| child.run.busy())
+                .count();
             if working >= MAX_WORKING {
                 return Err(ToolError::Failed(format!(
                     "{working} agents are working: wait for one to answer first"
                 )));
             }
             let name = unique(name, &state.children);
-            let mut session = self.kit.history.start();
+            let mut session = fresh_session;
             session.parent = Some(state.parent.clone());
             session.name.clone_from(&name);
-            session.workspace = self.kit.workspace.root().display().to_string();
+            session.workspace = workspace;
             let stop = Arc::new(AtomicBool::new(false));
             let known = crate::interrupt::register_flag(&session.id, Arc::clone(&stop));
             let id = session.id.clone();
@@ -101,7 +112,6 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
                 session,
                 brief: Some({
                     let brief = brief::brief(&name, conversation.is_some(), part.as_ref());
-                    let besides = part.as_ref().and_then(|_| self.kit.forks.besides());
                     match besides {
                         Some(besides) => format!("{brief}\n{besides}"),
                         None => brief,
@@ -116,7 +126,7 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
                 told,
                 status: String::new(),
                 open: true,
-                working: false,
+                run: RunState::Idle,
                 stop,
                 _known: known,
                 letters: Arc::default(),
@@ -140,14 +150,14 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
     /// Give the agent with session `id` its next task, on a thread of its own. When the OS
     /// refuses one, the agent stays idle, and the model may send it the task again.
     pub(super) fn start(&self, id: &str, task: &str) -> Result<(), ToolError> {
-        let working = |working: bool| {
+        let set_run = |run: RunState| {
             let mut state = self.registry.lock();
             if let Some(child) = state.children.iter_mut().find(|c| c.session.id == id) {
-                child.working = working;
+                child.run = run;
                 child.stop.store(false, Ordering::SeqCst);
             }
         };
-        working(true);
+        set_run(RunState::Working);
         let (kit, registry) = (self.kit, self.registry);
         let (child, task) = (id.to_string(), task.to_string());
         let thread = std::thread::Builder::new().name("llx-agent".into());
@@ -155,33 +165,56 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
             child::work(kit, registry, &child, &task);
         });
         started.map(drop).map_err(|why| {
-            working(false);
+            set_run(RunState::Idle);
             ToolError::Failed(format!("the agent could not start (no thread: {why})"))
         })
     }
 
     fn send(&self, agent: &str, message: &str) -> Result<ToolOutput, ToolError> {
-        let state = self.registry.lock();
-        let at = find(&state, agent)?;
-        let child = &state.children[at];
-        let name = child.session.name.clone();
-        if !child.open {
-            return Err(ToolError::Failed(format!(
-                "`{name}` is closed: spawn a new agent, and give it what it needs"
-            )));
-        }
-        if child.working {
-            child.letters.post(message);
-            return Ok(ToolOutput::showing(
-                format!(
-                    "Sent to `{name}`: it reads it at its next step. Its answer comes to you as \
-                     before."
-                ),
-                "Read at its next step",
-            ));
-        }
-        let id = child.session.id.clone();
-        drop(state);
+        let (id, name) = loop {
+            let state = self.registry.lock();
+            let at = find(&state, agent)?;
+            let child = &state.children[at];
+            let name = child.session.name.clone();
+            if !child.open {
+                return Err(ToolError::Failed(format!(
+                    "`{name}` is closed: spawn a new agent, and give it what it needs"
+                )));
+            }
+            match child.run {
+                RunState::Working => {
+                    child.letters.post(message);
+                    return Ok(ToolOutput::showing(
+                        format!(
+                            "Sent to `{name}`: it reads it at its next step. Its answer comes to \
+                             you as before."
+                        ),
+                        "Read at its next step",
+                    ));
+                }
+                // Wait for the finishing thread to save and go idle so `message` is never stranded.
+                RunState::Finishing => {
+                    let id = child.session.id.clone();
+                    drop(state);
+                    self.registry.wait_until(super::POLL, |state| {
+                        state
+                            .children
+                            .iter()
+                            .find(|c| c.session.id == id)
+                            .is_none_or(|c| c.run != RunState::Finishing)
+                    });
+                }
+                RunState::Idle => {
+                    let working = state.children.iter().filter(|c| c.run.busy()).count();
+                    if working >= MAX_WORKING {
+                        return Err(ToolError::Failed(format!(
+                            "{working} agents are working: wait for one to answer first"
+                        )));
+                    }
+                    break (child.session.id.clone(), name);
+                }
+            }
+        };
         self.start(&id, message)?;
         Ok(ToolOutput::showing(
             format!(
@@ -201,8 +234,9 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
             .children
             .iter()
             .map(|child| {
-                let tasks = child.session.turns.len() + usize::from(child.working);
-                let now = match (child.open, child.working) {
+                let busy = child.run.busy();
+                let tasks = child.session.turns.len() + usize::from(busy);
+                let now = match (child.open, busy) {
                     (false, _) => "closed".to_string(),
                     (true, true) => "working".to_string(),
                     (true, false) => {
@@ -225,7 +259,7 @@ impl<'scope, 'env> AgentsTool<'scope, 'env> {
         let child = &mut state.children[at];
         child.open = false;
         child.stop.store(true, Ordering::SeqCst);
-        if !child.working {
+        if !child.run.busy() {
             child.conversation = None;
         }
         let (name, id) = (child.session.name.clone(), child.session.id.clone());

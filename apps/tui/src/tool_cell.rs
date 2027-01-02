@@ -66,9 +66,15 @@ pub(crate) fn lines(
 
 /// A call the person said no to: not a failure, so not red; what they said is under it.
 pub(crate) fn declined(label: &Label, said: &str, width: usize) -> Vec<Line<'static>> {
-    let mut out = head("", label, &State::Running, width);
-    out[0].spans[0] = Span::styled("• ", style::waiting());
-    out[0].spans[1] = Span::styled("Skipped", style::bold());
+    let skipped = Label {
+        doing: "Skipped".into(),
+        done: "Skipped".into(),
+        subject: label.subject.clone(),
+    };
+    let mut out = head("", &skipped, &State::Running, width);
+    if let Some(first) = out.first_mut().and_then(|row| row.spans.first_mut()) {
+        *first = Span::styled("• ", style::waiting());
+    }
     let text = match said.trim() {
         "" => "You said no".to_string(),
         said => format!("You said no: {}", typed(said)),
@@ -89,7 +95,7 @@ pub(crate) fn head(name: &str, label: &Label, state: &State, width: usize) -> Ve
         State::Done(outcome) => (done(name, label, outcome), style::done()),
     };
     let head = Line::from(vec![
-        Span::styled(verb.to_string(), style::bold()),
+        Span::styled(printable(verb), style::bold()),
         Span::raw(" "),
         Span::raw(printable(&label.subject)),
     ]);

@@ -23,6 +23,8 @@ const SWEEP: Duration = Duration::from_millis(1600);
 const HALO: usize = 2;
 /// How long a row that came into view stays dim: two frames.
 pub(crate) const FADE: Duration = Duration::from_millis(160);
+/// Frame quantization step matching the TUI render tick (`80 ms`) without importing `drawing`.
+const TICK_MS: u128 = 80;
 
 impl Motion {
     pub(crate) fn of(on: bool) -> Self {
@@ -44,7 +46,9 @@ impl Motion {
         let chars: Vec<char> = text.chars().collect();
         let across = chars.len() + 2 * HALO;
         let period = SWEEP.as_millis();
-        let into = now.saturating_duration_since(since).as_millis() % period;
+        // Quantize to frame boundaries so sub-frame events don't produce spurious shimmer diffs.
+        let elapsed = now.saturating_duration_since(since).as_millis() / TICK_MS * TICK_MS;
+        let into = elapsed % period;
         let steps = u128::try_from(across).unwrap_or(u128::MAX);
         let light = usize::try_from(into * steps / period).unwrap_or(0);
         let mut spans: Vec<Span<'static>> = vec![];

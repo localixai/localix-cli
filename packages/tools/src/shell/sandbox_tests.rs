@@ -125,9 +125,8 @@ fn an_open_command_changes_what_it_says() {
 }
 
 /// What the app keeps to itself (its keys, its sessions) stays unread, however the command names
-/// it; the rest of the same directory reads. Linux's Landlock cannot take a path out of what it
-/// lets read: there the workspace's own check is all.
-#[cfg(target_os = "macos")]
+/// it; the rest of the same directory reads. Runs on both macOS (Seatbelt) and Linux (Landlock).
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_read_only_command_reads_nothing_the_app_keeps_to_itself() {
     let dir = Scratch::new();

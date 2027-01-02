@@ -284,3 +284,15 @@ fn a_message_that_begins_with_a_path_reaches_the_task_running() {
         "a command waits for the task to end"
     );
 }
+
+#[test]
+fn stale_busy_while_prompt_is_waiting_delivers_the_entry_instead_of_stranding_it() {
+    let (inputs, _) = inputs();
+    let prompt = waiting(&inputs);
+    // `serve` saw `busy == true` just before the lane entered `next()`.
+    assert!(inputs.input(sent("do not get stuck"), true));
+    assert_eq!(
+        prompt.join().unwrap(),
+        Some(Typed::from("do not get stuck"))
+    );
+}

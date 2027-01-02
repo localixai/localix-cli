@@ -148,7 +148,7 @@ impl Answer {
         self.text = text;
         self.note_born(drawn.rows.len(), now);
         self.printed = self.found(&drawn);
-        let last = final_until(&drawn, &waiting, room);
+        let last = final_until(&drawn, self.printed, &waiting, room);
         let rows = drawn.rows;
         let mut piece = None;
         if let Some((last, goes_on)) = last.filter(|(last, _)| last.row > self.printed) {
@@ -180,8 +180,8 @@ impl Answer {
     /// `written` mended to be drawn, with a stand-in for a line held back a while (or a
     /// container with nothing in it yet) after it.
     fn mended(&mut self, written: &str, now: Instant) -> String {
-        let mended = mend::mended(written);
-        let held = mend::held(written).and_then(|line| {
+        let (mended, held_line) = mend::mend_and_held(written);
+        let held = held_line.and_then(|line| {
             let at = written.len() - line.len();
             let before = written.get(..at).unwrap_or_default();
             let kind = skeleton::kind(line).filter(|_| skeleton::apart(before))?;
@@ -247,41 +247,70 @@ impl Answer {
 
     /// It ended as `said`, at `width`: the block the transcript keeps ([`Block::kept`]), and what
     /// is left to print of it, after what was printed as it grew.
+    #[cfg(test)]
     pub(crate) fn end(self, said: String, width: usize) -> (Block, Option<Block>) {
-        let printed = self.found(&markdown::drawn(
-            said.trim(),
-            width,
-            &mut Widgets::default(),
-        ));
-        let whole = Block::text(width, said, super::cells::agent);
-        let kept = whole.kept();
-        let rest = whole.lines.get(printed..).unwrap_or_default();
+        let drawn = markdown::drawn(said.trim(), width, &mut Widgets::default());
+        self.end_with(said, drawn)
+    }
+
+    /// Like [`Self::end`], reusing an already-rendered `drawn` pass so final answers are parsed
+    /// once instead of three times.
+    pub(crate) fn end_with(self, said: String, drawn: markdown::Drawn) -> (Block, Option<Block>) {
+        let printed = self.found(&drawn);
+        let lines = drawn.rows;
+        let rest = lines.get(printed..).unwrap_or_default();
+        let whole = Block {
+            lines: vec![],
+            chain: None,
+            draw: Some(std::sync::Arc::new(move |width| {
+                super::cells::agent(&said, width)
+            })),
+            goes_on: false,
+        };
         let rest = match printed {
-            0 => Some(whole),
+            0 => Some(Block::from(lines)),
             // A block printed in parts ends here, and the gap after it with it.
             _ => (!rest.is_empty() || self.going_on).then(|| Block::from(rest.to_vec())),
         };
-        (kept, rest)
+        (whole, rest)
     }
 }
 
-/// Where the rows that may still change begin. The last block may grow and change; those before
-/// it are final. So is an earlier one that names a footnote or a link's label not written yet,
-/// which reads otherwise once it is, while the rows from it fit in `room`. A component's values
-/// may change once the person works its controls: from the first, nothing is final. And a last
-/// block taller than `room` has its parts printed as they become final (`markdown/settled.rs`).
+/// Where the rows that may still change begin. Scans only from `from` onward and inspects span
+/// contents directly without allocating a `String` per row when no waiting marker spans across
+/// styled boundaries.
 fn final_until(
     drawn: &markdown::Drawn,
+    from: usize,
     waiting: &[String],
     room: usize,
 ) -> Option<(markdown::Start, bool)> {
     let (rows, starts) = (&drawn.rows, &drawn.starts);
     let named = |row: &Line<'_>| {
+        if row.spans.len() == 1 {
+            let text = row.spans[0].content.as_ref();
+            return text.contains("[^")
+                || waiting.iter().any(|shown| text.contains(shown.as_str()));
+        }
+        if row.spans.iter().any(|span| {
+            let text = span.content.as_ref();
+            text.contains("[^") || waiting.iter().any(|shown| text.contains(shown.as_str()))
+        }) {
+            return true;
+        }
+        // Only join multi-span rows if a `[` character is present at all.
+        if !row.spans.iter().any(|span| span.content.contains('[')) {
+            return false;
+        }
         let text: String = row.spans.iter().map(|span| span.content.as_ref()).collect();
         text.contains("[^") || waiting.iter().any(|shown| text.contains(shown.as_str()))
     };
     let last = starts.last().copied();
-    let held = rows.iter().position(named);
+    let start_at = from.min(rows.len());
+    let held = rows
+        .get(start_at..)
+        .and_then(|slice| slice.iter().position(named))
+        .map(|offset| start_at + offset);
     let held = held.and_then(|at| starts.iter().rev().find(|start| start.row <= at).copied());
     // Held, but no more than the live area holds: past it, the rows would be cut off unseen.
     let until = held.filter(|held| rows.len() - held.row <= room).or(last);

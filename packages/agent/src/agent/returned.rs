@@ -11,6 +11,7 @@ use contracts::chat::{Calling, Completion, Ending, Request, TaskId, ToolCall};
 use contracts::shape::Shape;
 use contracts::tool::{ToolError, ToolOutput, ToolSpec};
 
+use super::fitting::Fit;
 use super::{Agent, DATA_NOW, MAX_FIXES, RETURNED, Run, said};
 use crate::calls;
 use crate::schema;
@@ -45,6 +46,7 @@ impl Agent<'_> {
         &self,
         completion: &'c Completion,
         fixes: &mut usize,
+        last_turn: bool,
         run: &mut Run,
     ) -> Returned<'c> {
         let calls = &completion.calls;
@@ -55,12 +57,14 @@ impl Agent<'_> {
             self.say(completion);
             let said = !said(completion).is_empty();
             // What reached the run, or is still to come, comes before the data, as before an
-            // answer in words.
-            let came = self.coming(|| {});
-            if !came.is_empty() {
-                self.refuse(call, NOT_YET, run);
-                self.deliver(run, came);
-                return Returned::Again;
+            // answer in words — except on the final turn, where no follow-up turn exists.
+            if !last_turn {
+                let came = self.coming(|| {});
+                if !came.is_empty() {
+                    self.refuse(call, NOT_YET, run);
+                    self.deliver(run, came);
+                    return Returned::Again;
+                }
             }
             let Err(why) = self.answer_result(call, schema, run) else {
                 return Returned::Data { said };
@@ -112,13 +116,21 @@ impl Agent<'_> {
     /// With `--schema`, once the work has ended: the `result` call asked for (forced where the
     /// host takes that), its data checked; a mismatch goes back to be fixed, and words are asked
     /// again, until the requests run out and the run has none.
-    pub(super) fn conclude(&self, run: &mut Run, task: TaskId, specs: &[ToolSpec]) {
+    pub(super) fn conclude(
+        &self,
+        fit: &mut Fit,
+        run: &mut Run,
+        task: TaskId,
+        specs: &[ToolSpec],
+        synced: &mut usize,
+    ) {
         let Some(schema) = self.schema else {
             return;
         };
         self.note(run, DATA_NOW.into());
         let mut problems = String::from("no `result` call came");
         for _ in 0..=MAX_FIXES {
+            self.fit_and_sync(fit, run, specs, task, synced);
             let request = Request {
                 conversation: run.conversation.messages(),
                 tools: specs,

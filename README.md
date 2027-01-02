@@ -54,10 +54,11 @@ Type `/login` to pick a model, then ask: `the median test fails, fix it`. [Windo
 ## What it does
 
 - **Works on independent pieces at once.** Several modules, failing test files or pages are each done by a copy of the conversation and held to their own test ([split](docs/tools.md#split)).
-- **Runs any model.** A ChatGPT sign-in, OpenRouter, your key for a provider from `models.dev`, or Ollama, LM Studio and `llama-server` on your machine, which are asked [the lean way](docs/usage.md#the-lean-way) ([models](MODELS.md)).
-- **Keeps commands in a sandbox.** They have no network and cannot write outside the project; anything further asks first. Windows has no sandbox, so there each command asks ([modes and trust](docs/modes.md)).
+- **Runs any model.** A ChatGPT sign-in, Anthropic, OpenRouter, your key for any provider in `models.dev` (refreshed automatically in the background), or Ollama, LM Studio and `llama-server` on your machine, which are asked [the lean way](docs/usage.md#the-lean-way) ([models](MODELS.md)).
+- **Keeps commands in a sandbox.** macOS Seatbelt and Linux Landlock + seccomp block network access, protect `.git` and credentials, and keep writes inside the project; anything further asks first. The active provider's key and OpenRouter's are stripped from child commands, built-in provider keys from hooks, and MCP programs run in a clean environment. Windows has no OS sandbox, so there each command asks ([modes and trust](docs/modes.md), [security](SECURITY.md)).
+- **Survives crashes and forks cleanly.** Every task boundary, tool step, conversation message and `/rewind` checkpoint is appended to a locked local journal (`0600`) with content-addressed blobs and `sync_data()` at task commits: abrupt kills (`SIGKILL`, terminal disconnect) recover committed tasks and the flushed prefix to resume (`llx resume`), tail read-only (`llx resume --follow`), or branch (`llx fork`).
 - **Goes on when the window is full.** What is needed least moves to a file the model can search ([long conversations](docs/usage.md#a-long-conversation)).
-- **Sees pictures and PDFs.** A screenshot from an MCP server, a chart in the project ([pictures](docs/tools.md#pictures-and-pdfs)).
+- **Sees pictures and PDFs.** Screenshots from an MCP server or charts in the project are scaled to each model family's readable resolution, with tall pages sliced and multi-image results tiled on numbered sheets ([pictures](docs/tools.md#pictures-and-pdfs)).
 - **Takes MCP servers and plugins.** The model calls servers from short programs, many calls in one step ([`mcp`](docs/tools.md#mcp)), and [Agent Plugins](docs/usage.md#plugins) add skills and hooks.
 
 ## Benchmarks
@@ -74,7 +75,7 @@ Type `/login` to pick a model, then ask: `the median test fails, fix it`. [Windo
 
 ## At your terminal
 
-Up to eight agents work at once, and up to eight sessions stand side by side in a project. Answers are drawn as they are written, formulas, charts and tables included. With `"widgets": true` in `~/.config/llx/settings.json` an answer can also hold sliders, switches and buttons you work from the keyboard, as in the film above.
+Up to eight agents work at once, and up to eight sessions stand side by side in a project. Answers stream with synchronized redraws, formulas, charts and tables included, untrusted terminal escapes filtered out, and the terminal restored cleanly on exit or signal. With `"widgets": true` in `~/.config/llx/settings.json` an answer can also hold sliders, switches and buttons you work from the keyboard, as in the film above.
 
 <p align="center">
   <img src="docs/assets/files-dark.svg" alt="An answer as llx draws it in a terminal: a file tree, code under its file's name, a diff, a formula, a quote with its source and a footnote" width="49%">
@@ -129,7 +130,7 @@ Elsewhere: `npx skills add localixai/localix-cli`. [Details](docs/agents.md)
 
 - **Use:** [Install](docs/install.md) · [Using llx](docs/usage.md) · [Modes and trust](docs/modes.md) · [Tools](docs/tools.md) · [Editors](docs/editors.md) · [Other agents](docs/agents.md)
 - **Automate:** [CI](docs/ci.md) · [Recipes](docs/recipes.md) · [Examples](examples/README.md) · [Reference](docs/reference.md)
-- **Look inside:** [Architecture](ARCHITECTURE.md) · [Models](MODELS.md) · [Benchmark](benchmark/README.md) · [Changelog](CHANGELOG.md)
+- **Look inside:** [Architecture](ARCHITECTURE.md) · [Security](SECURITY.md) · [Models](MODELS.md) · [Benchmark](benchmark/README.md) · [Changelog](CHANGELOG.md)
 
 llx is built on the lab's own Rust libraries: [flowdown](https://github.com/localixai/flowdown) for Markdown, [flowschema](https://github.com/localixai/flowschema) for JSON Schema, [flowapi](https://github.com/localixai/flowapi) for protocol types.
 

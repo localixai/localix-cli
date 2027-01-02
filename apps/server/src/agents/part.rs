@@ -45,7 +45,8 @@ pub(super) struct Does<'a> {
 
 pub(super) struct Own<'a> {
     part: Part,
-    /// What the conversation it was copied from has read.
+    /// What the conversation it was copied from has read, pre-wrapped with flanking newlines for
+    /// line-boundary matching without per-file reallocation.
     above: String,
     workspace: &'a Workspace,
     does: Does<'a>,
@@ -90,7 +91,16 @@ enum Stands {
 }
 
 impl<'a> Own<'a> {
-    pub(super) fn new(part: Part, above: String, workspace: &'a Workspace, does: Does<'a>) -> Self {
+    pub(super) fn new(
+        part: Part,
+        mut above: String,
+        workspace: &'a Workspace,
+        does: Does<'a>,
+    ) -> Self {
+        if !above.is_empty() {
+            above.insert(0, '\n');
+            above.push('\n');
+        }
         Self {
             limit: AtomicU64::new(limit(part.first.as_deref())),
             part,
@@ -318,23 +328,48 @@ fn word(path: &str) -> String {
     }
 }
 
-/// The lines `above` does not hold: what it has from their start, and up to their end, is left out
-/// where that is worth it (a line or two may stand there by chance, in another file). A file is read so: its start (`head`, `sed -n '1,200p'`), or its start
-/// and its end, with the middle cut.
+/// The lines `above` (already wrapped with flanking `\n`, or empty) does not hold: what it has
+/// from their start, and up to their end, is left out where that is worth it (a line or two may
+/// stand there by chance, in another file). A file is read so: its start (`head`,
+/// `sed -n '1,200p'`), or its start and its end, with the middle cut.
 fn unread(lines: &[&str], above: &str) -> Range<usize> {
-    let above = format!("\n{above}\n");
-    let held = |part: &[&str]| above.contains(&format!("\n{}\n", part.join("\n")));
-    // Whoever holds a run of lines holds each shorter one from the same end.
-    let most = |lines: &[&str], run: fn(&[&str], usize) -> Range<usize>| {
-        let lengths: Vec<usize> = (1..=lines.len()).collect();
-        lengths.partition_point(|&n| lines.get(run(lines, n)).is_some_and(held))
+    if above.is_empty() || lines.len() < WORTH {
+        return 0..lines.len();
+    }
+    let mut needle = String::new();
+    let mut held = |part: &[&str]| {
+        needle.clear();
+        needle.push('\n');
+        for line in part {
+            needle.push_str(line);
+            needle.push('\n');
+        }
+        above.contains(needle.as_str())
     };
-    let start = most(lines, |_, n| 0..n);
+    // Whoever holds a run of lines holds each shorter one from the same end: binary search on
+    // length `1..=len` without allocating an index vector.
+    let mut most = |slice: &[&str], from_end: bool| -> usize {
+        let (mut lo, mut hi) = (0usize, slice.len());
+        while lo < hi {
+            let mid = lo + (hi - lo).div_ceil(2);
+            let range = if from_end {
+                slice.len() - mid..slice.len()
+            } else {
+                0..mid
+            };
+            match slice.get(range).is_some_and(&mut held) {
+                true => lo = mid,
+                false => hi = mid - 1,
+            }
+        }
+        lo
+    };
+    let start = most(lines, false);
     if start == lines.len() && start >= WORTH {
         return start..start;
     }
     let rest = lines.get(start..).unwrap_or_default();
-    let end = most(rest, |lines, n| lines.len() - n..lines.len());
+    let end = most(rest, true);
     let kept = |run: usize| if run < WORTH { 0 } else { run };
     kept(start)..lines.len() - kept(end)
 }

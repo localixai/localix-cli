@@ -235,3 +235,55 @@ fn v1_cancelling_a_prompt_rpc_only_stops_the_matching_turn() {
     assert!(!home.path().join("must-not-run").exists());
     assert_eq!(model.requests().len(), 2);
 }
+
+#[test]
+fn v1_closing_during_approval_and_reloading_delivers_next_approval() {
+    let home = Home::new();
+    let model = Model::start(vec![
+        Reply::done("Initial turn."),
+        Reply::call("bash", json!({"command":"touch never-ran","escalate":true})),
+        Reply::call(
+            "bash",
+            json!({"command":"touch after-reload","escalate":true}),
+        ),
+        Reply::done("Reloaded and approved."),
+    ]);
+    let mut agent = Client::start(&home, &model);
+    agent.initialize(1);
+    let session = agent.open(&home);
+    // Complete one turn first so the session is persisted on disk and reloadable.
+    agent.call(3, "session/prompt", prompt(&session, "First.", ""));
+    assert_eq!(
+        agent.response(3)["result"],
+        json!({"stopReason":"end_turn"})
+    );
+    // Trigger an escalated tool call and immediately close the session while approval is in flight.
+    agent.call(4, "session/prompt", prompt(&session, "Need approval.", ""));
+    let _ = agent.wait(|msg| msg["method"] == "session/request_permission");
+    agent.close(&session);
+    assert!(!home.path().join("never-ran").exists());
+
+    // Reload the exact same session id on the same ACP connection; subsequent approvals must work.
+    let mut location = root(&home);
+    location["sessionId"] = json!(session);
+    agent.call(5, "session/load", location);
+    super::settled(&agent.response(5));
+    agent.call(
+        6,
+        "session/prompt",
+        prompt(&session, "Approve after reload.", ""),
+    );
+    let permission = agent.wait(|msg| msg["method"] == "session/request_permission");
+    agent.send(&json!({"jsonrpc":"2.0","id":permission["id"],"result":{
+        "outcome":{"outcome":"selected","optionId":"allow-once"}
+    }}));
+    assert_eq!(
+        agent.response(6)["result"],
+        json!({"stopReason":"end_turn"})
+    );
+    agent.finish();
+    assert!(
+        home.path().join("after-reload").exists(),
+        "approval after close + session/load must be delivered, not silently declined"
+    );
+}

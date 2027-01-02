@@ -25,6 +25,8 @@ pub(crate) struct Watching {
     job: String,
     text: String,
     asked: Option<Instant>,
+    /// Whether the final post-exit output snapshot has been requested.
+    final_asked: bool,
 }
 
 impl App {
@@ -35,15 +37,23 @@ impl App {
             job,
             text: String::new(),
             asked: None,
+            final_asked: false,
         });
     }
 
-    /// While a command is open, what it printed is asked for, each second.
+    /// While a command is open and still running, what it printed is asked for, each second.
+    /// Once it transitions to ended, one final snapshot is requested immediately, then polling stops.
     pub(crate) fn poll(&mut self, now: Instant) {
+        let ended = self.watched().is_some_and(|row| row.ended.is_some());
         let Some(watching) = &mut self.watching else {
             return;
         };
-        if watching
+        if ended {
+            if watching.final_asked {
+                return;
+            }
+            watching.final_asked = true;
+        } else if watching
             .asked
             .is_some_and(|at| now.duration_since(at) < EVERY)
         {
@@ -156,12 +166,16 @@ pub(crate) fn render(app: &App, width: usize) -> Vec<Line<'static>> {
         )),
         Line::default(),
     ];
-    // The end of it, as a terminal shows a command running: the window's height less the rest. A
-    // line takes a row at least, so no more lines than rows are worth breaking.
+    // The end of it, as a terminal shows a command running: only scan the last `room` lines.
     let room = app.height.saturating_sub(10).max(3);
-    let lines: Vec<&str> = watching.text.lines().collect();
-    let last = lines.len().saturating_sub(room);
-    let mut printed: Vec<Line<'static>> = (lines.get(last..).unwrap_or_default().iter())
+    let trimmed = watching.text.strip_suffix('\n').unwrap_or(&watching.text);
+    let mut tail: Vec<&str> = match trimmed.is_empty() {
+        true => vec![],
+        false => trimmed.rsplit('\n').take(room).collect(),
+    };
+    tail.reverse();
+    let mut printed: Vec<Line<'static>> = tail
+        .into_iter()
         .flat_map(|line| hard(&printable(&untabbed(line.trim_end())), width))
         .map(Line::from)
         .collect();

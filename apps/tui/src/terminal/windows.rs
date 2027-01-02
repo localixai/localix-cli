@@ -2,7 +2,7 @@
 //! records (a paste among them: `burst.rs`), and the events that say it is going.
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
 use std::os::windows::io::{AsHandle, AsRawHandle};
 use std::os::windows::process::CommandExt;
 use std::sync::OnceLock;
@@ -26,7 +26,7 @@ pub(super) const EDITOR: &str = "notepad";
 /// Nothing is asked of the console: it tells Shift+Enter from Enter by itself, and marks around a
 /// paste would arrive as keys, an Esc first.
 pub(crate) const ENTER: &str = "";
-pub(super) const LEAVE: &str = "\x1b[?25h";
+pub(super) const LEAVE: &str = "\x1b[?2026l\x1b[0m\x1b[?25h";
 
 /// A writer to `handle` that keeps nothing back.
 pub(super) fn unbuffered(handle: impl AsHandle) -> io::Result<File> {
@@ -86,6 +86,14 @@ pub(crate) fn prepare() -> io::Result<()> {
     // SAFETY: it only sets the console's code page, which `given_back` puts back.
     unsafe { SetConsoleOutputCP(CP_UTF8) };
     Ok(())
+}
+
+/// Restore raw mode, escape modes and code page on Windows.
+pub(super) fn restore_raw() {
+    let _ = crossterm::terminal::disable_raw_mode();
+    let mut out = io::stdout();
+    let _ = (out.write_all(LEAVE.as_bytes())).and_then(|()| out.flush());
+    given_back();
 }
 
 /// The console as it was before [`prepare`].
@@ -170,12 +178,14 @@ pub(super) fn wake_reader() {
 pub(super) fn stop() {}
 
 /// The person's editor `command`, as their own command prompt reads it (`code --wait`), on the
-/// file at `path`. The prompt looks for a bare name in the current directory before the `PATH`,
-/// and that is the project: told not to, it never runs a `notepad.cmd` that lies there.
+/// file at `path`. The path is passed through `LLX_DRAFT_PATH` so shell metacharacters in `%TEMP%`
+/// cannot inject commands. The prompt looks for a bare name in the current directory before the
+/// `PATH`, and that is the project: told not to, it never runs a `notepad.cmd` that lies there.
 pub(super) fn editor(command: &str, path: &std::path::Path) -> std::process::Command {
     let mut editor = std::process::Command::new("cmd");
     editor
-        .raw_arg(format!("/d /s /c \"{command} \"{}\"\"", path.display()))
+        .raw_arg(format!("/d /s /c \"{command} \"%LLX_DRAFT_PATH%\"\""))
+        .env("LLX_DRAFT_PATH", path)
         .env("NoDefaultCurrentDirectoryInExePath", "1");
     editor
 }

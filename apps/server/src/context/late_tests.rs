@@ -43,6 +43,7 @@ fn a_session_goes_on_after_the_same_context_with_what_it_did() {
         answer: "Fixed.".into(),
         status: "done".into(),
         at: 1,
+        workspace: String::new(),
         steps: vec![],
     };
     let session = Session {

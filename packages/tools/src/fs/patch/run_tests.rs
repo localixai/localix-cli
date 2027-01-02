@@ -848,3 +848,119 @@ fn a_file_made_or_gone_is_told_the_person_in_a_word_not_by_its_name_again() {
     let delete = patch_output(&dir, &Open, "*** Delete File: gone.txt\n").unwrap();
     assert_eq!(delete.shown, "Diff of gone.txt:\nDeleted, 1 line");
 }
+
+/// Gate that creates an external hard link while waiting for approval (TOCTOU regression for P1 #10).
+struct LinkingGate {
+    src: PathBuf,
+    extra: PathBuf,
+}
+
+impl Gate for LinkingGate {
+    fn check(&self, _effect: Effect) -> Verdict {
+        fs::hard_link(&self.src, &self.extra).unwrap();
+        Verdict::Workspace
+    }
+}
+
+#[test]
+fn a_hard_link_added_while_waiting_for_approval_aborts_the_patch() {
+    let dir = Scratch::new();
+    let outside = Scratch::new();
+    let src = dir.file("a.txt", "old\n");
+    let extra = outside.path().join("outside-link.txt");
+    let gate = LinkingGate {
+        src: src.clone(),
+        extra: extra.clone(),
+    };
+    let message = failed(patch(
+        &dir,
+        &gate,
+        "*** Update File: a.txt\n@@\n-old\n+new\n",
+    ));
+    assert!(message.contains("hard links"), "{message}");
+    assert_eq!(fs::read_to_string(&src).unwrap(), "old\n");
+    assert_eq!(fs::read_to_string(&extra).unwrap(), "old\n");
+}
+
+/// Gate that swaps an already hard-linked file for a DIFFERENT hard-linked inode with identical
+/// bytes during approval (Astra P1-08).
+struct SwappingHardLinkGate {
+    target: PathBuf,
+    replacement: PathBuf,
+}
+
+impl Gate for SwappingHardLinkGate {
+    fn check(&self, effect: Effect) -> Verdict {
+        assert_eq!(effect.needs, contracts::gate::Needs::Open);
+        fs::remove_file(&self.target).unwrap();
+        fs::hard_link(&self.replacement, &self.target).unwrap();
+        Verdict::Allow
+    }
+}
+
+#[test]
+fn swapping_already_hard_linked_file_during_approval_is_rejected() {
+    let dir = Scratch::new();
+    let outside = Scratch::new();
+    let src = dir.file("a.txt", "old\n");
+    let orig_other = outside.path().join("orig-link.txt");
+    fs::hard_link(&src, &orig_other).unwrap();
+
+    // A separate inode with identical content and its own hard link.
+    let decoy = outside.path().join("decoy.txt");
+    fs::write(&decoy, "old\n").unwrap();
+    let decoy_other = outside.path().join("decoy-link.txt");
+    fs::hard_link(&decoy, &decoy_other).unwrap();
+
+    let gate = SwappingHardLinkGate {
+        target: src,
+        replacement: decoy.clone(),
+    };
+    let message = failed(patch(
+        &dir,
+        &gate,
+        "*** Update File: a.txt\n@@\n-old\n+new\n",
+    ));
+    assert!(message.contains("identity"), "{message}");
+    assert_eq!(fs::read_to_string(&decoy).unwrap(), "old\n");
+    assert_eq!(fs::read_to_string(&decoy_other).unwrap(), "old\n");
+    assert_eq!(fs::read_to_string(&orig_other).unwrap(), "old\n");
+}
+
+#[test]
+fn patch_inside_worktree_gitdir_escalates_to_needs_open() {
+    // Astra P1-10B: a `.git` file pointing `gitdir:` inside the workspace must escalate patches
+    // targeting that resolved git directory to `Needs::Open`.
+    struct RecordNeeds(Mutex<Vec<contracts::gate::Needs>>);
+    impl Gate for RecordNeeds {
+        fn check(&self, effect: Effect) -> Verdict {
+            self.0.lock().unwrap().push(effect.needs);
+            Verdict::Allow
+        }
+    }
+    let dir = Scratch::new();
+    dir.file(".git", "gitdir: ./custom_git_meta\n");
+    dir.file("custom_git_meta/hooks/pre-commit", "#!/bin/sh\n");
+    let gate = RecordNeeds(Default::default());
+    patch(
+        &dir,
+        &gate,
+        "*** Update File: custom_git_meta/hooks/pre-commit\n@@\n-#!/bin/sh\n+#!/bin/sh\n+echo hi\n",
+    )
+    .unwrap();
+    assert_eq!(*gate.0.lock().unwrap(), [contracts::gate::Needs::Open]);
+
+    // P3 #2: deleting a file inside the resolved `gitdir:` target must also escalate to Open.
+    let del_gate = RecordNeeds(Default::default());
+    patch(
+        &dir,
+        &del_gate,
+        "*** Delete File: custom_git_meta/hooks/pre-commit\n",
+    )
+    .unwrap();
+    assert_eq!(
+        *del_gate.0.lock().unwrap(),
+        [contracts::gate::Needs::Open],
+        "deleting a file inside a worktree gitdir must escalate to Needs::Open"
+    );
+}

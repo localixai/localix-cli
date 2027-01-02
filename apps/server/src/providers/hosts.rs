@@ -138,7 +138,9 @@ pub(super) fn running(host: &Host) -> Runs {
                 .collect()
         });
         let asked = (host.base.clone(), host.key.clone());
-        crate::sync::lock(&SAID).push((asked, Instant::now(), models.clone()));
+        let mut said = crate::sync::lock(&SAID);
+        said.retain(|(key, at, _)| at.elapsed() < BELIEVED && *key != asked);
+        said.push((asked, Instant::now(), models.clone()));
         models
     })
 }
@@ -197,11 +199,21 @@ impl Provider {
     }
 
     /// The hosts that answer now: those anywhere, then the servers on this machine, each in the
-    /// order they are looked for.
+    /// order they are looked for. Probed concurrently so offline hosts do not add up serially.
     pub(crate) fn local(vars: Vars) -> Vec<Provider> {
-        let hosts = hosts(vars).into_iter();
+        let hosts = hosts(vars);
+        let reachable =
+            crate::sync::each_at_once(&hosts, 4, "llx-host", |host| running(host).is_ok())
+                .unwrap_or_else(|_| {
+                    hosts
+                        .iter()
+                        .map(|host| Some(running(host).is_ok()))
+                        .collect()
+                });
         let (any, local): (Vec<Host>, Vec<Host>) = hosts
-            .filter(|host| running(host).is_ok())
+            .into_iter()
+            .zip(reachable)
+            .filter_map(|(host, up)| up.unwrap_or(false).then_some(host))
             .partition(|host| host.kind == Kind::Any);
         let found = any.into_iter().chain(local);
         found.map(|host| Self(host.id)).collect()
@@ -229,13 +241,22 @@ impl Provider {
     }
 
     /// Every host looked for, with where it is and how many models it runs (`None`: it does
-    /// not answer): `llx doctor`'s lines.
+    /// not answer): `llx doctor`'s lines. Probed concurrently.
     pub(crate) fn local_report() -> Vec<(Provider, String, Option<usize>)> {
-        (hosts(None).into_iter())
-            .map(|host| {
-                let models = running(&host).ok().map(|models| models.len());
-                (Self(host.id), host.base, models)
-            })
+        let hosts = hosts(None);
+        let counts = crate::sync::each_at_once(&hosts, 4, "llx-host", |host| {
+            running(host).ok().map(|models| models.len())
+        })
+        .unwrap_or_else(|_| {
+            hosts
+                .iter()
+                .map(|host| Some(running(host).ok().map(|models| models.len())))
+                .collect()
+        });
+        hosts
+            .into_iter()
+            .zip(counts)
+            .map(|(host, models)| (Self(host.id), host.base, models.flatten()))
             .collect()
     }
 }

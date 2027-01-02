@@ -35,7 +35,7 @@ impl App {
                     .map(|usage| line(format!("Session usage: {usage}")));
                 usage.into_iter().chain(std::iter::once(line(format!(
                     "Resume this session: llx resume {}",
-                    view.id
+                    crate::printable::printable(&view.id)
                 ))))
             })
             .collect()

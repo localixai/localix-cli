@@ -241,3 +241,39 @@ fn a_monitor_that_ended_stays_listed_with_how_red_unless_it_was_met() {
         "{screen}"
     );
 }
+
+#[test]
+fn an_ended_job_fetches_one_final_output_snapshot_then_stops_polling() {
+    let now = Instant::now();
+    let mut app = with(shell(None), now);
+    press(&mut app, KeyCode::Down, now);
+    press(&mut app, KeyCode::Enter, now);
+    let asked = Command::JobOutput {
+        lane: "watch-lane".into(),
+        job: "job-1".into(),
+    };
+    app.poll(now);
+    assert_eq!(commands(&mut app), std::slice::from_ref(&asked));
+
+    // Job finishes right after the previous poll (before the 1s timer elapses).
+    let done = JobEnd {
+        how: "Exit code: 0".into(),
+        failed: false,
+    };
+    app.frame(
+        in_session("watch-lane", Event::Jobs(vec![shell(Some(done))])),
+        now,
+    );
+    app.poll(now);
+    assert_eq!(
+        commands(&mut app),
+        std::slice::from_ref(&asked),
+        "must fetch one final output snapshot immediately after transition to ended"
+    );
+    app.poll(now + std::time::Duration::from_secs(5));
+    assert_eq!(
+        commands(&mut app),
+        [],
+        "must stop polling once final output was requested"
+    );
+}

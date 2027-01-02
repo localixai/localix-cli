@@ -3,7 +3,32 @@
 //! goes to the server as its path, which reads it for the model; any other file is named by its
 //! path (`@`), and the agent reads it.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Maximum size of a pasted or dropped image copied into `~/.llx/pasted` (64 MiB).
+const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
+/// Monotonic counter so two files saved in the same millisecond never collide.
+static SERIAL: AtomicU64 = AtomicU64::new(0);
+
+/// Create `dir` private to the person (`0700` on Unix).
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir)
+}
+
+/// Open a fresh private file (`O_EXCL`, `0600` on Unix) under `dir`.
+fn new_private_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
+}
 
 /// A file named in what the person typed or dropped in.
 #[derive(Debug, Clone, PartialEq)]
@@ -90,27 +115,55 @@ fn unescaped(address: &str) -> String {
 /// A copy of the picture at `path` under `dir`, so a file the system removes soon (a screenshot's
 /// temporary file) is still there when the message is sent; the original when it cannot be made.
 pub(crate) fn keep(path: &Path, dir: &Path) -> PathBuf {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return path.to_path_buf();
+    };
+    if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES {
+        return path.to_path_buf();
+    }
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
     let stamp = super::time::now_ms();
-    let copy = dir.join(format!("{stamp}-{name}"));
-    match std::fs::create_dir_all(dir).and_then(|()| std::fs::copy(path, &copy)) {
-        Ok(_) => copy,
-        Err(_) => path.to_path_buf(),
+    let pid = std::process::id();
+    let seq = SERIAL.fetch_add(1, Ordering::Relaxed);
+    let copy = dir.join(format!("{stamp}-{pid}-{seq}-{name}"));
+    if private_dir(dir).is_err() {
+        return path.to_path_buf();
+    }
+    let Ok(mut src) = std::fs::File::open(path) else {
+        return path.to_path_buf();
+    };
+    // Only remove `copy` on error after `new_private_file` succeeds so we never unlink a file
+    // owned by another process (P3-02).
+    let Ok(mut dst) = new_private_file(&copy) else {
+        return path.to_path_buf();
+    };
+    match std::io::copy(&mut src, &mut dst).and_then(|_| dst.flush()) {
+        Ok(()) => copy,
+        Err(_) => {
+            drop(dst);
+            let _ = std::fs::remove_file(&copy);
+            path.to_path_buf()
+        }
     }
 }
 
 /// Where pictures the person pasted or dropped in are kept: beside the sessions, so they outlive
-/// the files they came from.
+/// the files they came from. Never falls back to a relative path inside the workspace.
 pub(crate) fn pasted_dir() -> PathBuf {
-    home().unwrap_or_default().join(".llx").join("pasted")
+    match home() {
+        Some(home) => home.join(".llx").join("pasted"),
+        None => std::env::temp_dir().join(format!("llx-pasted-{}", std::process::id())),
+    }
 }
 
 /// The person's home directory: `HOME`, or `USERPROFILE`, which Windows sets instead.
 fn home() -> Option<PathBuf> {
-    let set = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    let set = std::env::var_os("HOME")
+        .filter(|v| !v.is_empty())
+        .or_else(|| std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()));
     set.map(PathBuf::from)
 }
 
@@ -121,17 +174,26 @@ pub(crate) type Pasted = (Option<PathBuf>, String);
 /// The clipboard's picture, saved as a PNG under `dir`; why not when there is none.
 #[cfg(target_os = "macos")]
 pub(crate) fn clipboard(dir: &Path) -> Result<Pasted, String> {
-    std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    /// Writes the clipboard's PNG bytes into the POSIX path given in `argv[1]`.
+    const SCRIPT: &str = "on run argv\n\
+        set f to open for access POSIX file (item 1 of argv) with write permission\n\
+        try\n\
+            write (the clipboard as «class PNGf») to f\n\
+            close access f\n\
+        on error err\n\
+            close access f\n\
+            error err\n\
+        end try\n\
+    end run";
+    private_dir(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     let stamp = super::time::now_ms();
-    let path = dir.join(format!("pasted-{stamp}.png"));
-    // AppleScript writes the clipboard's PNG data to the file; it fails when there is none.
-    let script = format!(
-        "set f to open for access POSIX file \"{}\" with write permission\n\
-         write (the clipboard as «class PNGf») to f\nclose access f",
-        path.display()
-    );
+    let pid = std::process::id();
+    let seq = SERIAL.fetch_add(1, Ordering::Relaxed);
+    let path = dir.join(format!("pasted-{stamp}-{pid}-{seq}.png"));
+    // Pre-create privately (0600, O_EXCL) so the file is never world-readable or a symlink target.
+    drop(new_private_file(&path).map_err(|error| format!("{}: {error}", path.display()))?);
     let mut osascript = std::process::Command::new("osascript");
-    osascript.args(["-e", &script]);
+    osascript.args(["-e", SCRIPT, "--"]).arg(&path);
     let ran = super::within::within(osascript, std::time::Duration::from_secs(5));
     match ran {
         Some(_) if path.metadata().is_ok_and(|m| m.len() > 0) => Ok((Some(path), String::new())),
@@ -151,8 +213,13 @@ pub(crate) fn clipboard(dir: &Path) -> Result<Pasted, String> {
          $picture.Save($env:LLX_PASTED, [Drawing.Imaging.ImageFormat]::Png) } else { \
          [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); \
          [Console]::Out.Write((Get-Clipboard -Raw)) }";
-    std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-    let path = dir.join(format!("pasted-{}.png", super::time::now_ms()));
+    private_dir(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let seq = SERIAL.fetch_add(1, Ordering::Relaxed);
+    let path = dir.join(format!(
+        "pasted-{}-{}-{seq}.png",
+        super::time::now_ms(),
+        std::process::id()
+    ));
     let mut powershell = std::process::Command::new("powershell");
     powershell
         .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])

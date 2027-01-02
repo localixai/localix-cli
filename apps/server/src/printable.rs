@@ -57,11 +57,56 @@ fn escaped(text: &str, kept: &[char]) -> String {
     for c in text.chars() {
         let reorders = matches!(
             c,
-            '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            '\u{061c}'
+                | '\u{200b}'
+                | '\u{200e}'
+                | '\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{feff}'
+                | '\u{e0000}'..='\u{e007f}'
         );
         match (c.is_control() && !kept.contains(&c)) || reorders {
             true => out.extend(c.escape_default()),
             false => out.push(c),
+        }
+    }
+    out
+}
+
+/// Neutralize case-insensitive `</tag` sequences inside untrusted data so it cannot break out of
+/// its `<tag>...</tag>` envelope (C5).
+pub(crate) fn escape_close(text: &str, tag: &str) -> String {
+    let needle_lower = format!("</{}", tag.to_ascii_lowercase());
+    let lower = text.to_ascii_lowercase();
+    if !lower.contains(&needle_lower) {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut pos = 0;
+    while let Some(rel) = lower.get(pos..).and_then(|rest| rest.find(&needle_lower)) {
+        let hit = pos + rel;
+        out.push_str(text.get(pos..hit).unwrap_or_default());
+        out.push_str("<\\/");
+        let end = hit + needle_lower.len();
+        out.push_str(text.get(hit + 2..end).unwrap_or_default());
+        pos = end;
+    }
+    out.push_str(text.get(pos..).unwrap_or_default());
+    out
+}
+
+/// Escape attribute values placed inside `<tag attr="...">` envelopes (C5).
+pub(crate) fn escape_attr(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for c in value.chars() {
+        match c {
+            '"' => out.push_str("&quot;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '\r' | '\n' => out.push(' '),
+            c => out.push(c),
         }
     }
     out

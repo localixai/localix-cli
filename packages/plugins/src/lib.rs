@@ -119,7 +119,7 @@ fn one(
     let data = data_home.join(instance(&name, &root));
     // Its stdio servers and hooks are given the data folder (§9.1): without one they are not
     // loaded, while its skills and remote servers, which run nothing, are (§11.3).
-    let made = std::fs::create_dir_all(&data);
+    let made = private_dir(&data);
     let data = dunce::canonicalize(&data).unwrap_or(data);
     let mut say = |what: String| notes.push(what);
     let skills = skills::read(&root, report);
@@ -150,6 +150,21 @@ fn one(
         servers,
         handlers,
     })
+}
+
+fn private_dir(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(path)
+    }
 }
 
 #[cfg(test)]

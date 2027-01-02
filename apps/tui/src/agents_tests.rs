@@ -743,3 +743,131 @@ fn a_window_dragged_wider_draws_the_transcript_once_a_frame() {
     assert!(shown.contains("90 wide"), "{shown}");
     assert_eq!(drawn.load(Ordering::SeqCst) - before, 1);
 }
+
+#[test]
+fn resizing_with_a_tall_answer_keeps_answer_tail_and_live_area_without_clearing_scrollback() {
+    let now = Instant::now();
+    let mut app = App::new(80, 40, vec![]);
+    app.event(lane_started("main", "main"), now);
+    let answer = (1..=60)
+        .map(|i| format!("answer row {i:02}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    app.event(Event::TaskStarted("explain it".into()), now);
+    app.event(Event::Answer(answer), now);
+    app.event(task_ended("done", 2_000), now);
+
+    let mut term = Term::new(&app);
+    term.draw(&mut app, now);
+
+    term.resize(&mut app, 70, 40, now);
+    assert_eq!(
+        app.views.replay,
+        Some(crate::views::Redraw::Tail),
+        "resize schedules viewport-only tail redraw"
+    );
+    let shown = term.draw(&mut app, now);
+    assert!(
+        shown.contains("answer row 60") && shown.contains("answer row 55"),
+        "tail of tall answer must stay visible after resize:\n{shown}"
+    );
+    assert!(
+        shown.contains("Type a task"),
+        "live composer area must remain visible after resize:\n{shown}"
+    );
+
+    // Confirm viewport reset clears screen without wiping scrollback (\x1b[3J).
+    let mut raw = crate::screen::Screen::new(Vec::<u8>::new(), false);
+    raw.reset_viewport().unwrap();
+    let seq = String::from_utf8(raw.output().clone()).unwrap();
+    assert!(seq.contains("\x1b[2J"), "{seq:?}");
+    assert!(
+        !seq.contains("\x1b[3J"),
+        "must not wipe scrollback: {seq:?}"
+    );
+}
+
+#[test]
+fn resizing_mid_streaming_answer_does_not_flood_scrollback_and_ctrl_c_up_keeps_images() {
+    use protocol::Writing;
+    use std::time::Duration;
+    let now = Instant::now();
+    let mut app = App::new(80, 40, vec![]);
+    app.event(lane_started("main", "main"), now);
+    app.event(Event::TaskStarted("stream a long answer".into()), now);
+    let stream = (1..=150)
+        .map(|i| format!("streamed row {i:03}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    app.event(Event::Writing(Writing::More(stream)), now);
+
+    // Use a parser WITH scrollback (500 rows) to verify resize pushes zero duplicate scrollback.
+    let parser = vt100::Parser::new(
+        std::num::NonZeroU16::new(40).unwrap(),
+        std::num::NonZeroU16::new(80).unwrap(),
+        500,
+    );
+    let mut screen = crate::screen::Screen::new(parser, false);
+    let draw_frame = |app: &mut App, screen: &mut crate::screen::Screen<vt100::Parser>, t| {
+        if let Some(clear_all) = app.take_replay_clear() {
+            match clear_all {
+                true => screen.reset().unwrap(),
+                false => screen.reset_viewport().unwrap(),
+            }
+        }
+        app.write_frame(t);
+        let (live, cursor) = crate::live::render(app, t);
+        let live_rows: usize = live
+            .iter()
+            .map(|l| crate::wrap::fit(l.clone(), app.width).len())
+            .sum();
+        let history = app.take_history_for(live_rows);
+        screen
+            .frame(history, &live, cursor, app.height, app.width)
+            .unwrap();
+    };
+
+    let settled_at = now + Duration::from_secs(10);
+    draw_frame(&mut app, &mut screen, settled_at);
+    screen.output_mut().screen_mut().set_scrollback(500);
+    let before = screen.output().screen().scrollback();
+    screen.output_mut().screen_mut().set_scrollback(0);
+
+    // Resize width while the answer is still streaming: must not push 100+ duplicate rows.
+    screen.output_mut().screen_mut().set_size(
+        std::num::NonZeroU16::new(40).unwrap(),
+        std::num::NonZeroU16::new(72).unwrap(),
+    );
+    app.input(Input::Resize(72, 40), settled_at);
+    draw_frame(
+        &mut app,
+        &mut screen,
+        settled_at + Duration::from_millis(200),
+    );
+    screen.output_mut().screen_mut().set_scrollback(500);
+    let after = screen.output().screen().scrollback();
+    assert!(
+        after <= before + 2,
+        "resizing mid-streaming flooded scrollback: before={before}, after={after}"
+    );
+
+    // End the task, attach an image, discard with Ctrl-C, recall with Up, and submit with Enter.
+    app.event(task_ended("done", 1_000), settled_at);
+    let img = std::path::PathBuf::from("/tmp/example-shot.png");
+    app.composer.attach(img.clone());
+    app.input(ctrl('c'), settled_at);
+    assert!(app.composer.is_empty());
+    press(&mut app, KeyCode::Up, settled_at);
+    press(&mut app, KeyCode::Enter, settled_at);
+    let inputs = sent(&mut app);
+    assert_eq!(
+        inputs.len(),
+        1,
+        "Ctrl-C + Up + Enter should submit the recalled draft: {inputs:?}"
+    );
+    assert_eq!(
+        inputs[0].images,
+        [img],
+        "Ctrl-C + Up must preserve attached image on submit"
+    );
+}

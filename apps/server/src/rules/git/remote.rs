@@ -2,10 +2,38 @@
 //! hooks name (`pre-receive` for a `push`, an archiver for `archive --remote`), and gives that git
 //! nothing of llx's config. A folder of the workspace, with no `.git` in it, may be laid out so.
 
-/// The options of `push` and `remote add` that take the next word as their value.
+/// The options of `push`, `fetch`/`pull`/`clone`/`ls-remote` and `remote add` that take the next
+/// word as their value.
 const PUSH: Valued = Valued {
     long: &["push-option", "repo", "recurse-submodules"],
     short: &['o'],
+};
+const FETCH: Valued = Valued {
+    long: &[
+        "depth",
+        "deepen",
+        "shallow-since",
+        "shallow-exclude",
+        "negotiation-tip",
+        "refmap",
+        "recurse-submodules",
+        "server-option",
+        "jobs",
+        "filter",
+        "branch",
+        "origin",
+        "reference",
+        "reference-if-able",
+        "separate-git-dir",
+        "strategy",
+        "strategy-option",
+    ],
+    short: &['o', 'j', 'b', 's', 'X'],
+};
+const CLONE: Valued = Valued {
+    long: FETCH.long,
+    // `-s` in `git clone` is boolean `--shared`, not `--strategy <name>`.
+    short: &['o', 'j', 'b', 'c'],
 };
 const ADD: Valued = Valued {
     long: &["track", "master"],
@@ -57,16 +85,30 @@ pub(super) fn folder(command: &[String]) -> bool {
         "archive" => args.iter().any(|word| word.starts_with("--remote")),
         "push" => {
             let to = PUSH.operands(args).into_iter().next();
-            to.into_iter()
-                .chain(repo(args))
-                .any(|to| here(to) && (to.contains(['/', '\\', ':']) || matches!(to, "." | "..")))
+            to.into_iter().chain(repo(args)).any(local_path_remote)
         }
+        "fetch" | "pull" | "ls-remote" => FETCH
+            .operands(args)
+            .into_iter()
+            .next()
+            .is_some_and(local_path_remote),
+        "clone" => CLONE.operands(args).into_iter().next().is_some_and(here),
+        "submodule" => match FETCH.operands(args).as_slice() {
+            ["add", address, ..] => here(address),
+            _ => false,
+        },
         "remote" => match ADD.operands(args).as_slice() {
             ["add" | "set-url", _, addresses @ ..] => addresses.iter().any(|to| here(to)),
             _ => false,
         },
         _ => false,
     }
+}
+
+/// Whether a remote operand explicitly looks like a local filesystem path (`./repo`, `/repo`,
+/// `file:///...`, `.`, `..`) rather than a named remote like `origin`.
+fn local_path_remote(to: &str) -> bool {
+    here(to) && (to.contains(['/', '\\', ':']) || matches!(to, "." | ".."))
 }
 
 /// The remote `push --repo` names, each time it does.

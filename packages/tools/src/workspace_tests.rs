@@ -226,6 +226,58 @@ fn a_project_or_a_home_on_a_share_keeps_that_share_alone() {
     assert!(strays("//?/UNC/evil/s", &device));
 }
 
+#[test]
+fn inside_rejects_different_case_sibling_while_denied_stays_case_insensitive() {
+    let dir = Scratch::new();
+    let sub = dir.path().join("work");
+    std::fs::create_dir_all(&sub).unwrap();
+    let secret = dir.path().join("secret");
+    std::fs::create_dir_all(&secret).unwrap();
+    let workspace = Workspace::new(&sub).unwrap().denying([secret.clone()]);
+    let sibling_upper = workspace
+        .root()
+        .parent()
+        .unwrap()
+        .join("WORK")
+        .join("evil.txt");
+    assert!(
+        failed(workspace.inside(&sibling_upper, sibling_upper.clone()))
+            .contains("outside the workspace"),
+        "workspace containment must not fold ASCII case onto a sibling root"
+    );
+    if cfg!(any(target_os = "macos", windows)) {
+        let canonical_secret = dunce::canonicalize(&secret).unwrap();
+        let upper_secret = canonical_secret
+            .parent()
+            .unwrap()
+            .join("SECRET")
+            .join("key");
+        assert!(
+            workspace.allowed(&upper_secret, &upper_secret).is_err(),
+            "deny list must remain conservative (case-insensitive) on macOS/Windows"
+        );
+    }
+}
+
+#[test]
+fn relative_denied_path_blocks_resolved_absolute_reads() {
+    // Astra P1-10A: a relative denied path (even one that does not exist yet) must be absolutized
+    // so reads through the resolved absolute path are refused.
+    let dir = Scratch::new();
+    let cwd = std::env::current_dir().unwrap();
+    let unique = format!("llx-nonexistent-rel-deny-{}", std::process::id());
+    let workspace = Workspace::new(dir.path())
+        .unwrap()
+        .denying([PathBuf::from(&unique)]);
+    let abs_inside = cwd.join(&unique).join("session.jsonl");
+    assert!(
+        workspace
+            .readable(&abs_inside.display().to_string())
+            .is_err(),
+        "relative denied path must block absolute reads inside it"
+    );
+}
+
 #[cfg(windows)]
 #[test]
 fn a_path_on_another_computer_is_refused_before_it_is_looked_for() {

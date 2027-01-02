@@ -18,17 +18,17 @@ const VALUED: &str = "-C -c --git-dir --work-tree --namespace --super-prefix --c
 /// directory, `read-tree`'s index, the one `interpret-trailers` edits in place, and any that
 /// `apply --unsafe-paths` finds outside the repository. Git takes any unambiguous start of a long
 /// option, so `--rece` is `--receive-pack`: the start of a name counts.
-const LONG: &str = "receive-pack upload-pack exec extcmd open-files-in-pager config template \
+const LONG: &str = "receive-pack upload-pack exec extcmd tool open-files-in-pager config template \
     output output-directory index-output in-place unsafe-paths";
 
 /// Short options that do the same, where a letter means that: `clone -u` (upload-pack) and `-c`
-/// (config), `rebase -x` and `difftool -x` (a command), `grep -O` (a pager), `archive -o` and
+/// (config), `rebase -x` and `difftool -x`/`-t` (a command/tool), `grep -O` (a pager), `archive -o` and
 /// `format-patch -o` (where to write). `push -u`, `cherry-pick -x` and `grep -o` mean something
 /// else and are left alone.
 const SHORT: [(&str, &str); 6] = [
     ("clone", "uc"),
     ("rebase", "x"),
-    ("difftool", "x"),
+    ("difftool", "xt"),
     ("grep", "O"),
     ("archive", "o"),
     ("format-patch", "o"),
@@ -131,7 +131,7 @@ fn configures(command: &[String]) -> bool {
 fn inside(word: &str) -> bool {
     let value = word.split_once('=').map_or(word, |(_, value)| value);
     [word, value].iter().any(|text| {
-        text.split('/').any(|name| {
+        text.split(['/', '\\']).any(|name| {
             let name = name.to_ascii_lowercase();
             let glob = name.split_once(['*', '?', '[']);
             name == ".git"

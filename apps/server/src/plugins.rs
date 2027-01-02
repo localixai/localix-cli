@@ -11,6 +11,8 @@ mod schemas;
 mod unstarted;
 
 pub(crate) use hooked::{Hooked, Who, refused, settled};
+#[cfg(test)]
+pub(crate) use run::HIDDEN_KEYS;
 
 use std::path::{Path, PathBuf};
 #[cfg(any(test, feature = "testing"))]
@@ -167,7 +169,8 @@ impl Plugins {
         let lines: Vec<String> = (self.list.iter().flat_map(|plugin| &plugin.skills))
             .map(|skill| {
                 let what = one_line(&skill.description);
-                format!("- {}: {what} ({})", skill.name, written(&skill.path))
+                let line = format!("- {}: {what} ({})", skill.name, written(&skill.path));
+                crate::printable::escape_close(&line, "skills")
             })
             .collect();
         match lines.is_empty() {
@@ -278,19 +281,18 @@ fn denials(answers: &[Answer]) -> Vec<String> {
 
 /// Contexts the hooks add, as data where the model reads them (G6, C5); empty for none.
 fn tagged(contexts: &[String]) -> String {
-    match contexts.is_empty() {
-        true => String::new(),
-        false => format!(
-            "<hook_context>\n{}\n</hook_context>",
-            contexts.join("\n</hook_context>\n<hook_context>\n")
-        ),
+    if contexts.is_empty() {
+        return String::new();
     }
+    let body = contexts
+        .iter()
+        .map(|c| crate::printable::escape_close(c, "hook_context"))
+        .collect::<Vec<_>>()
+        .join("\n</hook_context>\n<hook_context>\n");
+    format!("<hook_context>\n{body}\n</hook_context>")
 }
 
-/// The MCP client's server for a plugin's server reached by `transport`, named `name` (G4): a
-/// stdio one runs in its folder with the plugin's two folders; a remote one is gated at each use,
-/// as an editor's is (B6). One the client cannot take is logged and left out: the plugin's
-/// package checked its address and headers, so none is expected.
+/// The MCP client's server for a plugin's server reached by `transport`, named `name` (G4).
 fn reached(plugin: &Plugin, name: &str, transport: &Transport) -> Option<tools::mcp::Server> {
     match transport {
         Transport::Stdio {
@@ -304,22 +306,21 @@ fn reached(plugin: &Plugin, name: &str, transport: &Transport) -> Option<tools::
                 ::plugins::Program::At(path) => path.clone(),
             };
             let places = [cwd.as_path(), &plugin.root, &plugin.data];
-            let server =
-                tools::mcp::Server::plugin(name, &command, args.clone(), env.clone(), places);
-            Some(server)
+            Some(tools::mcp::Server::plugin(
+                name,
+                &command,
+                args.clone(),
+                env.clone(),
+                places,
+            ))
         }
         Transport::Http { url, headers } => {
             let places = [plugin.root.as_path(), plugin.data.as_path()];
-            match tools::mcp::Server::remote(name, url, headers.clone(), places) {
-                Ok(server) => Some(server),
-                Err(why) => {
-                    log::warn!(
-                        "the MCP server {name} of plugin {} is left out: {why}",
-                        plugin.name
-                    );
-                    None
-                }
-            }
+            tools::mcp::Server::remote(name, url, headers.clone(), places)
+                .inspect_err(|why| {
+                    log::warn!("MCP server {name} of plugin {} skipped: {why}", plugin.name);
+                })
+                .ok()
         }
     }
 }
@@ -334,10 +335,14 @@ fn load(dirs: &[PathBuf]) -> Plugins {
     if all.is_empty() {
         return Plugins::of(vec![], vec![]);
     }
-    let data = beside
-        .map_or_else(|| std::env::temp_dir().join("llx"), Path::to_path_buf)
-        .join("plugins")
-        .join("data");
+    let Some(beside) = beside else {
+        log::warn!("plugins not loaded: no private config directory is available");
+        return Plugins::of(vec![], vec![]);
+    };
+    let data = beside.join("plugins").join("data");
+    if let Err(error) = tools::private::folder(&data) {
+        log::warn!("plugin data directory {}: {error}", data.display());
+    }
     let check = schemas::Schemas::default();
     let (list, problems) = ::plugins::load(&all, &data, &check);
     let problems = (problems.iter())

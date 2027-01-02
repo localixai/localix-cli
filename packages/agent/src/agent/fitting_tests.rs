@@ -162,3 +162,78 @@ fn a_refusal_with_nothing_to_let_go_of_ends_the_task() {
     let run = agent(&Never, &[]).run(None, "Read it", &[]);
     assert!(matches!(run.status, Status::Error(_)), "{:?}", run.status);
 }
+
+#[test]
+fn failed_compaction_snapshot_does_not_append_rewritten_prefix() {
+    use crate::observer::Observer;
+    use contracts::chat::{Message, Words};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    struct NoWords;
+    impl Words for NoWords {
+        fn more(&self, _: &str) {}
+        fn thought(&self, _: &str) {}
+        fn again(&self) {}
+    }
+
+    struct FailSnapshotObserver {
+        fail_snapshot: AtomicBool,
+        appended_after_fail: AtomicUsize,
+        snapshot_failed: AtomicBool,
+    }
+    impl Observer for FailSnapshotObserver {
+        fn words(&self) -> &dyn Words {
+            &NoWords
+        }
+        fn appended(&self, _: &Message) -> bool {
+            if self.snapshot_failed.load(Ordering::SeqCst) {
+                self.appended_after_fail.fetch_add(1, Ordering::SeqCst);
+            }
+            true
+        }
+        fn compacted(
+            &self,
+            _: &[Message],
+            _: &[usize],
+            _: usize,
+            _: Option<usize>,
+            _: Option<usize>,
+        ) -> bool {
+            if self.fail_snapshot.load(Ordering::SeqCst) {
+                self.snapshot_failed.store(true, Ordering::SeqCst);
+                return false;
+            }
+            true
+        }
+    }
+
+    let obs = FailSnapshotObserver {
+        fail_snapshot: AtomicBool::new(true),
+        appended_after_fail: AtomicUsize::new(0),
+        snapshot_failed: AtomicBool::new(false),
+    };
+    let text = "word ".repeat(4_000);
+    let echo = Echo::new((0..20).map(|at| ok(&format!("{at} {text}"))).collect());
+    let chat = Narrow {
+        room: 130_000,
+        calls: 12,
+        asked: Mutex::default(),
+    };
+    let run = Agent {
+        max_turns: 30,
+        window: 1_000_000,
+        strategy: &Pipeline::default(),
+        observer: &obs,
+        ..agent(&chat, &[&echo])
+    }
+    .run(None, "Read them", &[]);
+    assert_eq!(run.status, Status::Done);
+    assert!(obs.snapshot_failed.load(Ordering::SeqCst));
+    // After snapshot failure, `persisted` must stay behind `messages().len()` so commit triggers
+    // recovery, while `synced` did not re-append the entire rewritten prefix from index 0.
+    assert!(run.conversation.persisted() < run.conversation.messages().len());
+    assert!(
+        obs.appended_after_fail.load(Ordering::SeqCst) < run.conversation.messages().len(),
+        "must not re-append the rewritten prefix after failed compaction snapshot"
+    );
+}

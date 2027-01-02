@@ -30,7 +30,9 @@ pub(super) fn text(event: &Value) -> Option<Said<'_>> {
 /// `None`: it is read as it stands, a lasting failure said.
 pub(super) fn broken(body: &str, host: &str) -> Option<Attempt<Completion, ChatError>> {
     const LASTING: &str = "context_length_exceeded insufficient_quota usage_not_included \
-        invalid_prompt usage_limit_reached";
+        invalid_prompt usage_limit_reached invalid_request_error model_not_found \
+        authentication_error permission_denied billing_hard_limit_reached \
+        content_policy_violation";
     let mut written = false;
     for event in sse::events(body) {
         match event["type"].as_str().unwrap_or("") {

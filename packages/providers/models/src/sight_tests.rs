@@ -27,6 +27,10 @@ fn a_family_is_known_by_its_name_under_any_host() {
     assert_eq!(seen("anthropic/claude-opus-5.6"), own);
     assert_eq!(seen("Claude-Opus-5-6"), own);
     assert_ne!(seen("claude-haiku-4-5"), own, "the older ones see less");
+    assert_ne!(seen("claude-opus-4-6"), own, "4.6 sees 1568");
+    assert_eq!(seen("claude-opus-4-7"), own, "4.7 sees 2576");
+    assert_eq!(seen("anthropic/claude-opus-4.7"), own, "dotted 4.7 too");
+    assert_eq!(seen("claude-opus-4-8"), own, "4.8 sees 2576");
     assert_eq!(
         seen("accounts/fireworks/models/qwen4-max"),
         seen("Qwen/Qwen4-Max")

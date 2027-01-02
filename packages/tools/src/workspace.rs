@@ -36,10 +36,21 @@ impl Workspace {
     }
 
     /// The same workspace, with `paths` (and everything under them) off limits to the tools.
+    /// Relative paths (such as a relative `LLX_SESSIONS` directory that does not exist yet) are
+    /// absolutized before canonicalization so they always match resolved absolute tool paths
+    /// (P1-10A).
     #[must_use]
     pub fn denying(mut self, paths: impl IntoIterator<Item = PathBuf>) -> Self {
-        // One whose place cannot be told is kept by its name; what is read by it is refused anyway.
-        (self.denied).extend(paths.into_iter().map(|path| real(&path).unwrap_or(path)));
+        let cwd = std::env::current_dir().ok();
+        let base = cwd.as_deref().unwrap_or(&self.root);
+        self.denied.extend(paths.into_iter().map(|path| {
+            let abs = if path.is_absolute() {
+                path
+            } else {
+                normal(&base.join(&path))
+            };
+            real(&abs).unwrap_or(abs)
+        }));
         self
     }
 
@@ -121,7 +132,12 @@ impl Workspace {
 
     /// Whether `place`, where `wanted` really is, is none of what the app keeps to itself.
     fn allowed(&self, wanted: &Path, place: &Path) -> Result<(), ToolError> {
-        if self.denied.iter().any(|denied| place.starts_with(denied)) {
+        let denied = |candidate: &Path| {
+            self.denied
+                .iter()
+                .any(|denied| path_starts_with(candidate, denied))
+        };
+        if denied(place) || dangling_target(wanted).is_some_and(|target| denied(&target)) {
             return Err(ToolError::Failed(format!(
                 "{} is off limits to the tools",
                 written(wanted)
@@ -130,7 +146,9 @@ impl Workspace {
         Ok(())
     }
 
-    /// `real`, where `wanted` really is, when it is inside the root.
+    /// `real`, where `wanted` really is, when it is inside the root. Exact canonical component
+    /// comparison is required here so sibling directories differing only in case on case-sensitive
+    /// macOS/Windows volumes are never treated as inside the workspace.
     fn inside(&self, wanted: &Path, real: PathBuf) -> Result<PathBuf, ToolError> {
         if !real.starts_with(&self.root) {
             return Err(ToolError::Failed(format!(
@@ -235,15 +253,10 @@ fn share(path: &str) -> Option<(String, String)> {
 /// or its name with dots or spaces the system drops (`.git.`). What a rule, or the check that keeps
 /// `.git` and the app's own files, knows the file by would be passed by.
 fn aliased(part: Component) -> bool {
-    match part {
-        Component::Normal(name) => {
-            let name = name.to_string_lossy();
-            name.contains(':') || name.ends_with(['.', ' '])
-        }
-        Component::Prefix(_) | Component::RootDir | Component::CurDir | Component::ParentDir => {
-            false
-        }
-    }
+    matches!(part, Component::Normal(name) if {
+        let name = name.to_string_lossy();
+        name.contains(':') || name.ends_with(['.', ' '])
+    })
 }
 
 /// `~` or `~/rest` in the home directory, when it is known.
@@ -265,7 +278,7 @@ fn normal(path: &Path) -> PathBuf {
                 out.pop();
             }
             other @ (Component::Prefix(_) | Component::RootDir | Component::Normal(_)) => {
-                out.push(other)
+                out.push(other);
             }
         }
     }
@@ -313,6 +326,71 @@ pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
             _ => return Ok(path.to_path_buf()),
         }
     }
+}
+
+/// Whether `path` starts with `prefix`, matching normal names ASCII-case-insensitively on macOS
+/// and Windows for conservative deny checks (fail-closed on case-insensitive volumes).
+pub(crate) fn path_starts_with(path: &Path, prefix: &Path) -> bool {
+    if !cfg!(any(target_os = "macos", windows)) {
+        return path.starts_with(prefix);
+    }
+    let mut parts = path.components();
+    prefix.components().all(|want| {
+        parts.next().is_some_and(|got| match (want, got) {
+            (Component::Normal(a), Component::Normal(b)) => a
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&b.to_string_lossy()),
+            (a, b) => a == b,
+        })
+    })
+}
+
+/// When `path` is a dangling symlink, the resolved target it points toward (canonicalized up to
+/// its deepest existing ancestor) so denied paths cannot be referenced via a dangling link.
+fn dangling_target(path: &Path) -> Option<PathBuf> {
+    if !path.is_symlink() || dunce::canonicalize(path).is_ok() {
+        return None;
+    }
+    let target = std::fs::read_link(path).ok()?;
+    let joined = if target.is_absolute() {
+        target
+    } else {
+        path.parent()?.join(target)
+    };
+    let normalized = normal(&joined);
+    Some(real(&normalized).unwrap_or(normalized))
+}
+
+/// If `git_path` is a regular file (worktree/submodule `gitdir: ...` pointer), resolve the real
+/// git directory it references so neither sandboxes nor `apply_patch` can modify it unconfined;
+/// fail closed if unreadable or malformed (P1-10B).
+pub(crate) fn worktree_gitdir(root: &Path, git_path: &Path) -> io::Result<Option<PathBuf>> {
+    use std::io::Read as _;
+    match std::fs::metadata(git_path) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => return Ok(None),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    }
+    let mut text = String::new();
+    std::fs::File::open(git_path)?
+        .take(4096)
+        .read_to_string(&mut text)?;
+    let Some(raw) = text
+        .lines()
+        .next()
+        .and_then(|l| l.strip_prefix("gitdir:"))
+        .map(str::trim)
+    else {
+        return Ok(None);
+    };
+    if raw.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "empty gitdir pointer",
+        ));
+    }
+    real(&root.join(raw)).map(Some)
 }
 
 #[cfg(test)]

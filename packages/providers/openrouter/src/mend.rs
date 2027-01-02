@@ -26,16 +26,16 @@ impl Mend {
     pub(crate) fn of(body: &Value, message: &str) -> Option<Self> {
         let fields = body.as_object()?;
         let [old, new] = LIMITS;
-        if fields.contains_key(old) && message.contains(new) {
+        if fields.contains_key(old) && names_field(message, new) {
             return Some(Self::Renamed(old, new));
         }
         let marked = |messages: &Value| messages.to_string().contains(MARK);
-        if message.contains(MARK) && fields.get("messages").is_some_and(marked) {
+        if names_field(message, MARK) && fields.get("messages").is_some_and(marked) {
             return Some(Self::Unmarked);
         }
         let mut optional = (fields.keys())
             .filter(|field| !KEPT.contains(&field.as_str()) && !LIMITS.contains(&field.as_str()));
-        let named = optional.find(|field| message.contains(field.as_str()));
+        let named = optional.find(|field| names_field(message, field.as_str()));
         named.map(|field| Self::Without(field.clone()))
     }
 
@@ -63,4 +63,26 @@ impl Mend {
             }
         }
     }
+}
+
+/// Whether `message` names `field` on identifier boundaries (so `"user"` does not match
+/// `"username"` or `"refused"`).
+fn names_field(message: &str, field: &str) -> bool {
+    if field.is_empty() {
+        return false;
+    }
+    let bytes = message.as_bytes();
+    let word = |byte: Option<&u8>| byte.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_');
+    let mut at = 0;
+    while let Some(found) = message.get(at..).and_then(|rest| rest.find(field)) {
+        let start = at + found;
+        let end = start + field.len();
+        let before = start.checked_sub(1).and_then(|index| bytes.get(index));
+        let after = bytes.get(end);
+        if !word(before) && !word(after) {
+            return true;
+        }
+        at = start + 1;
+    }
+    false
 }

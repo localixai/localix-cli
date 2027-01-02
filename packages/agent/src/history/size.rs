@@ -54,8 +54,8 @@ pub(crate) fn tokens(message: &Message) -> u64 {
             calls,
             carried,
         } => {
-            let arguments: usize = calls.iter().map(|c| c.arguments.to_string().len()).sum();
-            let kept: usize = carried.iter().map(|kept| kept.to_string().len()).sum();
+            let arguments: usize = calls.iter().map(|c| json_bytes(&c.arguments)).sum();
+            let kept: usize = carried.iter().map(json_bytes).sum();
             text.as_deref().map_or(0, str::len) + arguments + kept
         }
         Message::ToolResult { content, seen, .. } => {
@@ -70,6 +70,57 @@ pub(crate) fn tokens(message: &Message) -> u64 {
     bytes as u64 / 4 + 1
 }
 
+/// Serialized byte length of a JSON `value`, computed directly without allocating a string.
+fn json_bytes(value: &Value) -> usize {
+    match value {
+        Value::Null | Value::Bool(true) => 4,
+        Value::Bool(false) => 5,
+        Value::Number(number) => {
+            if let Some(unsigned) = number.as_u64() {
+                digits(unsigned)
+            } else if let Some(signed) = number.as_i64() {
+                digits(signed.unsigned_abs()) + usize::from(signed < 0)
+            } else {
+                12
+            }
+        }
+        Value::String(text) => json_string_bytes(text),
+        Value::Array(items) => {
+            2 + items.iter().map(json_bytes).sum::<usize>() + items.len().saturating_sub(1)
+        }
+        Value::Object(map) => {
+            2 + map
+                .iter()
+                .map(|(key, item)| json_string_bytes(key) + 1 + json_bytes(item))
+                .sum::<usize>()
+                + map.len().saturating_sub(1)
+        }
+    }
+}
+
+/// Exact serialized byte length of a JSON string, including quotes and escapes, without allocating.
+fn json_string_bytes(text: &str) -> usize {
+    let extra: usize = text
+        .bytes()
+        .map(|byte| match byte {
+            b'"' | b'\\' | b'\n' | b'\r' | b'\t' | 0x08 | 0x0c => 1,
+            0x00..=0x1f => 5,
+            _ => 0,
+        })
+        .sum();
+    text.len() + 2 + extra
+}
+
+/// Decimal digits needed for `number`.
+fn digits(mut number: u64) -> usize {
+    let mut count = 1;
+    while number >= 10 {
+        number /= 10;
+        count += 1;
+    }
+    count
+}
+
 /// What a picture counts for, in tokens.
 fn pixels(image: &Image) -> u64 {
     u64::from(image.width) * u64::from(image.height) / PIXELS
@@ -78,7 +129,7 @@ fn pixels(image: &Image) -> u64 {
 /// The tool specs' tokens, estimated as a message's are.
 pub(crate) fn specs(specs: &[ToolSpec]) -> u64 {
     let size = |spec: &ToolSpec| {
-        spec.name.len() + spec.description.len() + spec.input.schema().to_string().len()
+        spec.name.len() + spec.description.len() + json_bytes(&spec.input.schema())
     };
     specs.iter().map(|spec| size(spec) as u64 / 4).sum()
 }

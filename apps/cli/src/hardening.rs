@@ -2,18 +2,34 @@
 //! other processes of the same user: the provider's key is in its environment, and a command the
 //! agent runs is such a process.
 
-/// On Linux, the process becomes non-dumpable: `/proc/<pid>/environ` and `/proc/<pid>/mem` are
-/// then readable by root alone and `ptrace` is refused, so a command cannot read the key from
-/// llx. A program the process starts is its own process: exec makes it dumpable again, and it
-/// reads its own environment as ever. Elsewhere nothing is set: there is no such flag (on macOS
-/// `ps -E` shows a process's environment to the same user whatever it does).
-#[cfg(target_os = "linux")]
+/// Disable core dumps on Unix (so a crash never writes keys/tokens to disk), mark the process
+/// non-dumpable on Linux (`/proc/<pid>/environ` and `/proc/<pid>/mem` become root-only), and
+/// refuse debugger attachment on release macOS builds (`PT_DENY_ATTACH`).
+#[cfg(unix)]
 pub(crate) fn private() {
-    // SAFETY: prctl(PR_SET_DUMPABLE, 0) takes plain integers (the three unused arguments zero)
-    // and only clears a flag of this process. It fails only where a sandbox forbids the call,
-    // which leaves the process as it was.
-    unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) };
+    let mut current = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // Lower only the soft limit so child commands can still opt back in if needed while llx
+    // itself never dumps core.
+    // SAFETY: `current` is a valid `rlimit` out-pointer for `RLIMIT_CORE`.
+    if unsafe { libc::getrlimit(libc::RLIMIT_CORE, &raw mut current) } == 0 {
+        current.rlim_cur = 0;
+        // SAFETY: `current` is a valid `rlimit` struct for `RLIMIT_CORE`.
+        unsafe { libc::setrlimit(libc::RLIMIT_CORE, &raw const current) };
+    }
+    #[cfg(target_os = "linux")]
+    // SAFETY: prctl(PR_SET_DUMPABLE, 0) takes plain integers and clears this process's flag.
+    unsafe {
+        libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
+    }
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    // SAFETY: PT_DENY_ATTACH prevents non-root debuggers from attaching to this process.
+    unsafe {
+        libc::ptrace(libc::PT_DENY_ATTACH, 0, std::ptr::null_mut(), 0);
+    }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(unix))]
 pub(crate) fn private() {}

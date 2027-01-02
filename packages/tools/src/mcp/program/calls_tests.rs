@@ -249,7 +249,7 @@ fn a_call_made_ahead_is_one_as_any_other_but_that_nobody_is_ever_asked_about_it(
         shop.gated(gate, &hooks, |mcp| {
             let (program, slot) = (Program::new(mcp), Slot::default());
             program.ahead(&order(tool), &slot);
-            slot.wait(&|| false)
+            slot.wait(&|| false).map(|prefetched| prefetched.data)
         })
     };
     let sent = || {

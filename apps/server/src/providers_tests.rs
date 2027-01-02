@@ -38,11 +38,11 @@ impl Chat for Unbilled {
 
 #[test]
 fn a_request_with_no_billed_amount_is_priced_from_the_catalog() {
-    let priced = Priced {
-        inner: Box::new(Unbilled),
-        prices: Prices::Of("openai".into()),
-        model: "gpt-6-luna".into(),
-    };
+    let priced = Priced::new(
+        Box::new(Unbilled),
+        &Prices::Of("openai".into()),
+        "gpt-6-luna",
+    );
     let request = Request {
         conversation: &[],
         tools: &[],
@@ -178,4 +178,18 @@ fn only_anthropics_own_models_are_called_over_the_messages_api() {
     let model = deepseek.unwrap();
     assert_eq!(over("deepseek", &model.id), None, "{}", model.id);
     assert_eq!(over("anthropic", "no-such-model"), None);
+}
+
+#[test]
+fn plugin_hook_hidden_keys_cover_every_built_in_provider() {
+    let built_in = Catalog::built_in();
+    for id in built_in.ids() {
+        let provider = built_in.provider(id).unwrap();
+        for var in provider.env() {
+            assert!(
+                crate::plugins::HIDDEN_KEYS.contains(&var.as_str()),
+                "built-in provider {id} env var {var} missing from plugins::run::HIDDEN_KEYS"
+            );
+        }
+    }
 }

@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+- **Crash-safe WAL sessions & full conversation recovery.** Sessions now persist task starts,
+  tool steps, model turns, conversation messages, typed compaction/recovery snapshots, and
+  `/rewind` checkpoints incrementally into `0600` JSONL logs with content-addressed
+  `blobs/<sha256>` externalization and `sync_data()` at task boundaries. On abrupt kills
+  (`SIGKILL`, terminal disconnect), `llx resume` recovers committed tasks and the flushed prefix
+  of interrupted tasks, steps, spend, and conversation (including subagent sessions), replaying
+  any failed incremental writes before committing `TaskEnd`.
+- **Session sync, live follow, fork, and fast index.** Added `index.json` metadata caching to avoid
+  decoding unchanged session journals during listing/counting/naming, PID/host `.lock` owner
+  diagnostics, read-only live tailing via `llx resume --follow <id>`, session branching via
+  `llx fork <id>` and interactive `/fork`, and `session` crate delta export/apply library APIs
+  (`Sessions::export_delta` / `apply_delta`) with strict WAL/blob validation, linear title sync,
+  and deterministic conflict-free forking.
+- **Deep security hardening across sandbox, rules, secrets, MCP, ACP, and TUI.** Fixed sandbox
+  fallback logic (`B3`), macOS `.git` worktree `gitdir:` write denial (and matching `apply_patch`
+  escalation), Linux Landlock ancestor-chain read protection (`kept` dirs) with pinned descriptors
+  + `IOCTL_DEV`, `apply_patch` pinned-handle hard-link verification, `0700`/`0600` Unix private
+  permissions for app-owned directories (without altering external `LLX_SESSIONS` directories),
+  built-in LLM provider key stripping in plugin hooks (preserving
+  active-provider + OpenRouter hiding in shell commands and editor-configured MCP env), QuickJS realm & IIFE sealing, C5
+  closing-tag prompt-injection escaping, ACP origin/HTTPS/header/mailbox hardening, command/git/path
+  rule fixes (including fail-closed deny rules on Unix backslashes/unreadable paths and
+  directory-scoped Windows allow matching), safer
+  wildcard grants (excluding `install`/`add`/`get`), terminal escape-injection hardening, and soft
+  `RLIMIT_CORE=0` / `PT_DENY_ATTACH`.
+- **Performance & reliability across TUI, providers, server, agent, and tools.** Eliminated
+  redundant markdown/thought/select renders, viewport-only tail reflow on resize (preserving
+  scrollback), cached flowdown `Catalog` and `settings.json`, deferred WAL blob hydration until
+  after replay, index-backed session listing (`llx sessions`, picker, ACP) that skips decoding
+  unchanged journals, switched `LiveChat` to `Arc` swap under a brief mutex (never held across HTTP I/O), aborted sibling
+  streams immediately on budget exhaustion, probed local hosts concurrently, skipped non-matching
+  days/hours in `Cron::next`, bounded monitor line readers and OpenAI refresh lock waits, switched
+  SSE parsing & token sizing to zero-alloc fast paths, bounded parallel tool concurrency and
+  summary rewind depth, and sped up image encoding, sheet grid layout, patch seeking, and repeated
+  spill writes.
+- **Model vision metadata & automated catalog sync.** Normalized dotted model IDs and added Claude
+  Opus 4.7/4.8 vision rules in `models/sight.rs`, added `scripts/sight_report.py` to audit built-in
+  vision coverage against models.dev updates, and added `.github/workflows/models-sync.yml` to open
+  verified weekly sync PRs automatically.
+
 ## 0.18.0
 
 - **You see how fast the model goes.** A model on your own machine reads a few hundred tokens a second

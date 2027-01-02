@@ -91,16 +91,23 @@ pub(crate) fn rows(lines: &[Line], colour: bool) -> String {
 }
 
 /// `line` as the terminal draws it, written onto `out`: no text of its own per line or span.
+/// Any stray control or reordering character is escaped here as a last line of defence so no raw
+/// escape sequence can reach the terminal.
 pub(crate) fn put(out: &mut String, line: &Line, colour: bool) {
     for span in &line.spans {
         let start = out.len();
         if colour {
             sgr(out, line.style.patch(span.style));
         }
+        let content: std::borrow::Cow<'_, str> = match crate::printable::is_printable(&span.content)
+        {
+            true => std::borrow::Cow::Borrowed(&span.content),
+            false => std::borrow::Cow::Owned(crate::printable::printable(&span.content)),
+        };
         if out.len() == start {
-            out.push_str(&span.content);
+            out.push_str(&content);
         } else {
-            let _ = write!(out, "m{}\x1b[0m", span.content);
+            let _ = write!(out, "m{content}\x1b[0m");
         }
     }
 }

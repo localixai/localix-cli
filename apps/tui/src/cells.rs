@@ -144,7 +144,10 @@ pub(crate) fn header_of(said: &[String], width: usize) -> Vec<Line<'static>> {
 /// (the folder) loses its start when the row is too narrow, is left out where only its `…` would
 /// fit, and the row ends in `…` where the rest is too wide.
 pub(crate) fn header(version: &str, facts: &[impl AsRef<str>], width: usize) -> Vec<Line<'static>> {
-    let mut line = Line::from(vec![Span::styled(format!("llx {version}"), style::bold())]);
+    let mut line = Line::from(vec![Span::styled(
+        format!("llx {}", printable(version)),
+        style::bold(),
+    )]);
     let facts: Vec<String> = (facts.iter().map(AsRef::as_ref))
         .filter(|f| !f.is_empty())
         .map(printable)
@@ -173,13 +176,26 @@ pub(crate) fn header(version: &str, facts: &[impl AsRef<str>], width: usize) -> 
     vec![line]
 }
 
-/// `text` without its start when wider than `columns`: `…/scratchpad/ws1`.
+/// `text` without its start when wider than `columns`: `…/scratchpad/ws1`. Walks from the right
+/// without reversing characters so combining marks keep their base character intact.
 fn cut_start(text: &str, columns: usize) -> String {
     if text_width(text) <= columns {
         return text.to_string();
     }
-    let reversed: String = text.chars().rev().collect();
-    cut(&reversed, columns).chars().rev().collect()
+    if columns == 0 {
+        return String::new();
+    }
+    let mut keep = text.len();
+    let mut used = 0;
+    for (idx, c) in text.char_indices().rev() {
+        let w = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+        if used + w + 1 > columns {
+            break;
+        }
+        keep = idx;
+        used += w;
+    }
+    format!("…{}", text.get(keep..).unwrap_or_default())
 }
 
 /// `48s`, `1m 05s`, `1h 02m`.

@@ -16,6 +16,7 @@ use super::views::{AgentState, SessionView};
 use crate::printable::printable;
 
 mod ends;
+mod redraw;
 
 impl App {
     /// What happened in the session at `at`: its transcript grows, and so does the screen when it
@@ -139,12 +140,17 @@ impl App {
 
     /// `block` ends the transcript of the session at `at`, and is printed now when it is shown.
     pub(super) fn push(&mut self, at: usize, block: impl Into<Block>) {
+        const MAX_BLOCKS: usize = 2000;
         let block = block.into();
         let view = &mut self.views.sessions[at];
         // While an answer is worked, what comes after it waits to be printed after it.
         if let Some(worked) = &mut view.working {
             worked.after(block);
             return;
+        }
+        if view.blocks.len() >= MAX_BLOCKS {
+            let drop_n = view.blocks.len() - MAX_BLOCKS + 1;
+            view.blocks.drain(..drop_n);
         }
         view.blocks.push(block.kept());
         if view.id == self.views.shown {
@@ -184,46 +190,19 @@ impl App {
         self.redraw();
     }
 
-    /// The screen to be cleared and the session shown printed again from the top: at the next
-    /// frame, once however often it is asked before it (a window dragged says every width).
-    pub(crate) fn redraw(&mut self) {
-        let Some(at) = self.views.find(&self.views.shown) else {
-            return;
-        };
-        (self.views.replay, self.views.stale) = (true, true);
-        if let Some(answer) = &mut self.views.sessions[at].writing {
-            answer.replayed();
-        }
-        if let Some(worked) = &mut self.views.sessions[at].working {
-            worked.replayed();
-        }
-    }
-
-    /// The transcript of the session shown drawn again at the width now, when that was asked
-    /// ([`App::redraw`]): what waits to be printed is all of it, before the frame adds its own.
-    pub(super) fn redrawn(&mut self) {
-        if !std::mem::take(&mut self.views.stale) {
-            return;
-        }
-        let view = self.shown();
-        let width = self.width;
-        let mut blocks = vec![];
-        if let Some(parent) = &view.parent {
-            let parent = self.views.find(parent).map(|at| &self.views.sessions[at]);
-            let parent = parent.map_or("", SessionView::title);
-            blocks.push(heading(&view.name, parent).into());
-        }
-        blocks.extend(view.blocks.iter().map(|block| block.at(width)));
-        self.pending = blocks;
-        // The question's own rows above it went with the screen.
-        for asked in &mut self.questions {
-            asked.printed = false;
-        }
-    }
-
     /// Whether the screen must be cleared before the next frame: the view changed.
+    #[cfg(test)]
     pub(crate) fn take_replay(&mut self) -> bool {
-        std::mem::take(&mut self.views.replay)
+        self.views.replay.take().is_some()
+    }
+
+    /// Pending replay for the next frame: `Some(true)` clears scrollback (lane switch),
+    /// `Some(false)` clears only the visible viewport (resize), `None` means no replay.
+    pub(crate) fn take_replay_clear(&mut self) -> Option<bool> {
+        self.views
+            .replay
+            .take()
+            .map(|kind| kind == super::views::Redraw::Full)
     }
 
     /// The session shown.

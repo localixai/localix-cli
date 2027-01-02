@@ -1,9 +1,10 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
-use protocol::{Command, ToServer};
+use protocol::{Adjustment, Command, ToServer};
 
 use super::*;
+use crate::picker::{Item, Lines, Picker};
 use crate::testing::fake_ui;
 
 #[test]
@@ -326,4 +327,52 @@ fn a_row_with_no_value_to_adjust_keeps_its_first() {
         to_server.send(ToServer::Reply { id, reply }).unwrap();
         assert_eq!(adjusted.recv_timeout(WAIT).unwrap(), picked, "{sent:?}");
     }
+}
+
+#[test]
+fn asking_after_peer_left_or_lane_abandoned_returns_none_at_once() {
+    let (ui, peer, _frames) = crate::testing::fake_peer();
+    peer.abandon(Some("s1"));
+    assert_eq!(
+        ui.for_lane("s1").pick("Gone", &[Item::new("a", "", false)]),
+        None
+    );
+    peer.left();
+    assert_eq!(
+        ui.for_lane("s2").pick("Left", &[Item::new("a", "", false)]),
+        None
+    );
+}
+
+#[test]
+fn reopening_an_abandoned_lane_allows_future_questions() {
+    let (ui, peer, frames) = crate::testing::fake_peer();
+    peer.abandon(Some("s1"));
+    assert_eq!(
+        ui.for_lane("s1").pick("Gone", &[Item::new("a", "", false)]),
+        None
+    );
+    ui.send(Event::LaneStarted {
+        id: "s1".into(),
+        name: "s1".into(),
+    });
+    let picked = pick(&ui.for_lane("s1"));
+    let id = asked(&frames);
+    peer.replied(id, Reply::Choice(Some(0)));
+    assert_eq!(picked.recv_timeout(WAIT).unwrap(), Some(0));
+}
+
+#[test]
+fn declining_one_question_leaves_the_session_able_to_ask_again() {
+    let (ui, peer, frames) = crate::testing::fake_peer();
+    let first = pick(&ui.for_lane("s1"));
+    let id1 = asked(&frames);
+    peer.decline(id1);
+    assert_eq!(first.recv_timeout(WAIT).unwrap(), None);
+    resolved(&frames, id1);
+
+    let second = pick(&ui.for_lane("s1"));
+    let id2 = asked(&frames);
+    peer.replied(id2, Reply::Choice(Some(0)));
+    assert_eq!(second.recv_timeout(WAIT).unwrap(), Some(0));
 }

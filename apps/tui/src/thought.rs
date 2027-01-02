@@ -59,10 +59,10 @@ pub(crate) struct Thought {
     /// The part of the text shown, and the frame it was last moved on in.
     shown: usize,
     stepped: Option<u128>,
-    /// The last rows of that part drawn, and for which width and room: kept, as the interface looks
-    /// far more often than it moves on.
+    /// The last rows of that part drawn, and for which width, room and open state: kept, as the
+    /// interface looks far more often than it moves on.
     words: Vec<Line<'static>>,
-    size: (usize, usize),
+    size: (usize, usize, bool),
 }
 
 impl Thought {
@@ -74,7 +74,7 @@ impl Thought {
             shown: 0,
             stepped: None,
             words: vec![],
-            size: (0, 0),
+            size: (0, 0, false),
         }
     }
 
@@ -83,9 +83,9 @@ impl Thought {
         self.text.push_str(text);
     }
 
-    /// Its words shown a frame further, once a frame at most, drawn at `width`: the last `room`
-    /// rows of them or a little more, so a long thought is not wrapped whole to show its end.
-    pub(crate) fn frame(&mut self, now: Instant, width: usize, room: usize) {
+    /// Its words shown a frame further, once a frame at most, drawn at `width`: when folded, only
+    /// the last `FOLDED` rows of a bounded tail are rendered.
+    pub(crate) fn frame(&mut self, now: Instant, width: usize, room: usize, open: bool) {
         let was = (self.shown, self.size);
         let frame = now.saturating_duration_since(self.began).as_millis()
             / super::drawing::FRAME.as_millis();
@@ -93,10 +93,27 @@ impl Thought {
             self.stepped = Some(frame);
             self.shown = self.pace.step(&self.text);
         }
-        self.size = (width, room);
+        let least = if open { room } else { FOLDED };
+        self.size = (width, least, open);
         if was != (self.shown, self.size) {
             let shown = self.text.get(..self.shown).unwrap_or_default();
-            self.words = said(shown, width, room);
+            let slice = if !open
+                && shown.len() > 8192
+                && !shown.contains("```")
+                && !shown.contains("~~~")
+            {
+                let mut start = shown.len() - 8192;
+                while start < shown.len() && !shown.is_char_boundary(start) {
+                    start += 1;
+                }
+                let tail = shown.get(start..).unwrap_or(shown);
+                tail.find("\n\n")
+                    .and_then(|at| tail.get(at + 2..))
+                    .unwrap_or(tail)
+            } else {
+                shown
+            };
+            self.words = said(slice, width, least);
         }
     }
 
@@ -159,6 +176,7 @@ fn kept(text: &str, took: &str, width: usize, open: &Open) -> Vec<Line<'static>>
         .map(plain)
         .find(|line| !line.is_empty())
         .unwrap_or_default();
+    let first = crate::printable::printable(&first);
     let room = width.saturating_sub(super::wrap::width(&heading) + 3);
     let line = format!("{heading} · {}", cut(&first, room));
     vec![Line::from(Span::styled(line, style::dim()))]

@@ -36,8 +36,14 @@ fn what_waits_is_never_more_than_a_few_frames_behind() {
 fn a_cut_never_falls_inside_a_character() {
     let text = "Γειά σου κόσμε, ένα μακρύμακρύμακρύμακρύμακρύ κείμενο 日本語の長い文章";
     let mut pace = Pace::default();
+    let mut steps = 0;
     while pace.behind(text) {
         let end = pace.step(text);
         assert!(text.is_char_boundary(end));
+        steps += 1;
     }
+    assert!(
+        steps >= 3,
+        "multibyte text must pace over multiple frames, took {steps}"
+    );
 }

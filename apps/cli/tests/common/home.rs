@@ -151,19 +151,102 @@ impl Drop for Home {
 }
 
 /// A session's file (JSON Lines) as one JSON value: its header's fields, then its `title` (the
-/// last made) and its `turns`, in order.
+/// last made) and its `turns`, in order (supporting both legacy `turn` and WAL `task_begin`..`task_end`).
 pub(crate) fn read_session(text: &str) -> Value {
     let mut lines = text
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).unwrap());
     let mut session = lines.next().unwrap();
-    let mut turns = vec![];
+    let mut turns: Vec<Value> = vec![];
+    struct Open {
+        id: u64,
+        goal: String,
+        at: u64,
+        steps: Vec<(String, Value)>,
+        pending: Vec<String>,
+    }
+    let finish_interrupted = |cur: Open| {
+        let steps: Vec<Value> = cur
+            .steps
+            .into_iter()
+            .map(|(call_id, mut s)| {
+                if !call_id.is_empty() && cur.pending.contains(&call_id) {
+                    s["failed"] = Value::Bool(true);
+                }
+                s
+            })
+            .collect();
+        serde_json::json!({
+            "goal": cur.goal, "answer": "", "status": "interrupted", "at": cur.at, "steps": steps
+        })
+    };
+    let mut open: Option<Open> = None;
     for line in lines {
         match line["type"].as_str() {
             Some("turn") => turns.push(line),
             Some("title") => session["title"] = line["title"].clone(),
+            Some("task_begin") => {
+                if let Some(prev) = open.take() {
+                    turns.push(finish_interrupted(prev));
+                }
+                open = Some(Open {
+                    id: line["task_id"].as_u64().unwrap_or(0),
+                    goal: line["goal"].as_str().unwrap_or("").to_string(),
+                    at: line["at"].as_u64().unwrap_or(0),
+                    steps: vec![],
+                    pending: vec![],
+                });
+            }
+            Some("step_start") => {
+                if let Some(cur) = open.as_mut()
+                    && line["task_id"].as_u64().unwrap_or(0) == cur.id
+                {
+                    let call_id = line["call_id"].as_str().unwrap_or("").to_string();
+                    if !call_id.is_empty() {
+                        cur.pending.push(call_id.clone());
+                    }
+                    cur.steps.push((call_id, line["step"].clone()));
+                }
+            }
+            Some("step_end") => {
+                if let Some(cur) = open.as_mut()
+                    && line["task_id"].as_u64().unwrap_or(0) == cur.id
+                {
+                    let call_id = line["call_id"].as_str().unwrap_or("");
+                    cur.pending.retain(|id| id.as_str() != call_id);
+                    if let Some((_, step)) = cur
+                        .steps
+                        .iter_mut()
+                        .rev()
+                        .find(|(id, _)| id.as_str() == call_id)
+                    {
+                        step["ms"] = line["ms"].clone();
+                        if line["failed"].as_bool() == Some(true) {
+                            step["failed"] = Value::Bool(true);
+                        }
+                    }
+                }
+            }
+            Some("task_end") => {
+                if let Some(cur) = open.take()
+                    && line["task_id"].as_u64().unwrap_or(0) == cur.id
+                {
+                    let steps: Vec<Value> = cur.steps.into_iter().map(|(_, s)| s).collect();
+                    turns.push(serde_json::json!({
+                        "goal": cur.goal,
+                        "answer": line["answer"],
+                        "status": line["status"],
+                        "at": line["at"],
+                        "steps": steps,
+                    }));
+                }
+            }
+            Some("msg" | "snapshot" | "checkpoint" | "rewound" | "config") => {}
             other => panic!("a line of an unknown type: {other:?}"),
         }
+    }
+    if let Some(cur) = open {
+        turns.push(finish_interrupted(cur));
     }
     session["turns"] = Value::Array(turns);
     session

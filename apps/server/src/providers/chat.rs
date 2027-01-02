@@ -28,11 +28,7 @@ impl Provider {
             (None, Some(local::Kind::Any)) => Prices::Anywhere,
             (None, Some(local::Kind::Local) | None) => Prices::Of(self.0.clone()),
         };
-        Some(Box::new(Priced {
-            inner,
-            prices,
-            model: selection.model().id.clone(),
-        }))
+        Some(Box::new(Priced::new(inner, &prices, &selection.model().id)))
     }
 
     /// How a patch is offered to model `id` over the ChatGPT backend: as a custom tool held to
@@ -160,11 +156,23 @@ impl Provider {
 }
 
 /// A chat model whose requests are priced from the catalog when the provider reports no billed
-/// amount: a ChatGPT plan's requests as their API-equivalent value.
+/// amount: a ChatGPT plan's requests as their API-equivalent value. The catalog model rate is
+/// resolved once at construction rather than looked up on every completion.
 pub(super) struct Priced {
     pub(super) inner: Box<dyn Chat>,
-    pub(super) prices: Prices,
-    pub(super) model: String,
+    rate: Option<models::Model>,
+}
+
+impl Priced {
+    pub(super) fn new(inner: Box<dyn Chat>, prices: &Prices, model: &str) -> Self {
+        let catalog = catalog();
+        let rate = match prices {
+            Prices::Of(provider) => catalog.model(provider, model),
+            Prices::Anywhere => catalog.anywhere(model),
+        }
+        .cloned();
+        Self { inner, rate }
+    }
 }
 
 /// Where the catalog has the prices of a model whose host bills none.
@@ -180,13 +188,8 @@ impl Chat for Priced {
     fn complete(&self, request: Request) -> Result<Completion, ChatError> {
         let mut completion = self.inner.complete(request)?;
         let usage = &mut completion.usage;
-        let catalog = catalog();
-        let priced = match &self.prices {
-            Prices::Of(provider) => catalog.model(provider, &self.model),
-            Prices::Anywhere => catalog.anywhere(&self.model),
-        };
         if usage.cost == 0.0
-            && let Some(model) = priced
+            && let Some(model) = &self.rate
         {
             let (input, cached, written, output) = (
                 usage.input_tokens,

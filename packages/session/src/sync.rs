@@ -178,7 +178,7 @@ fn prepare_append(
     let mut current_title = local.last_title.clone();
     let mut seen = local.title_seqs.clone();
     for line in lines {
-        match serde_json::from_str::<Line<'_>>(line) {
+        match Line::read(line) {
             Ok(Line::Title {
                 seq,
                 title,
@@ -213,7 +213,8 @@ fn prepare_append(
                         title,
                         origin_seq: (logical > 0).then_some(logical),
                     };
-                    let encoded = serde_json::to_string(&updated)
+                    let encoded = updated
+                        .written()
                         .map_err(|e| HistoryError::Write(e.to_string()))?;
                     out.push(encoded);
                 }
@@ -325,7 +326,7 @@ fn split_partial(lines: &[String], local_history_seq: u64) -> (Vec<String>, Vec<
     let mut prefix = Vec::new();
     let mut suffix = Vec::new();
     for line in lines {
-        match serde_json::from_str::<Line<'_>>(line) {
+        match Line::read(line) {
             Ok(Line::Title { .. }) => suffix.push(line.clone()),
             Ok(parsed) if parsed.seq() <= local_history_seq => prefix.push(line.clone()),
             Ok(_) | Err(_) => suffix.push(line.clone()),

@@ -83,7 +83,7 @@ impl App {
                     .jobs
                     .extend(rows.into_iter().map(|row| (id.clone(), row)));
                 let mut jobs = std::mem::take(&mut self.views.jobs);
-                jobs.sort_by_key(|(lane, _)| self.views.find(lane));
+                jobs.sort_by_cached_key(|(lane, _)| self.views.find(lane).map_or(0, |at| at + 1));
                 self.views.jobs = jobs;
                 self.jobs_changed();
             }

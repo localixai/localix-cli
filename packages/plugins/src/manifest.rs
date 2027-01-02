@@ -38,8 +38,9 @@ fn object(root: &Path, file: &str) -> Result<Option<Map<String, Value>>, String>
     let Some(path) = place::fixed(root, file, Kind::File)? else {
         return Ok(None);
     };
-    let text = std::fs::read(&path).map_err(|error| format!("{file} cannot be read: {error}"))?;
-    match serde_json::from_slice(&text).map_err(|error| format!("{file} is not JSON: {error}"))? {
+    let text = std::fs::read_to_string(&path)
+        .map_err(|error| format!("{file} cannot be read: {error}"))?;
+    match serde_json::from_str(&text).map_err(|error| format!("{file} is not JSON: {error}"))? {
         Value::Object(fields) => Ok(Some(fields)),
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
             Err(format!("{file} does not hold a JSON object"))

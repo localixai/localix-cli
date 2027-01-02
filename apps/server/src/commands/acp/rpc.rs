@@ -26,7 +26,8 @@ pub(super) enum Incoming {
 }
 
 pub(super) fn decode(line: &[u8]) -> Incoming {
-    let Ok(mut parsed) = serde_json::from_slice::<Value>(line) else {
+    let text = std::str::from_utf8(line).unwrap_or_default();
+    let Ok(mut parsed) = serde_json::from_str::<Value>(text) else {
         return Incoming::Invalid {
             id: Value::Null,
             error: Error::new(-32700, "Parse error"),

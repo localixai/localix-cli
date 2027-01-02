@@ -31,8 +31,8 @@ pub(super) struct Known {
 impl Known {
     /// What an earlier session kept at `path`: nothing, when it kept nothing that can be read.
     pub(super) fn read(path: &Path) -> Self {
-        let kept = fs::read(path).ok();
-        kept.and_then(|kept| serde_json::from_slice(&kept).ok())
+        let kept = fs::read_to_string(path).ok();
+        kept.and_then(|kept| serde_json::from_str(&kept).ok())
             .unwrap_or_default()
     }
 
@@ -67,8 +67,13 @@ impl Known {
             "annotations",
         ];
         let told = |tool: &Value| {
-            let field = |name: &str| Some((name.to_owned(), tool.get(name)?.clone()));
-            Value::Object(needed.into_iter().filter_map(field).collect::<Map<_, _>>())
+            let mut fields = Map::new();
+            for name in needed {
+                if let Some(value) = tool.get(name) {
+                    fields.insert(name.to_owned(), value.clone());
+                }
+            }
+            Value::Object(fields)
         };
         let tools: Vec<Value> = tools.iter().map(told).collect();
         if tools == self.tools {

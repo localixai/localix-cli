@@ -194,9 +194,10 @@ pub(super) fn write_line(
     line: &Line<'_>,
     sync: bool,
 ) -> Result<(), (HistoryError, bool)> {
-    let mut bytes = serde_json::to_vec(line)
+    let mut text = line
+        .written()
         .map_err(|error| (HistoryError::Write(error.to_string()), false))?;
-    bytes.push(b'\n');
+    text.push('\n');
     let before = file.metadata().map_err(|e| (written(&e), false))?.len();
     #[cfg(windows)]
     {
@@ -204,7 +205,7 @@ pub(super) fn write_line(
         file.seek(SeekFrom::End(0))
             .map_err(|e| (written(&e), false))?;
     }
-    if let Err(error) = file.write_all(&bytes) {
+    if let Err(error) = file.write_all(text.as_bytes()) {
         let rb_failed = file.set_len(before).is_err();
         return Err((written(&error), rb_failed));
     }
@@ -232,7 +233,7 @@ pub(super) fn max_seq(mut file: &File) -> u64 {
     }
     let mut highest = 0u64;
     for line in held::complete_lines(&raw) {
-        if let Ok(parsed) = serde_json::from_str::<Line<'_>>(&line) {
+        if let Ok(parsed) = Line::read(&line) {
             highest = highest.max(parsed.seq());
         }
     }

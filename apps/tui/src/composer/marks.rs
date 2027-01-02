@@ -201,8 +201,8 @@ pub(super) fn unpasted(text: &str, pastes: &[(String, String)]) -> String {
                 .map(|(at, _)| (at, mark, pasted)),
         );
     }
-    replacements.sort_by_key(|item| std::cmp::Reverse(item.0));
-    for (at, mark, pasted) in replacements {
+    replacements.sort_by_cached_key(|item| item.0);
+    for (at, mark, pasted) in replacements.into_iter().rev() {
         text.replace_range(at..at + mark.len(), pasted);
     }
     text

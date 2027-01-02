@@ -316,7 +316,7 @@ impl Output {
     /// What the task did since it began, in the order each step began.
     pub(crate) fn take_steps(&self) -> Vec<contracts::history::Step> {
         let mut steps: Vec<_> = lock(&self.done).drain(..).map(|(_, step)| step).collect();
-        steps.sort_by_key(|step| step.at_ms);
+        steps.sort_by_cached_key(|step| step.at_ms);
         steps
     }
 

@@ -6,9 +6,10 @@ use contracts::chat::Message;
 use contracts::history::{SnapshotKind, Step, Turn};
 use serde::{Deserialize, Serialize};
 
-/// One line of a session's file: borrowed as written, owned as read.
+/// One line of a session's file: borrowed as written, owned as read. Its JSON is `wire`'s: one
+/// object, its kind in `type`.
 #[derive(Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Line<'a> {
     Session {
         id: String,
@@ -154,7 +155,7 @@ pub(crate) fn parse_committed_line<'a>(
     let parsed = std::str::from_utf8(raw)
         .map_err(|error| format!("corrupt WAL UTF-8 at byte {offset}: {error}"))
         .and_then(|text| {
-            serde_json::from_str::<Line<'a>>(text)
+            Line::read(text)
                 .map(|line| (text, line))
                 .map_err(|error| format!("corrupt WAL JSON at byte {offset}: {error}"))
         });
@@ -193,7 +194,7 @@ pub(super) fn normalize_tool_result_order(messages: &mut [Message]) {
             end += 1;
         }
         if end - start > 1 {
-            messages[start..end].sort_by_key(|msg| match msg {
+            messages[start..end].sort_by_cached_key(|msg| match msg {
                 Message::ToolResult { id, .. } => {
                     call_ids.iter().position(|c| c == id).unwrap_or(usize::MAX)
                 }

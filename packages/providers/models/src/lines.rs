@@ -36,7 +36,7 @@ impl Entry {
         let read = || {
             let mut line = vec![0; self.at.len()];
             read_at(document?, &mut line, u64::try_from(self.at.start).ok()?).ok()?;
-            serde_json::from_slice(&line).ok()
+            serde_json::from_str(std::str::from_utf8(&line).ok()?).ok()
         };
         self.provider.get_or_init(read).as_deref()
     }

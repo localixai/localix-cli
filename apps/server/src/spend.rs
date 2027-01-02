@@ -171,9 +171,16 @@ fn read(session: &Session) -> Read {
                 .push((task, crate::printable::one_line(&turn.goal), sum));
         }
     }
-    read.dearest.sort_by(|a, b| b.2.cost.total_cmp(&a.2.cost));
+    read.dearest
+        .sort_by_cached_key(|(.., spent)| dearest_first(spent.cost));
     read.dearest.truncate(LISTED);
     read
+}
+
+/// What sorts a cost before a smaller one: no cost is below nothing, and the bits of such numbers
+/// stand in the numbers' own order.
+fn dearest_first(cost: f64) -> std::cmp::Reverse<u64> {
+    std::cmp::Reverse(cost.max(0.0).to_bits())
 }
 
 /// The whole report, as `llx spend` prints it.
@@ -278,7 +285,7 @@ fn misses(out: &mut String, read: &Read) {
         );
     }
     let mut dearest: Vec<&Found> = read.misses.iter().collect();
-    dearest.sort_by(|a, b| b.miss.cost.total_cmp(&a.miss.cost));
+    dearest.sort_by_cached_key(|found| dearest_first(found.miss.cost));
     for found in dearest.into_iter().take(LISTED) {
         let _ = writeln!(
             out,

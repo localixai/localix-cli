@@ -253,7 +253,7 @@ fn close_open_calls_in_order(
                 | Message::Image { .. } => usize::MAX,
             };
             if !messages[start..end].is_sorted_by_key(rank) {
-                messages[start..end].sort_by_key(rank);
+                messages[start..end].sort_by_cached_key(rank);
                 mutated = true;
             }
         }

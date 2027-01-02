@@ -6,6 +6,7 @@
 mod line;
 mod read;
 mod replay;
+mod wire;
 mod write;
 
 use std::borrow::Cow;

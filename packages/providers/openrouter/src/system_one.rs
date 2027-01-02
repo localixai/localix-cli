@@ -24,23 +24,21 @@ impl Decider for SystemOne {
         state: &Value,
         questions: &BTreeMap<String, Question>,
     ) -> Result<Decision, DecideError> {
-        let questions: Map<String, Value> = questions
-            .iter()
-            .map(|(key, question)| {
-                let body = match question {
-                    Question::Choice {
-                        instructions,
-                        criteria,
-                    } => json!({"type": "choice", "instructions": instructions,
-                        "criteria": criteria}),
-                    Question::Noul { instructions } => {
-                        json!({"type": "noul", "instructions": instructions})
-                    }
-                };
-                (key.clone(), body)
-            })
-            .collect();
-        let body = json!({"model": self.model, "state": state, "questions": questions});
+        let mut asked = Map::new();
+        for (key, question) in questions {
+            let body = match question {
+                Question::Choice {
+                    instructions,
+                    criteria,
+                } => json!({"type": "choice", "instructions": instructions,
+                    "criteria": criteria}),
+                Question::Noul { instructions } => {
+                    json!({"type": "noul", "instructions": instructions})
+                }
+            };
+            asked.insert(key.clone(), body);
+        }
+        let body = json!({"model": self.model, "state": state, "questions": asked});
         let (value, millis) = self
             .client
             .post(
@@ -80,19 +78,22 @@ impl Decider for SystemOne {
 /// An answer as the `/systemone` wire carries it.
 fn read_answer(answer: &Value) -> Option<Answer> {
     match answer.get("type")?.as_str()? {
-        "choice" => Some(Answer::Choice {
-            choice: answer.get("choice")?.as_str()?.to_string(),
-            probabilities: answer
-                .get("probabilities")?
-                .as_object()?
-                .iter()
-                .filter_map(|(key, value)| Some((key.clone(), value.as_f64()?)))
-                .collect(),
-            confidence: answer
-                .get("confidence")
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0),
-        }),
+        "choice" => {
+            let mut probabilities = BTreeMap::new();
+            for (key, value) in answer.get("probabilities")?.as_object()? {
+                if let Some(value) = value.as_f64() {
+                    probabilities.insert(key.clone(), value);
+                }
+            }
+            Some(Answer::Choice {
+                choice: answer.get("choice")?.as_str()?.to_string(),
+                probabilities,
+                confidence: answer
+                    .get("confidence")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0),
+            })
+        }
         "noul" => Some(Answer::Noul(answer.get("noul")?.as_f64()?)),
         _ => None,
     }

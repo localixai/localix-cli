@@ -50,7 +50,8 @@ pub(in crate::mcp) fn read(
                 false => "MCP server sent more than 8 MB at once",
             };
         }
-        let message = serde_json::from_slice::<Value>(&line).unwrap_or_default();
+        let text = std::str::from_utf8(&line).unwrap_or_default();
+        let message = serde_json::from_str::<Value>(text).unwrap_or_default();
         if message["jsonrpc"] != "2.0" {
             return "MCP server wrote on its stdout what is no MCP message";
         }

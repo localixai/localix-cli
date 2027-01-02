@@ -45,7 +45,7 @@ impl OpenTask {
                 step
             })
             .collect();
-        steps.sort_by_key(|step| step.at_ms);
+        steps.sort_by_cached_key(|step| step.at_ms);
         Turn {
             goal: self.goal,
             answer,

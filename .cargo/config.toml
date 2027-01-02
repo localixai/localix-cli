@@ -2,3 +2,9 @@
 # where no one installed that (the Visual C++ Redistributable), as llx is one file to unpack and run.
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# QuickJS, the one C code in the binary, without the tables a panic is unwound by: none goes through
+# it (rquickjs stops a callback's panic before it returns to C), and they are 62 KB.
+[env]
+CFLAGS_x86_64_unknown_linux_gnu = "-fno-asynchronous-unwind-tables -fno-unwind-tables"
+CFLAGS_aarch64_unknown_linux_gnu = "-fno-asynchronous-unwind-tables -fno-unwind-tables"

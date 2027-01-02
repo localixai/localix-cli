@@ -38,7 +38,9 @@
   days/hours in `Cron::next`, bounded monitor line readers and OpenAI refresh lock waits, switched
   SSE parsing & token sizing to zero-alloc fast paths, bounded parallel tool concurrency and
   summary rewind depth, and sped up image encoding, sheet grid layout, patch seeking, and repeated
-  spill writes.
+  spill writes. A session's file is read straight into its lines, with no buffer between. To stay
+  under 7 MiB with all this, the pictures' decoders are built smaller: sixteen screenshots are on
+  their sheet in 0.5 s, where 0.18.0 took 0.3.
 - **Model vision metadata & automated catalog sync.** Normalized dotted model IDs and added Claude
   Opus 4.7/4.8 vision rules in `models/sight.rs`, added `scripts/sight_report.py` to audit built-in
   vision coverage against models.dev updates, and added `.github/workflows/models-sync.yml` to open

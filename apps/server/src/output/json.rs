@@ -70,10 +70,10 @@ pub(super) fn turn(usage: &Usage, ms: u64) -> Value {
 /// The conversation came to its size: each thing done to it with how much of it, and the tokens it
 /// had before and after.
 pub(super) fn compacted(report: &agent::history::Report, ms: u64) -> Value {
-    let did = report.did.iter();
-    let did: serde_json::Map<String, Value> = did
-        .map(|(stage, count)| ((*stage).to_string(), json!(count)))
-        .collect();
+    let mut did = serde_json::Map::new();
+    for (stage, count) in &report.did {
+        did.insert((*stage).to_string(), json!(count));
+    }
     json!({
         "type": "compacted",
         "did": did,

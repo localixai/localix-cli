@@ -188,7 +188,7 @@ impl Catalog {
         };
         let mut models: Vec<(&str, &Model)> =
             found.models().filter(|(_, m)| calls(m, protocol)).collect();
-        models.sort_by(|a, b| b.1.release_date.cmp(&a.1.release_date));
+        models.sort_by_cached_key(|(_, model)| std::cmp::Reverse(model.release_date.clone()));
         models
             .into_iter()
             .map(|(id, model)| entry(id, model))

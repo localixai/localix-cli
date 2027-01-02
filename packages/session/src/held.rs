@@ -93,8 +93,8 @@ pub(crate) fn read_owner(session_path: &Path) -> Option<LockOwner> {
     {
         return None;
     }
-    let bytes = std::fs::read(path).ok()?;
-    serde_json::from_slice(&bytes).ok()
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str(&text).ok()
 }
 
 /// Remove `<id>.lock` only if it still names the current process.

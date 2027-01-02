@@ -246,12 +246,13 @@ strip = true
 [profile.release.package.flowdown]
 opt-level = 3
 
-# And the pictures' decoders (B13): sixteen screenshots are on their sheet in 0.3 s, where it took 1.3.
-# They cost it about 180 KB.
+# And the pictures' decoders (B13). What reads a PNG, a screenshot's format, is built for speed; the
+# rest for size, short of "z": sixteen screenshots are on their sheet in 0.5 s, where "z" took 1.3, and
+# at 3 they took 0.3 for 126 KB more.
 [profile.release.package.image]
-opt-level = 3
+opt-level = "s"
 [profile.release.package.zune-jpeg]
-opt-level = 3
+opt-level = "s"
 [profile.release.package.png]
 opt-level = 3
 [profile.release.package.fdeflate]

@@ -123,18 +123,18 @@ fn verdict<'a>(expect: Option<&str>, picks: impl IntoIterator<Item = &'a str>) -
 /// than once, a `key=…` is one option whole, so its description may hold commas.
 fn choices(given: &[String]) -> Result<Map<String, Value>, Failure> {
     let whole = given.len() > 1;
-    let criteria: Map<String, Value> = (given.iter())
+    let items = (given.iter())
         .flat_map(|list| match whole && list.contains('=') {
             true => vec![list.as_str()],
             false => list.split(',').collect(),
         })
         .map(str::trim)
-        .filter(|item| !item.is_empty())
-        .map(|item| match item.split_once('=') {
-            Some((key, meaning)) => (key.trim().to_string(), json!(meaning.trim())),
-            None => (item.to_string(), json!(item)),
-        })
-        .collect();
+        .filter(|item| !item.is_empty());
+    let mut criteria = Map::new();
+    for item in items {
+        let (key, meaning) = item.split_once('=').unwrap_or((item, item));
+        criteria.insert(key.trim().to_string(), json!(meaning.trim()));
+    }
     if criteria.len() < 2 {
         return Err(Failure::Usage(
             "--choices needs at least two options".into(),

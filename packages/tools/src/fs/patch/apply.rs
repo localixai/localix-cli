@@ -136,7 +136,7 @@ fn locate<'a>(lines: &[&str], chunks: &'a [Chunk], shown: &str) -> Result<Vec<Ed
         edits.extend(changes(chunk, old.len(), new, at));
         from = at + old.len();
     }
-    edits.sort_by_key(|edit| edit.at);
+    edits.sort_by_cached_key(|edit| edit.at);
     Ok(edits)
 }
 

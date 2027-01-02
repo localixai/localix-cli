@@ -55,7 +55,7 @@ pub fn pasted(input: &str) -> Pasted {
 pub fn claims(token: &str) -> Option<Value> {
     let payload = token.split('.').nth(1)?;
     let bytes = URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
-    serde_json::from_slice(&bytes).ok()
+    serde_json::from_str(std::str::from_utf8(&bytes).ok()?).ok()
 }
 
 /// Open `address` in the system browser; nothing happens where none can be started (the person

@@ -245,12 +245,13 @@ fn seen(value: &Value, deep: usize) -> Type {
         Value::Array(items) => Type::List(any(&mut items.iter())),
         Value::Object(map) if by_data(map) => Type::Keyed(any(&mut map.values())),
         Value::Object(map) => {
-            let field = |(name, value): (&String, &Value)| {
+            let mut fields = BTreeMap::new();
+            for (name, value) in map {
                 let of = seen(value, deep - 1);
                 let optional = false;
-                (name.clone(), Field { of, optional })
-            };
-            Type::Fields(map.iter().map(field).collect())
+                fields.insert(name.clone(), Field { of, optional });
+            }
+            Type::Fields(fields)
         }
     }
 }

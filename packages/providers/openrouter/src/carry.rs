@@ -39,14 +39,12 @@ pub(crate) fn carried(message: &Value, model: &str) -> Option<Value> {
     if let Some(chunks) = message.get("content").filter(|content| content.is_array()) {
         fields.insert("content".into(), chunks.clone());
     }
-    let extras: Map<String, Value> = (message["tool_calls"].as_array().into_iter().flatten())
-        .filter_map(|call| {
-            Some((
-                call["id"].as_str()?.to_string(),
-                call.get("extra_content")?.clone(),
-            ))
-        })
-        .collect();
+    let mut extras = Map::new();
+    for call in message["tool_calls"].as_array().into_iter().flatten() {
+        if let (Some(id), Some(extra)) = (call["id"].as_str(), call.get("extra_content")) {
+            extras.insert(id.to_string(), extra.clone());
+        }
+    }
     if fields.is_empty() && extras.is_empty() {
         return None;
     }

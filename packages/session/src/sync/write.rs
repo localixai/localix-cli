@@ -114,23 +114,17 @@ pub(super) fn prefix_hash_at(id: &str, raw: &[u8], upto: u64) -> Result<String, 
 
 pub(super) fn hash_lines(prefix: &[String], delta: &[String]) -> String {
     let mut hasher = Sha256::new();
-    let has_header = prefix.iter().any(|l| {
-        matches!(
-            serde_json::from_str::<Line<'_>>(l),
-            Ok(Line::Session { .. })
-        )
-    });
+    let has_header = prefix
+        .iter()
+        .any(|l| matches!(Line::read(l), Ok(Line::Session { .. })));
     for line in prefix {
-        if !matches!(
-            serde_json::from_str::<Line<'_>>(line),
-            Ok(Line::Title { .. })
-        ) {
+        if !matches!(Line::read(line), Ok(Line::Title { .. })) {
             hasher.update(line.as_bytes());
             hasher.update(b"\n");
         }
     }
     for line in delta {
-        let parsed = serde_json::from_str::<Line<'_>>(line);
+        let parsed = Line::read(line);
         if matches!(parsed, Ok(Line::Title { .. }))
             || (has_header && matches!(parsed, Ok(Line::Session { .. })))
         {
@@ -222,12 +216,7 @@ pub(super) fn append_lines(
 fn joined_bytes(lines: &[String], skip_header: bool) -> Vec<u8> {
     let mut buf = Vec::new();
     for line in lines {
-        if skip_header
-            && matches!(
-                serde_json::from_str::<Line<'_>>(line),
-                Ok(Line::Session { .. })
-            )
-        {
+        if skip_header && matches!(Line::read(line), Ok(Line::Session { .. })) {
             continue;
         }
         buf.extend_from_slice(line.as_bytes());
@@ -275,7 +264,7 @@ fn rewrite_for_fork(
     let mut out = Vec::new();
     let mut wrote_header = false;
     for line in prefix_lines.iter().chain(delta_lines) {
-        let rewritten = match serde_json::from_str::<Line<'_>>(line) {
+        let rewritten = match Line::read(line) {
             Ok(Line::Session {
                 created,
                 workspace,
@@ -297,7 +286,9 @@ fn rewrite_for_fork(
                     forked_from: Some(original_id.to_string()),
                     name,
                 };
-                serde_json::to_string(&header).map_err(|e| HistoryError::Write(e.to_string()))?
+                header
+                    .written()
+                    .map_err(|e| HistoryError::Write(e.to_string()))?
             }
             Ok(_) | Err(_) => line.clone(),
         };

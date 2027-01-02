@@ -57,14 +57,15 @@ impl Choice {
 
     /// Its fields, as the settings keep them.
     fn fields(&self) -> Settings {
-        let fields = [
+        let mut fields = Settings::new();
+        for (name, value) in [
             ("provider", self.provider.id()),
             ("model", self.model()),
             ("reasoning", self.level_name()),
-        ];
-        (fields.into_iter())
-            .map(|(name, value)| (name.to_string(), json!(value)))
-            .collect()
+        ] {
+            fields.insert(name.to_string(), json!(value));
+        }
+        fields
     }
 
     /// The choice the `settings` keep; a level its model does not take (`auto`, which llx saved up to

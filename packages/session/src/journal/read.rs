@@ -22,7 +22,7 @@ pub(crate) fn begun(id: &str, header: &str) -> Result<Session, HistoryError> {
         id: id.to_string(),
         why,
     };
-    let first = serde_json::from_str(header).map_err(|error| corrupt(error.to_string()))?;
+    let first = Line::read(header).map_err(|error| corrupt(error.to_string()))?;
     let Line::Session {
         created,
         workspace,
@@ -73,8 +73,7 @@ pub(crate) fn read_bytes(
         let parsed = std::str::from_utf8(line_bytes)
             .map_err(|e| format!("corrupt WAL UTF-8 at byte {offset}: {e}"))
             .and_then(|text| {
-                serde_json::from_str::<Line<'_>>(text)
-                    .map_err(|e| format!("corrupt WAL JSON at byte {offset}: {e}"))
+                Line::read(text).map_err(|e| format!("corrupt WAL JSON at byte {offset}: {e}"))
             });
         let line = match parsed {
             Ok(line) => line,
@@ -283,7 +282,7 @@ pub(crate) fn named(file: &mut impl BufRead) -> io::Result<Named> {
             break;
         }
         if named.goal.is_empty() || line.starts_with(TITLE) {
-            match serde_json::from_slice(&line) {
+            match Line::read_bytes(&line) {
                 Ok(Line::Title { title, .. }) if !title.is_empty() => {
                     named.title = title.into_owned();
                     break;

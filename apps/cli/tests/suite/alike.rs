@@ -12,6 +12,10 @@ fn workspace() -> Home {
     std::fs::write(home.path().join("AGENTS.md"), "Say it plainly.\n").unwrap();
     std::fs::write(home.path().join("a.txt"), "one\n").unwrap();
     git(&home, &["init", "-q", "-b", "main"]);
+    // llx's own files are here too, as they are in no one's repository, and a session's appears while
+    // git looks: they are kept from what it says.
+    let exclude = home.path().join(".git/info/exclude");
+    std::fs::write(exclude, "/config/\n/sessions/\n").unwrap();
     commit(&home, "The first commit");
     home
 }

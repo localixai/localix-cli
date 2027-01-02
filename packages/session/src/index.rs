@@ -2,6 +2,7 @@
 //! mtime)`. Accelerates session listing, counting, and naming without scanning unchanged `.jsonl`
 //! files; the `.jsonl` files remain the single source of truth.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -72,13 +73,13 @@ pub(crate) struct Index {
 impl Index {
     /// Load `<dir>/index.json` if present and matching [`VERSION`]; otherwise empty.
     pub(crate) fn load(dir: &Path) -> Self {
-        let Ok(bytes) = std::fs::read(dir.join("index.json")) else {
+        let Ok(text) = std::fs::read_to_string(dir.join("index.json")) else {
             return Self {
                 version: VERSION,
                 entries: BTreeMap::new(),
             };
         };
-        match serde_json::from_slice::<Self>(&bytes) {
+        match serde_json::from_str::<Self>(&text) {
             Ok(index) if index.version == VERSION => index,
             Ok(_) | Err(_) => Self {
                 version: VERSION,
@@ -160,10 +161,9 @@ impl Index {
         if dirty {
             index.save(dir);
         }
-        let mut out: Vec<Entry> = index.entries.into_values().collect();
-        out.sort_unstable_by(|a, b| {
-            (b.mtime_secs, b.mtime_nanos, &b.id).cmp(&(a.mtime_secs, a.mtime_nanos, &a.id))
-        });
+        // By id from the last, which the sort keeps where two ended in one second.
+        let mut out: Vec<Entry> = index.entries.into_values().rev().collect();
+        out.sort_by_cached_key(|entry| Reverse(entry.updated));
         out
     }
 
@@ -244,7 +244,7 @@ fn scan_file(id: &str, path: &Path, file_len: u64, mtime: (u64, u32)) -> Option<
         if n == 0 || !line.ends_with(b"\n") {
             break;
         }
-        match serde_json::from_slice::<journal::Line<'_>>(&line) {
+        match journal::Line::read_bytes(&line) {
             Ok(journal::Line::Turn(turn)) => {
                 entry.has_task = true;
                 entry.turn_count += 1;

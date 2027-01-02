@@ -12,6 +12,7 @@ mod journal;
 pub mod sync;
 pub mod tail;
 
+use std::cmp::Reverse;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU16, Ordering};
@@ -160,8 +161,7 @@ impl Sessions {
     /// newest first by `updated` time, so `begun()`, `newest()`, and `summaries()` always select
     /// the exact same session even before the index was warmed (P2-06).
     pub fn begun(&self) -> impl Iterator<Item = Session> + use<> {
-        let mut entries = index::Index::refresh(&self.dir);
-        entries.sort_by(|a, b| (b.updated, &b.id).cmp(&(a.updated, &a.id)));
+        let entries = index::Index::refresh(&self.dir);
         entries.into_iter().map(|entry| entry.as_begun())
     }
 
@@ -200,14 +200,14 @@ impl Sessions {
             .filter(|session| !session.turns.is_empty())
             .take(limit)
             .collect();
-        sessions.sort_by_key(|session| std::cmp::Reverse(session.updated));
+        sessions.sort_by_cached_key(|session| Reverse(session.updated));
         sessions
     }
 
     /// Cached summaries of every session in `self.dir` with at least one task, newest first by
     /// `updated` time, without decoding conversations or hydrating blobs.
     pub fn summaries(&self) -> Vec<Summary> {
-        let mut out: Vec<Summary> = index::Index::refresh(&self.dir)
+        index::Index::refresh(&self.dir)
             .into_iter()
             .map(|entry| Summary {
                 id: entry.id,
@@ -221,9 +221,7 @@ impl Sessions {
                 first_goal: entry.first_goal,
                 turns: entry.turn_count,
             })
-            .collect();
-        out.sort_by_key(|s| std::cmp::Reverse(s.updated));
-        out
+            .collect()
     }
 
     /// Load `index.json` once for batch [`NameIndex::named`] lookups across many sessions.

@@ -93,7 +93,7 @@ fn prune(dir: &Path) {
             !(old && fs::remove_file(path).is_ok())
         })
         .collect();
-    kept.sort_unstable_by_key(|(modified, ..)| *modified);
+    kept.sort_by_cached_key(|(modified, ..)| *modified);
     let mut total: u64 = kept.iter().map(|(_, size, _)| size).sum();
     for (_, size, path) in kept {
         if total <= MOST_IN_ALL {

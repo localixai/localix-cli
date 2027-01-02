@@ -87,7 +87,7 @@ impl App {
         let mut live: Vec<usize> = (0..views.len())
             .filter(|&at| views[at].lane.is_some())
             .collect();
-        let rank = |at: usize| {
+        let rank = |at: usize| -> usize {
             if views[at].busy.is_some() {
                 0
             } else if self.waits_for_person(at) {
@@ -96,7 +96,7 @@ impl App {
                 2
             }
         };
-        live.sort_by_key(|&at| rank(at));
+        live.sort_by_cached_key(|&at| rank(at));
         let mut rows: Vec<Row> = live
             .iter()
             .map(|&at| Row::Live(views[at].id.clone()))

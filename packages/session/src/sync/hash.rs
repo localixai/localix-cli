@@ -93,7 +93,7 @@ impl LineScan {
                 "delta line contains embedded newline".into(),
             ));
         }
-        let parsed: Line<'_> = serde_json::from_str(raw)
+        let parsed = Line::read(raw)
             .map_err(|error| HistoryError::Write(format!("invalid delta line {idx}: {error}")))?;
         match &parsed {
             Line::Session { id, .. } => {

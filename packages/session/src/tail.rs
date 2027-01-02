@@ -123,7 +123,7 @@ fn read_events(
         {
             continue;
         }
-        let Ok(parsed) = serde_json::from_slice::<Line<'_>>(trimmed) else {
+        let Ok(parsed) = Line::read_bytes(trimmed) else {
             continue;
         };
         if let Some(event) = into_event(hydrate_dir, parsed) {

@@ -208,7 +208,10 @@ fn publish_exclusive(dir: &Path, path: &Path, id: &str, buf: &[u8]) -> Result<()
 }
 
 fn push_line(buf: &mut Vec<u8>, line: &Line<'_>) -> Result<(), HistoryError> {
-    serde_json::to_writer(&mut *buf, line).map_err(|e| HistoryError::Write(e.to_string()))?;
+    let text = line
+        .written()
+        .map_err(|e| HistoryError::Write(e.to_string()))?;
+    buf.extend_from_slice(text.as_bytes());
     buf.push(b'\n');
     Ok(())
 }

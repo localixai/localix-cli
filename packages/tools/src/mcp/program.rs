@@ -251,7 +251,7 @@ impl<'a> Program<'a> {
                 Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => return Err(Stop::Gone),
             };
-            match serde_json::from_slice(&line) {
+            match serde_json::from_str(std::str::from_utf8(&line).unwrap_or_default()) {
                 Ok(Said::Print(text)) => told.print(&text),
                 Ok(Said::End(end)) => return Ok(end),
                 Ok(Said::Ask(_)) if calls == CALLS => {

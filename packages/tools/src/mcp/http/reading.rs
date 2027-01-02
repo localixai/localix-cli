@@ -171,7 +171,8 @@ impl<'j> Reading<'j> {
         if self.failure.is_some() || self.answered {
             return;
         }
-        match serde_json::from_slice(&std::mem::take(body)) {
+        let body = String::from_utf8(std::mem::take(body)).unwrap_or_default();
+        match serde_json::from_str(&body) {
             Ok(message) => self.message(message),
             Err(_) => self.failure = Some("invalid MCP answer"),
         }

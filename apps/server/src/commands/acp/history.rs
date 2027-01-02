@@ -255,11 +255,13 @@ pub(super) fn list(store: &Sessions, filter: Option<&Path>) -> Result {
             if let Some(title) = named.ok().filter(|title| !title.is_empty()) {
                 session["title"] = json!(title);
             }
-            Some((std::cmp::Reverse(updated), session))
+            Some((updated, session))
         })
         .collect();
-    sessions.sort_by_key(|(updated, _)| *updated);
-    let sessions: Vec<_> = sessions.into_iter().map(|(_, session)| session).collect();
+    sessions.sort_by_cached_key(|(updated, _)| *updated);
+    let sessions: Vec<_> = (sessions.into_iter().rev())
+        .map(|(_, session)| session)
+        .collect();
     Ok(json!({"sessions":sessions}))
 }
 
@@ -315,7 +317,7 @@ fn entries(mut file: &File) -> io::Result<impl Iterator<Item = io::Result<Option
     header(&mut reader)?;
     // By bytes: a line cut short inside a letter is no text, and is left out as any cut line is.
     Ok(reader.split(b'\n').map(|line| {
-        match serde_json::from_slice(&line?) {
+        match serde_json::from_str(std::str::from_utf8(&line?).unwrap_or_default()) {
             Ok(value) => Ok(Some(value)),
             // A crash may have cut a line short before it was acknowledged.
             Err(why) => {

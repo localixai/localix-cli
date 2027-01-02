@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.19.0
+
 - **Crash-safe WAL sessions & full conversation recovery.** Sessions now persist task starts,
   tool steps, model turns, conversation messages, typed compaction/recovery snapshots, and
   `/rewind` checkpoints incrementally into `0600` JSONL logs with content-addressed
